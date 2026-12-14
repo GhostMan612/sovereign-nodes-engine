@@ -22,8 +22,8 @@ import javax.swing.Timer
 /**
  * Desktop dev viewer (M2-7): tools-wad view <wad> <map>
  * AWT/Swing in tools only; engine-core stays dependency-free.
- * WASD/arrows move+strafe, Q/E or Left/Right turn, Space/E... use = F
- * or Space, Shift = run. Labeled dev-tool, not a product surface.
+ * WASD/arrows move+strafe, Q/E or Left/Right turn, F use, Space/Ctrl
+ * fire, 1-7 weapon select, Shift = run. Labeled dev-tool, not a product surface.
  * UNVERIFIED on the build VM (headless); laptop leg for Glenn.
  */
 fun viewMain(args: Array<String>) {
@@ -53,7 +53,7 @@ fun viewMain(args: Array<String>) {
                 g.drawImage(image, 0, 0, width, height, null)
             }
         }
-        val frame = JFrame("Sovereign Nodes Engine — dev viewer (${args[2]}) WASD move, Q/E turn, F use, Shift run")
+        val frame = JFrame("Sovereign Nodes Engine — dev viewer (${args[2]}) WASD move, Q/E turn, F use, Space fire, 1-7 weapons, Shift run")
         frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
         frame.add(panel)
         frame.pack()
@@ -82,9 +82,14 @@ fun viewMain(args: Array<String>) {
                 KeyEvent.VK_E in keys || KeyEvent.VK_RIGHT in keys -> -300
                 else -> 0
             }
-            val buttons = if (KeyEvent.VK_F in keys || KeyEvent.VK_SPACE in keys) {
-                TicCmd.BUTTON_USE
-            } else 0
+            var buttons = 0
+            if (KeyEvent.VK_F in keys) buttons = buttons or TicCmd.BUTTON_USE
+            if (KeyEvent.VK_SPACE in keys || KeyEvent.VK_CONTROL in keys) {
+                buttons = buttons or TicCmd.BUTTON_FIRE
+            }
+            for (slot in 1..7) {
+                if (KeyEvent.VK_0 + slot in keys) buttons = buttons or TicCmd.weaponButton(slot)
+            }
             sim.tick(TicCmd(forward, side, turn, buttons))
             val fb = Renderer.render(sim.toMapData(), graphics, sim.camera())
             val palette = graphics.palette
@@ -92,6 +97,8 @@ fun viewMain(args: Array<String>) {
                 val i = fb[x, y]
                 image.setRGB(x, y, (palette.red(i) shl 16) or (palette.green(i) shl 8) or palette.blue(i))
             }
+            frame.title = "Sovereign Nodes Engine — ${args[2]} hp=${sim.health} " +
+                "armor=${sim.armor} weapon=${sim.currentWeapon} kills=${sim.killCount}/${sim.totalMonsters}"
             panel.repaint()
         }.start()
     }

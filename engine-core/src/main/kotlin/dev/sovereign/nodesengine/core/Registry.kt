@@ -9,6 +9,17 @@ package dev.sovereign.nodesengine.core
 
 enum class CombatRole { FODDER, RUSHER, SKIRMISHER, GUNNER, ARTILLERY, TANK, SUMMONER, AREA_DENIAL, BOSS, GUARDIAN }
 
+/** How a monster definition attacks (M3). Behavior lives in the
+ *  simulator; the kind + numbers are registry data. */
+enum class AttackKind {
+    NONE, MELEE, HITSCAN, PROJECTILE, CHARGE, ARCHVILE, PAIN_SPAWN,
+    ICON_SPAWN, EXPLODE,
+}
+
+enum class AmmoType { NONE, BULLETS, SHELLS, ROCKETS, CELLS, FUEL }
+
+enum class PickupKind { NONE, HEALTH, ARMOR, AMMO, WEAPON, KEY, POWERUP, BACKPACK }
+
 data class ThingDefinition(
     val id: ThingId,
     val name: String,
@@ -22,9 +33,56 @@ data class ThingDefinition(
     val directorFromChapter: Int = 0,
     /** False for sealed-living guardians (Warden): routed around, not killed. */
     val killable: Boolean = true,
+    // ---- M3 combat fields (documented stats; see source log) ----
+    val height: Int = 56,
+    val monster: Boolean = false,
+    val flying: Boolean = false,
+    /** Pain chance 0..255 (documented byte scale). */
+    val painChance: Int = 0,
+    val attackKind: AttackKind = AttackKind.NONE,
+    /** Max melee damage; rolled 1..max in documented dice bands. */
+    val meleeDamage: Int = 0,
+    /** Max missile/hitscan damage per hit. */
+    val missileDamage: Int = 0,
+    /** Missile speed, map units per tic (0 = hitscan/melee only). */
+    val missileSpeed: Int = 0,
+    /** Tics between attack decisions; reaction delay after waking. */
+    val reactionTics: Int = 8,
+    val pickupKind: PickupKind = PickupKind.NONE,
+    val pickupAmount: Int = 0,
+    val pickupAmmo: AmmoType = AmmoType.NONE,
+    /** WeaponId granted when pickupKind == WEAPON. */
+    val pickupWeapon: String? = null,
+    val pickupKey: KeyColor? = null,
+    /** Powerup name when pickupKind == POWERUP. */
+    val pickupPowerup: String? = null,
+    /** Solid even when not a monster (barrels, decorations). */
+    val solid: Boolean = false,
+    /** Explodes on death (barrel; Banshee uses EXPLODE attack). */
+    val explodesOnDeath: Boolean = false,
+    val explosionDamage: Int = 0,
+    val explosionRadius: Int = 0,
 )
 
-data class WeaponDefinition(val id: WeaponId, val name: String, val slot: Int)
+data class WeaponDefinition(
+    val id: WeaponId, val name: String, val slot: Int,
+    val ammoType: AmmoType = AmmoType.NONE,
+    val ammoPerShot: Int = 0,
+    val pellets: Int = 1,
+    /** Max damage per pellet/hit; rolled in documented bands. */
+    val damageMax: Int = 0,
+    /** Horizontal spread, hundredths of a degree (total cone). */
+    val spreadX100: Int = 0,
+    val refireTics: Int = 10,
+    /** >0 = projectile weapon, units/tic. 0 = hitscan or melee. */
+    val projectileSpeed: Int = 0,
+    val splashRadius: Int = 0,
+    val splashDamage: Int = 0,
+    /** >0 = melee weapon reach in map units. */
+    val meleeRange: Int = 0,
+    /** BFG tracer count (0 = not a BFG). */
+    val tracers: Int = 0,
+)
 
 /** How a linedef special is triggered (documented W/S/D/G prefixes). */
 enum class SpecialTrigger { USE, WALK, SHOOT, PUSH }

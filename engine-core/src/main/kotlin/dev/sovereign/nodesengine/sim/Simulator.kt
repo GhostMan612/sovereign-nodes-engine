@@ -1,7 +1,19 @@
 package dev.sovereign.nodesengine.sim
 
+import dev.sovereign.nodesengine.core.AmmoType
+import dev.sovereign.nodesengine.core.AttackKind
+import dev.sovereign.nodesengine.core.CampaignSettings
+import dev.sovereign.nodesengine.core.DirectorDecision
+import dev.sovereign.nodesengine.core.DirectorMath
+import dev.sovereign.nodesengine.core.DirectorTrigger
+import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
 import dev.sovereign.nodesengine.core.KeyColor
+import dev.sovereign.nodesengine.core.PickupKind
+import dev.sovereign.nodesengine.core.PrototypeDirector
+import dev.sovereign.nodesengine.core.SpawnAnchor
+import dev.sovereign.nodesengine.core.ThingDefinition
+import dev.sovereign.nodesengine.core.WeaponDefinition
 import dev.sovereign.nodesengine.core.LinedefSpecial
 import dev.sovereign.nodesengine.core.MoveTarget
 import dev.sovereign.nodesengine.core.SpecialKind
@@ -17,10 +29,12 @@ import dev.sovereign.nodesengine.wad.Thing
 import java.security.MessageDigest
 
 /**
- * Deterministic walkable playsim (M2-1..M2-5): 35 tics/sec, fixed-point
- * player physics, BLOCKMAP-accelerated collision, registry-driven line
- * specials (doors/lifts/floors/ceilings/teleports/exits), sector light
- * specials, animated flats/textures, scrolling walls.
+ * Deterministic playsim (M2 walkable + M3 combat): 35 tics/sec,
+ * fixed-point player physics, BLOCKMAP collision, registry-driven line
+ * specials, sector animation, thing simulation/AI, weapons, pickups,
+ * projectiles/hitscan, and the profile-gated director prototype.
+ * Combat stats are documented values in registry data; AI cadence,
+ * damage dice bands, and reaction timing are labeled approximations.
  *
  * Clean-room: behavior constants are documented gameplay values where
  * documentation gives them (player radius 16 / height 56 / view 41 /
@@ -39,6 +53,9 @@ class Simulator(
     private val registries: EngineRegistries,
     seed: Int = 1,
     skill: Int = 4,
+    val profile: EngineProfile = EngineProfile.VANILLA_STRICT,
+    val settings: CampaignSettings = CampaignSettings(),
+    val chapterIndex: Int = 0,
 ) {
     companion object {
         const val TICS_PER_SECOND = 35
@@ -58,7 +75,17 @@ class Simulator(
         data class LockedDoor(val key: KeyColor) : Event
         data object Teleported : Event
         data class LevelComplete(val secret: Boolean) : Event
+        data class MonsterWoke(val thingId: Int, val type: Int) : Event
+        data class MonsterKilled(val thingId: Int, val type: Int) : Event
+        data class PickupTaken(val type: Int, val name: String) : Event
+        data class WeaponFired(val weapon: String) : Event
+        data object PlayerDied : Event
+        data object PlayerRespawned : Event
+        data class DirectorWave(val trigger: DirectorTrigger, val spawned: Int) : Event
+        data class SecretFound(val sector: Int) : Event
     }
+
+    enum class ThingPhase { IDLE, CHASE, PAIN, DEAD, REMOVED, PROJECTILE }
 
     class SectorState(
         var floorRaw: Int, var ceilRaw: Int,
@@ -74,9 +101,35 @@ class Simulator(
     )
 
     class ThingState(
-        var xRaw: Int, var yRaw: Int, val angleDegrees: Int,
-        val type: Int, val flags: Int, val radius: Int, val solid: Boolean,
-    )
+        val id: Int,
+        var xRaw: Int, var yRaw: Int, var angleDegrees: Int,
+        val type: Int, val flags: Int, val radius: Int, var solid: Boolean,
+        val definition: ThingDefinition? = null,
+    ) {
+        var zRaw: Int = 0
+        var momXRaw: Int = 0; var momYRaw: Int = 0; var momZRaw: Int = 0
+        var health: Int = definition?.hitPoints ?: 1
+        var phase: ThingPhase = ThingPhase.IDLE
+        /** -2 = player, -1 = none, >=0 = thing id. */
+        var targetId: Int = -1
+        var lastKnownXRaw: Int = 0; var lastKnownYRaw: Int = 0
+        var reactionTics: Int = 0
+        var attackCooldown: Int = 0
+        var painTics: Int = 0
+        var stateTics: Int = 0
+        var eliteGraft: String? = null
+        var splitDone: Boolean = false
+        // Projectile payload (phase == PROJECTILE).
+        var projDamage: Int = 0
+        var projSplashRadius: Int = 0
+        var projSplashDamage: Int = 0
+        var projOwnerId: Int = -1
+        var projHoming: Boolean = false
+        var projBfgTracers: Int = 0
+        var projLifeTics: Int = 0
+        val alive: Boolean get() = phase != ThingPhase.DEAD && phase != ThingPhase.REMOVED
+        val isMonster: Boolean get() = definition?.monster == true
+    }
 
     private class Mover(
         val sector: Int, val ceiling: Boolean,
@@ -99,20 +152,38 @@ class Simulator(
     }
     private val lineSpecials = IntArray(map.linedefs.size) { map.linedefs[it].special }
 
-    val things: List<ThingState> = map.things
-        .filter { thing ->
-            if (thing.type in setOf(1, 2, 3, 4, 11)) return@filter false
-            if (thing.flags and 0x10 != 0) return@filter false // not in single player
+    val things: MutableList<ThingState> = mutableListOf()
+    private var nextThingId: Int = 0
+    /** Original monster spawn anchors for the director (M3-7). */
+    private val directorAnchors = mutableListOf<SpawnAnchor>()
+    private var placedMonsterCosts: List<Int> = emptyList()
+
+    init {
+        for (thing in map.things) {
+            if (thing.type in setOf(1, 2, 3, 4, 11)) continue
+            if (thing.flags and 0x10 != 0) continue // not in single player
             val skillBit = when (skill) { 1, 2 -> 0x01; 3 -> 0x02; else -> 0x04 }
-            thing.flags and skillBit != 0 || thing.flags and 0x07 == 0
-        }
-        .map { thing ->
-            val radius = solidRadius(thing.type)
-            ThingState(
-                thing.x shl 16, thing.y shl 16, thing.angle, thing.type, thing.flags,
-                radius, radius > 0,
+            if (!(thing.flags and skillBit != 0 || thing.flags and 0x07 == 0)) continue
+            val def = registries.things[ThingId(thing.type)]
+            val radius = def?.radius ?: solidRadius(thing.type)
+            val state = ThingState(
+                nextThingId++, thing.x shl 16, thing.y shl 16, thing.angle,
+                thing.type, thing.flags, radius,
+                solid = def?.solid == true || def?.monster == true || (def == null && radius > 0),
+                definition = def,
             )
+            val sector = sectorIndexAt(state.xRaw, state.yRaw)
+            state.zRaw = if (sector >= 0) sectors[sector].floorRaw else 0
+            if (def?.flying == true) state.zRaw += 24 shl 16
+            things += state
+            if (def?.monster == true) {
+                directorAnchors += SpawnAnchor(map.name, thing.x, thing.y)
+            }
         }
+        placedMonsterCosts = things.mapNotNull {
+            it.definition?.takeIf { d -> d.monster }?.directorCost
+        }
+    }
 
     var tic: Int = 0
         private set
@@ -120,6 +191,37 @@ class Simulator(
     val rngCosmetic = DeterministicRng(seed xor 0x5DEECE66)
     val events = mutableListOf<Event>()
     val keysHeld = mutableSetOf<KeyColor>()
+    // ---- M3 player combat state ----
+    var health: Int = 100; private set
+    var armor: Int = 0; private set
+    var armorType: Int = 0; private set // 0 none, 1 green (1/3), 2 blue (1/2)
+    var backpack: Boolean = false; private set
+    val ammo: MutableMap<AmmoType, Int> = mutableMapOf(
+        AmmoType.BULLETS to 50, AmmoType.SHELLS to 0, AmmoType.ROCKETS to 0,
+        AmmoType.CELLS to 0, AmmoType.FUEL to 0,
+    )
+    val ownedWeapons: MutableSet<String> = mutableSetOf("fist", "pistol")
+    var currentWeapon: String = "pistol"; private set
+    var weaponCooldown: Int = 0; private set
+    var weaponRaiseTics: Int = 0; private set
+    var muzzleFlashTics: Int = 0; private set
+    var playerDead: Boolean = false; private set
+    private var deadTics: Int = 0
+    val powerupTics: MutableMap<String, Int> = mutableMapOf()
+    var killCount: Int = 0; private set
+    var itemCount: Int = 0; private set
+    var secretCount: Int = 0; private set
+    val totalMonsters: Int get() = things.count { it.isMonster && it.eliteGraft == null && it.id < initialThingCount }
+    val totalItems: Int get() = initialItemCount
+    val totalSecrets: Int get() = sectors.count { it.special == 9 }
+    private var initialThingCount: Int = 0
+    private var initialItemCount: Int = 0
+    val directorDecisions = mutableListOf<DirectorDecision>()
+    private val directorTriggersFired = mutableSetOf<String>()
+    private var lastPlayerSector: Int = -1
+    private val secretsFound = mutableSetOf<Int>()
+    private var noiseSector: Int = -1
+    private var noiseTic: Int = -1000
     var levelComplete: Boolean = false
         private set
     var secretExit: Boolean = false
@@ -145,6 +247,9 @@ class Simulator(
         angle = Angles.fromDegrees(start.angle.toDouble())
         val sector = sectorIndexAt(xRaw, yRaw)
         zRaw = if (sector >= 0) sectors[sector].floorRaw else 0
+        initialThingCount = things.size
+        initialItemCount = things.count { it.definition?.pickupKind?.let { k -> k != PickupKind.NONE } == true }
+        lastPlayerSector = sector
     }
 
     val xUnits: Double get() = xRaw / 65536.0
@@ -174,6 +279,13 @@ class Simulator(
         if (levelComplete) return
         val cmd = rawCmd.clamped()
         tic++
+        if (playerDead) {
+            deadTics++
+            updateThings()
+            updateMovers()
+            if (deadTics >= 70) respawnPlayer()
+            return
+        }
         // Turn: hundredths of a degree -> binary angle.
         angle += (cmd.turn.toLong() * 119305L).toInt() // 2^32 / 36000 hundredths
 
@@ -198,6 +310,11 @@ class Simulator(
 
         if (cmd.use && !prevUse) tryUse()
         prevUse = cmd.use
+        updateWeapon(cmd)
+        updateThings()
+        updatePickups()
+        updatePowerupsAndFloor()
+        checkDirectorTriggers()
 
         updateMovers()
         updateSectorLights()
@@ -241,7 +358,7 @@ class Simulator(
             if (lineBlocks(lineIndex, nx, ny)) return false
         }
         for (thing in things) {
-            if (!thing.solid) continue
+            if (!thing.solid || !thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
             val dx = (nx - thing.xRaw).toLong() shr 16
             val dy = (ny - thing.yRaw).toLong() shr 16
             val r = (PLAYER_RADIUS + thing.radius).toLong()
@@ -337,7 +454,7 @@ class Simulator(
         val facingY = Angles.sin(angle).raw.toLong()
         var bestLine = -1; var bestDist = Int.MAX_VALUE
         var bestDef: LinedefSpecial? = null
-        for (lineIndex in linesNear(xRaw, yRaw, xRaw, yRaw)) {
+        for (lineIndex in linesNear(xRaw - (USE_RANGE shl 16), yRaw - (USE_RANGE shl 16), xRaw + (USE_RANGE shl 16), yRaw + (USE_RANGE shl 16))) {
             val special = lineSpecials[lineIndex]
             if (special == 0) continue
             val def = registries.linedefSpecials[special] ?: continue
@@ -596,7 +713,8 @@ class Simulator(
     /** Current world as a renderable MapData copy (renderer unchanged). */
     fun toMapData(): MapData = MapData(
         map.name,
-        things.map { Thing(it.xRaw shr 16, it.yRaw shr 16, it.angleDegrees, it.type, it.flags) },
+        things.filter { it.phase != ThingPhase.REMOVED && it.phase != ThingPhase.PROJECTILE }
+            .map { Thing(it.xRaw shr 16, it.yRaw shr 16, it.angleDegrees, it.type, it.flags) },
         map.linedefs,
         sides.mapIndexed { i, side ->
             Sidedef(side.xOffset, side.yOffset, side.upper, side.lower, side.middle, side.sector)
@@ -606,7 +724,7 @@ class Simulator(
             Sector(it.floorRaw shr 16, it.ceilRaw shr 16, it.floorFlat, it.ceilFlat,
                 it.light, it.special, it.tag)
         },
-        map.rejectSize, map.blockmap,
+        map.rejectSize, map.blockmap, map.reject,
     )
 
     /** Deterministic hash of simulation state (bob/cosmetic excluded). */
@@ -622,9 +740,1068 @@ class Simulator(
         put(momXRaw); put(momYRaw); put(momZRaw); put(angle)
         put(rngPlaysim.state)
         put(if (levelComplete) 1 else 0)
+        put(health); put(armor); put(armorType)
+        put(currentWeapon.hashCode()); put(weaponCooldown); put(weaponRaiseTics)
+        for (type in AmmoType.entries) put(ammo[type] ?: 0)
+        put(killCount); put(itemCount); put(secretCount)
+        put(if (playerDead) 1 else 0); put(directorDecisions.size)
+        for (thing in things) {
+            put(thing.id); put(thing.type); put(thing.xRaw); put(thing.yRaw); put(thing.zRaw)
+            put(thing.momXRaw); put(thing.momYRaw); put(thing.health)
+            put(thing.phase.ordinal); put(thing.targetId); put(thing.attackCooldown)
+            put(thing.eliteGraft?.hashCode() ?: 0)
+        }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
         for (mover in movers) { put(mover.sector); put(mover.targetRaw); put(mover.waiting) }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    // ================= M3 combat =================
+    // Documented behavior shapes (DoomWiki monster/weapon/damage
+    // articles); cadence and dice-band details are approximations
+    // labeled here and in docs/clean-room/SOURCE-LOG.md.
+
+    private fun rollDamage(maxDamage: Int): Int {
+        if (maxDamage <= 0) return 0
+        // Documented dice bands: bullet 3-15 (1d5*3), most others 1d8*n.
+        return if (maxDamage <= 15) (1 + rngPlaysim.nextInt(5)) * 3
+        else (1 + rngPlaysim.nextInt(8)) * (maxDamage / 8).coerceAtLeast(1)
+    }
+
+    private fun distRaw(ax: Int, ay: Int, bx: Int, by: Int): Int {
+        val dx = ((ax - bx).toLong() shr 16); val dy = ((ay - by).toLong() shr 16)
+        return (isqrt(dx * dx + dy * dy) shl 16).toInt()
+    }
+
+    /** REJECT quick-reject: bit set => sectors cannot see each other. */
+    private fun rejectBlocks(sectorA: Int, sectorB: Int): Boolean {
+        if (map.reject.isEmpty() || sectorA < 0 || sectorB < 0) return false
+        val index = sectorA * sectors.size + sectorB
+        val byte = map.reject.getOrNull(index / 8) ?: return false
+        return byte.toInt() and (1 shl (index % 8)) != 0
+    }
+
+    /** Geometric line of sight between two eye points (raw coords). */
+    fun lineOfSight(ax: Int, ay: Int, az: Int, bx: Int, by: Int, bz: Int): Boolean {
+        if (rejectBlocks(sectorIndexAt(ax, ay), sectorIndexAt(bx, by))) return false
+        for (line in map.linedefs) {
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            val hit = segmentIntersectParam(
+                ax, ay, bx, by, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
+            ) ?: continue
+            if (!line.twoSided) return false
+            val a = sectors[sides[line.side0].sector]
+            val b = sectors[sides[line.side1].sector]
+            val openingFloor = maxOf(a.floorRaw, b.floorRaw)
+            val openingCeil = minOf(a.ceilRaw, b.ceilRaw)
+            val sightZ = az + ((bz - az).toLong() * hit shr 16).toInt()
+            if (sightZ < openingFloor || sightZ > openingCeil) return false
+        }
+        return true
+    }
+
+    /** Intersection parameter t (16.16, 0..1) of segment AB with CD, or null. */
+    private fun segmentIntersectParam(
+        ax: Int, ay: Int, bx: Int, by: Int,
+        cx: Int, cy: Int, dx: Int, dy: Int,
+    ): Int? {
+        val rX = (bx - ax).toLong(); val rY = (by - ay).toLong()
+        val sX = (dx - cx).toLong(); val sY = (dy - cy).toLong()
+        val denom = rX * sY - rY * sX
+        if (denom == 0L) return null
+        val qpx = (cx - ax).toLong(); val qpy = (cy - ay).toLong()
+        // t = (qp x s) / (r x s), u = (qp x r) / (r x s); fixed-point safe
+        // via scaling down by 2^16 before division.
+        val tNum = (qpx * sY - qpy * sX) shr 16
+        val uNum = (qpx * rY - qpy * rX) shr 16
+        val den = denom shr 16
+        if (den == 0L) return null
+        val t = (tNum shl 16) / den
+        val u = (uNum shl 16) / den
+        if (t in 1..65535 && u in 0..65536) return t.toInt()
+        return null
+    }
+
+    /** Sectors reachable by sound from [from] (sound-block lines stop it). */
+    private fun soundSectors(from: Int): Set<Int> {
+        if (from < 0) return emptySet()
+        val seen = mutableSetOf(from)
+        val queue = ArrayDeque<Int>(); queue += from
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            for (line in map.linedefs) {
+                if (!line.twoSided || line.soundBlock) continue
+                val a = sides[line.side0].sector; val b = sides[line.side1].sector
+                val next = when (current) { a -> b; b -> a; else -> continue }
+                if (seen.add(next)) queue += next
+            }
+        }
+        return seen
+    }
+
+    private fun makeNoise() {
+        noiseSector = playerSector
+        noiseTic = tic
+    }
+
+    private fun wakeThing(thing: ThingState, targetId: Int) {
+        if (!thing.isMonster || !thing.alive) return
+        if (thing.phase == ThingPhase.IDLE) {
+            thing.phase = ThingPhase.CHASE
+            thing.reactionTics = thing.definition?.reactionTics ?: 8
+            events += Event.MonsterWoke(thing.id, thing.type)
+        }
+        if (thing.targetId == -1) thing.targetId = targetId
+    }
+
+    private fun targetPos(targetId: Int): Triple<Int, Int, Int>? = when {
+        targetId == -2 -> Triple(xRaw, yRaw, zRaw)
+        targetId >= 0 -> things.firstOrNull { it.id == targetId && it.alive }
+            ?.let { Triple(it.xRaw, it.yRaw, it.zRaw) }
+        else -> null
+    }
+
+    private fun updateThings() {
+        // Snapshot: spawning during iteration appends to `things`.
+        for (thing in things.toList()) {
+            when (thing.phase) {
+                ThingPhase.REMOVED, ThingPhase.DEAD -> continue
+                ThingPhase.PROJECTILE -> updateProjectile(thing)
+                else -> if (thing.isMonster) updateMonster(thing)
+            }
+        }
+        // Sound waking: gunfire propagates through connected sectors;
+        // ambush-flagged monsters (0x08) ignore sound (documented).
+        if (noiseTic == tic && noiseSector >= 0) {
+            val heard = soundSectors(noiseSector)
+            for (thing in things) {
+                if (!thing.isMonster || thing.flags and 0x08 != 0) continue
+                if (sectorIndexAt(thing.xRaw, thing.yRaw) in heard) wakeThing(thing, -2)
+            }
+        }
+    }
+
+    private fun updateMonster(thing: ThingState) {
+        val def = thing.definition ?: return
+        if (thing.attackCooldown > 0) thing.attackCooldown--
+        if (thing.reactionTics > 0) thing.reactionTics--
+        if (thing.phase == ThingPhase.PAIN) {
+            if (--thing.painTics <= 0) thing.phase = ThingPhase.CHASE
+            applyThingMomentum(thing)
+            return
+        }
+        // Sight waking, staggered by id for tic cost.
+        if (thing.phase == ThingPhase.IDLE) {
+            if ((tic + thing.id) % 4 == 0 && !playerDead &&
+                canSeePlayer(thing, ignoreFacing = def.attackKind == AttackKind.ICON_SPAWN)
+            ) {
+                wakeThing(thing, -2)
+            } else {
+                applyThingMomentum(thing)
+                return
+            }
+        }
+        // Summoner elite graft: periodic Lost Soul (capped, deterministic).
+        if (thing.eliteGraft == "Summoner" && tic % 175 == 0 && thing.targetId == -2) {
+            spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
+        }
+        val target = targetPos(thing.targetId)
+        if (target == null) {
+            // Target died/gone: fall back to player if visible, else idle.
+            thing.targetId = -1
+            if (!playerDead && canSeePlayer(thing)) thing.targetId = -2
+            else { thing.phase = ThingPhase.IDLE; applyThingMomentum(thing); return }
+        }
+        val (tx, ty, tz) = targetPos(thing.targetId) ?: return
+        val dist = distRaw(thing.xRaw, thing.yRaw, tx, ty)
+        val eyeZ = thing.zRaw + ((def.height - 8) shl 16)
+        val targetEyeZ = tz + (41 shl 16)
+        val sees = lineOfSight(thing.xRaw, thing.yRaw, eyeZ, tx, ty, targetEyeZ)
+        if (sees) { thing.lastKnownXRaw = tx; thing.lastKnownYRaw = ty }
+        val meleeReach = (thing.radius + 48) shl 16
+        val canAttack = thing.reactionTics <= 0 && thing.attackCooldown <= 0
+
+        // Arch-vile: resurrect a nearby corpse before attacking.
+        if (def.attackKind == AttackKind.ARCHVILE && canAttack) {
+            val corpse = things.firstOrNull {
+                it.phase == ThingPhase.DEAD && it.isMonster && it.type != 64 &&
+                    distRaw(thing.xRaw, thing.yRaw, it.xRaw, it.yRaw) < (192 shl 16)
+            }
+            if (corpse != null) {
+                corpse.health = corpse.definition?.hitPoints ?: 1
+                corpse.phase = ThingPhase.CHASE
+                corpse.solid = true
+                corpse.targetId = thing.targetId
+                thing.attackCooldown = 35
+                return
+            }
+        }
+        if (canAttack && sees) {
+            when (def.attackKind) {
+                AttackKind.MELEE, AttackKind.EXPLODE -> {
+                    if (dist <= meleeReach) {
+                        monsterMelee(thing, def)
+                        thing.attackCooldown = 18 + rngPlaysim.nextInt(12)
+                        return
+                    }
+                }
+                AttackKind.CHARGE -> {
+                    if (dist <= meleeReach) {
+                        monsterMelee(thing, def)
+                        thing.attackCooldown = 24
+                        return
+                    }
+                    if (dist < (512 shl 16) && rngPlaysim.nextInt(64) < 20) {
+                        chargeAt(thing, tx, ty, tz)
+                        thing.attackCooldown = 35
+                        return
+                    }
+                }
+                AttackKind.HITSCAN -> {
+                    if (dist <= meleeReach && def.meleeDamage > 0) {
+                        monsterMelee(thing, def); thing.attackCooldown = 18; return
+                    }
+                    if (rngPlaysim.nextInt(64) < 24) {
+                        monsterHitscan(thing, def)
+                        thing.attackCooldown = 30 + rngPlaysim.nextInt(20)
+                        return
+                    }
+                }
+                AttackKind.PROJECTILE, AttackKind.PAIN_SPAWN, AttackKind.ARCHVILE -> {
+                    if (dist <= meleeReach && def.meleeDamage > 0) {
+                        monsterMelee(thing, def); thing.attackCooldown = 18; return
+                    }
+                    if (rngPlaysim.nextInt(64) < 20) {
+                        monsterMissile(thing, def, tx, ty, tz)
+                        thing.attackCooldown = 26 + rngPlaysim.nextInt(18)
+                        return
+                    }
+                }
+                AttackKind.ICON_SPAWN -> {
+                    if (tic % 35 == 0) iconSpawn(thing)
+                    return
+                }
+                AttackKind.NONE -> Unit
+            }
+        }
+        // Chase last known position.
+        val goalX = if (sees) tx else thing.lastKnownXRaw
+        val goalY = if (sees) ty else thing.lastKnownYRaw
+        moveMonsterToward(thing, def, goalX, goalY, tz)
+        applyThingMomentum(thing)
+    }
+
+    private fun canSeePlayer(thing: ThingState, ignoreFacing: Boolean = false): Boolean {
+        val def = thing.definition ?: return false
+        val dist = distRaw(thing.xRaw, thing.yRaw, xRaw, yRaw)
+        if (dist > (2048 shl 16)) return false
+        if (powerupTics.containsKey("invisibility") && dist > (256 shl 16) &&
+            rngPlaysim.nextInt(4) != 0
+        ) return false
+        // Facing check unless close (documented sight behavior, approx).
+        if (!ignoreFacing && dist > (64 shl 16)) {
+            val facing = Angles.fromDegrees(thing.angleDegrees.toDouble())
+            val dx = (xRaw - thing.xRaw).toLong(); val dy = (yRaw - thing.yRaw).toLong()
+            val dot = dx * Angles.cos(facing).raw + dy * Angles.sin(facing).raw
+            if (dot <= 0) return false
+        }
+        val eyeZ = thing.zRaw + ((def.height - 8) shl 16)
+        return lineOfSight(thing.xRaw, thing.yRaw, eyeZ, xRaw, yRaw, zRaw + (41 shl 16))
+    }
+
+    private fun moveMonsterToward(thing: ThingState, def: ThingDefinition, gx: Int, gy: Int, gz: Int) {
+        val dx = (gx - thing.xRaw).toLong(); val dy = (gy - thing.yRaw).toLong()
+        val distUnits = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16))
+        if (distUnits <= (thing.radius + 24)) return
+        // Documented speed values scaled to units/tic (approximation):
+        // speed 8 -> 2.8 u/tic, 15 -> 5.25, 16 -> 5.6.
+        var speedRaw = def.speed * 22937 // ~0.35 * 65536
+        if (thing.eliteGraft == "Frenzied") speedRaw = speedRaw * 3 / 2
+        val stepX = (dx / distUnits * speedRaw / 65536).toInt()
+        val stepY = (dy / distUnits * speedRaw / 65536).toInt()
+        thing.angleDegrees = Math.toDegrees(
+            kotlin.math.atan2(dy.toDouble(), dx.toDouble())
+        ).toInt().let { if (it < 0) it + 360 else it }
+        val nx = thing.xRaw + stepX; val ny = thing.yRaw + stepY
+        when {
+            tryMoveEntity(nx, ny, thing) -> { thing.xRaw = nx; thing.yRaw = ny }
+            tryMoveEntity(nx, thing.yRaw, thing) -> thing.xRaw = nx
+            tryMoveEntity(thing.xRaw, ny, thing) -> thing.yRaw = ny
+            else -> {
+                // Blocked: sidestep deterministically (doorway shuffle).
+                val side = if ((tic / 8 + thing.id) % 2 == 0) 1 else -1
+                val sx = thing.xRaw - stepY * side; val sy = thing.yRaw + stepX * side
+                if (tryMoveEntity(sx, sy, thing)) { thing.xRaw = sx; thing.yRaw = sy }
+            }
+        }
+        // Vertical: flying things drift toward target height; others floor.
+        val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
+        if (sector != null) {
+            if (def.flying) {
+                val want = (gz + (24 shl 16)).coerceIn(sector.floorRaw, sector.ceilRaw - (def.height shl 16))
+                thing.zRaw += (want - thing.zRaw).coerceIn(-(4 shl 16), 4 shl 16)
+            } else {
+                thing.zRaw = sector.floorRaw
+            }
+        }
+    }
+
+    private fun tryMoveEntity(nx: Int, ny: Int, self: ThingState): Boolean {
+        val def = self.definition
+        val height = def?.height ?: 56
+        val sectorIndex = sectorIndexAt(nx, ny)
+        if (sectorIndex < 0) return false
+        val sector = sectors[sectorIndex]
+        if (sector.ceilRaw - sector.floorRaw < height shl 16) return false
+        if (def?.flying != true && sector.floorRaw - self.zRaw > STEP_HEIGHT shl 16) return false
+        for (lineIndex in linesNear(nx, ny, nx, ny)) {
+            val line = map.linedefs[lineIndex]
+            if (line.blockMonsters) {
+                val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+                if (distanceToSegmentRaw(nx, ny, v1.x, v1.y, v2.x, v2.y) < self.radius shl 16) return false
+            }
+            if (entityLineBlocks(lineIndex, nx, ny, self)) return false
+        }
+        for (other in things) {
+            if (other === self || !other.solid || !other.alive) continue
+            if (other.phase == ThingPhase.PROJECTILE) continue
+            val ddx = (nx - other.xRaw).toLong() shr 16
+            val ddy = (ny - other.yRaw).toLong() shr 16
+            val r = (self.radius + other.radius).toLong()
+            if (ddx * ddx + ddy * ddy < r * r) return false
+        }
+        // Player blocks monsters (and vice versa handled in tryMove).
+        val pdx = (nx - xRaw).toLong() shr 16; val pdy = (ny - yRaw).toLong() shr 16
+        val pr = (self.radius + PLAYER_RADIUS).toLong()
+        if (pdx * pdx + pdy * pdy < pr * pr) return false
+        return true
+    }
+
+    private fun entityLineBlocks(lineIndex: Int, px: Int, py: Int, self: ThingState): Boolean {
+        val line = map.linedefs[lineIndex]
+        val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+        val radiusRaw = self.radius shl 16
+        if (px < (minOf(v1.x, v2.x) shl 16) - radiusRaw) return false
+        if (px > (maxOf(v1.x, v2.x) shl 16) + radiusRaw) return false
+        if (py < (minOf(v1.y, v2.y) shl 16) - radiusRaw) return false
+        if (py > (maxOf(v1.y, v2.y) shl 16) + radiusRaw) return false
+        if (distanceToSegmentRaw(px, py, v1.x, v1.y, v2.x, v2.y) >= radiusRaw) return false
+        if (line.impassable || !line.twoSided) return true
+        val height = self.definition?.height ?: 56
+        val a = sectors[sides[line.side0].sector]
+        val b = sectors[sides[line.side1].sector]
+        val openingFloor = maxOf(a.floorRaw, b.floorRaw)
+        val openingCeil = minOf(a.ceilRaw, b.ceilRaw)
+        if (openingCeil - openingFloor < height shl 16) return true
+        if (self.definition?.flying != true && openingFloor - self.zRaw > STEP_HEIGHT shl 16) return true
+        return false
+    }
+
+    private fun applyThingMomentum(thing: ThingState) {
+        if (thing.momXRaw == 0 && thing.momYRaw == 0 && thing.momZRaw == 0) return
+        val nx = thing.xRaw + thing.momXRaw; val ny = thing.yRaw + thing.momYRaw
+        if (tryMoveEntity(nx, ny, thing)) { thing.xRaw = nx; thing.yRaw = ny }
+        else { thing.momXRaw = 0; thing.momYRaw = 0 }
+        thing.momXRaw = (thing.momXRaw.toLong() * 59392 shr 16).toInt()
+        thing.momYRaw = (thing.momYRaw.toLong() * 59392 shr 16).toInt()
+        val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw)) ?: return
+        if (thing.definition?.flying != true) {
+            thing.zRaw = maxOf(sector.floorRaw, thing.zRaw + thing.momZRaw)
+            if (thing.zRaw <= sector.floorRaw) thing.momZRaw = 0 else thing.momZRaw -= GRAVITY_RAW
+        }
+    }
+
+    private fun chargeAt(thing: ThingState, tx: Int, ty: Int, tz: Int) {
+        val dx = (tx - thing.xRaw).toLong(); val dy = (ty - thing.yRaw).toLong()
+        val dist = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+        val speed = 20 shl 16 // documented lost-soul charge, approx
+        thing.momXRaw = (dx / dist * speed / 65536).toInt()
+        thing.momYRaw = (dy / dist * speed / 65536).toInt()
+        thing.momZRaw = (((tz - thing.zRaw).toLong() / dist) * 20).toInt()
+    }
+
+    private fun monsterMelee(thing: ThingState, def: ThingDefinition) {
+        val damage = rollDamage(def.meleeDamage)
+        if (def.attackKind == AttackKind.EXPLODE) {
+            explodeAt(thing.xRaw, thing.yRaw, thing.zRaw, 96, def.meleeDamage, thing.id)
+            killThing(thing, thing.id, gib = true)
+            return
+        }
+        damageTarget(thing.targetId, damage, thing.id)
+    }
+
+    private fun monsterHitscan(thing: ThingState, def: ThingDefinition) {
+        val (tx, ty, _) = targetPos(thing.targetId) ?: return
+        val dist = distRaw(thing.xRaw, thing.yRaw, tx, ty) shr 16
+        // Accuracy falls with distance (documented behavior, approx).
+        // Shotgun/chaingunner fire pellet bursts (3 pellets, documented).
+        val pellets = if (thing.type == 9 || thing.type == 65) 3 else 1
+        val perPellet = maxOf(5, def.missileDamage / pellets)
+        val hitChance = (115 - dist / 5).coerceIn(20, 125)
+        repeat(pellets) {
+            if (rngPlaysim.nextByte() < hitChance) {
+                damageTarget(thing.targetId, rollDamage(perPellet), thing.id)
+            }
+        }
+    }
+
+    private fun monsterMissile(thing: ThingState, def: ThingDefinition, tx: Int, ty: Int, tz: Int) {
+        when (def.attackKind) {
+            AttackKind.PAIN_SPAWN -> {
+                spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
+                    ?.also { it.targetId = thing.targetId; it.phase = ThingPhase.CHASE }
+            }
+            AttackKind.ARCHVILE -> {
+                // Flame attack: heavy damage if still in sight (approx:
+                // instant, documented 20 + splash band).
+                damageTarget(thing.targetId, 20 + rollDamage(70), thing.id)
+            }
+            else -> {
+                val count = if (thing.type == 67) 3 else if (thing.type == 16) 3 else 1
+                for (i in 0 until count) {
+                    val spread = (i - (count - 1) / 2) * 8 // degrees, mancubus/cyber spread
+                    spawnProjectile(
+                        fromX = thing.xRaw, fromY = thing.yRaw,
+                        fromZ = thing.zRaw + ((def.height - 16) shl 16),
+                        targetX = tx, targetY = ty, targetZ = tz + (32 shl 16),
+                        speedUnits = def.missileSpeed.coerceAtLeast(1),
+                        damage = rollDamage(def.missileDamage),
+                        ownerId = thing.id,
+                        splashRadius = if (thing.type == 16 || thing.type == 3012) 128 else 0,
+                        splashDamage = if (thing.type == 16 || thing.type == 3012) 128 else 0,
+                        homing = thing.type == 66,
+                        spreadDegrees = spread,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun iconSpawn(icon: ThingState) {
+        val pool = listOf(3004, 9, 3001, 3002, 3006, 3005, 69, 65, 66, 67, 68, 71, 64)
+            .filter { registries.things[ThingId(it)] != null }
+        if (pool.isEmpty()) return
+        val type = pool[rngPlaysim.nextInt(pool.size)]
+        val anchors = map.things.filter { it.type == 89 }
+        val anchor = anchors.getOrNull(rngPlaysim.nextInt(anchors.size.coerceAtLeast(1)))
+        val sx = anchor?.let { it.x shl 16 } ?: icon.xRaw
+        val sy = anchor?.let { it.y shl 16 } ?: icon.yRaw
+        spawnMonster(type, sx, sy, elite = null, split = true)?.also {
+            it.targetId = -2; it.phase = ThingPhase.CHASE
+        }
+    }
+
+    fun spawnMonster(type: Int, xRawPos: Int, yRawPos: Int, elite: String?, split: Boolean): ThingState? {
+        val def = registries.things[ThingId(type)] ?: return null
+        val thing = ThingState(
+            nextThingId++, xRawPos, yRawPos, 0, type, 7, def.radius,
+            solid = true, definition = def,
+        )
+        val sector = sectorIndexAt(xRawPos, yRawPos)
+        thing.zRaw = if (sector >= 0) sectors[sector].floorRaw else 0
+        if (def.flying) thing.zRaw += 24 shl 16
+        thing.eliteGraft = elite
+        thing.splitDone = split
+        if (elite != null) thing.health = def.hitPoints * 3 / 2
+        things += thing
+        return thing
+    }
+
+    private fun spawnProjectile(
+        fromX: Int, fromY: Int, fromZ: Int,
+        targetX: Int, targetY: Int, targetZ: Int,
+        speedUnits: Int, damage: Int, ownerId: Int,
+        splashRadius: Int = 0, splashDamage: Int = 0,
+        homing: Boolean = false, spreadDegrees: Int = 0, bfgTracers: Int = 0,
+    ): ThingState {
+        val proj = ThingState(
+            nextThingId++, fromX, fromY, 0, -1, 0, 6, solid = false, definition = null,
+        )
+        proj.phase = ThingPhase.PROJECTILE
+        proj.zRaw = fromZ
+        val dx = (targetX - fromX).toLong(); val dy = (targetY - fromY).toLong()
+        val dz = (targetZ - fromZ).toLong()
+        val dist = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+        var momX = dx / dist * speedUnits
+        var momY = dy / dist * speedUnits
+        if (spreadDegrees != 0) {
+            val a = Angles.fromDegrees(spreadDegrees.toDouble())
+            val cos = Angles.cos(a).raw.toLong(); val sin = Angles.sin(a).raw.toLong()
+            val rx = (momX * cos - momY * sin) shr 16
+            val ry = (momX * sin + momY * cos) shr 16
+            momX = rx; momY = ry
+        }
+        proj.momXRaw = momX.toInt(); proj.momYRaw = momY.toInt()
+        proj.momZRaw = (dz / dist * speedUnits).toInt()
+        proj.projDamage = damage
+        proj.projSplashRadius = splashRadius
+        proj.projSplashDamage = splashDamage
+        proj.projOwnerId = ownerId
+        proj.projHoming = homing
+        proj.projBfgTracers = bfgTracers
+        proj.projLifeTics = 35 * 10
+        things += proj
+        return proj
+    }
+
+    private fun updateProjectile(proj: ThingState) {
+        if (--proj.projLifeTics <= 0) { proj.phase = ThingPhase.REMOVED; return }
+        if (proj.projHoming) {
+            // Revenant tracer steering (approx): bend toward player.
+            val dx = (xRaw - proj.xRaw).toLong(); val dy = (yRaw - proj.yRaw).toLong()
+            val dist = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+            val wantX = (dx / dist * 10).toInt(); val wantY = (dy / dist * 10).toInt()
+            proj.momXRaw += (wantX - proj.momXRaw) / 8
+            proj.momYRaw += (wantY - proj.momYRaw) / 8
+        }
+        // Sub-step so fast projectiles cannot tunnel (M3-6 fuzz).
+        val steps = 4
+        repeat(steps) {
+            if (proj.phase != ThingPhase.PROJECTILE) return
+            val nx = proj.xRaw + proj.momXRaw / steps
+            val ny = proj.yRaw + proj.momYRaw / steps
+            val nz = proj.zRaw + proj.momZRaw / steps
+            // Thing hit?
+            for (other in things) {
+                if (other === proj || !other.alive || other.phase == ThingPhase.PROJECTILE) continue
+                if (other.id == proj.projOwnerId) continue
+                if (other.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
+                val ddx = (nx - other.xRaw).toLong() shr 16
+                val ddy = (ny - other.yRaw).toLong() shr 16
+                val r = (other.radius + 6).toLong()
+                if (ddx * ddx + ddy * ddy < r * r &&
+                    nz >= other.zRaw && nz <= other.zRaw + ((other.definition?.height ?: 56) shl 16)
+                ) {
+                    projectileImpact(proj, other.id)
+                    return
+                }
+            }
+            // Player hit?
+            if (proj.projOwnerId != -2 && !playerDead) {
+                val ddx = (nx - xRaw).toLong() shr 16
+                val ddy = (ny - yRaw).toLong() shr 16
+                val r = (PLAYER_RADIUS + 6).toLong()
+                if (ddx * ddx + ddy * ddy < r * r && nz >= zRaw && nz <= zRaw + (PLAYER_HEIGHT shl 16)) {
+                    projectileImpact(proj, -2)
+                    return
+                }
+            }
+            // Wall/floor/ceiling hit?
+            val sector = sectors.getOrNull(sectorIndexAt(nx, ny))
+            if (sector == null || nz < sector.floorRaw || nz > sector.ceilRaw ||
+                projectileLineBlocks(proj, nx, ny)
+            ) {
+                proj.xRaw = nx; proj.yRaw = ny; proj.zRaw = nz
+                projectileImpact(proj, -1)
+                return
+            }
+            proj.xRaw = nx; proj.yRaw = ny; proj.zRaw = nz
+        }
+    }
+
+    private fun projectileLineBlocks(proj: ThingState, nx: Int, ny: Int): Boolean {
+        for (lineIndex in linesNear(nx, ny, nx, ny)) {
+            val line = map.linedefs[lineIndex]
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            if (segmentIntersectParam(
+                    proj.xRaw, proj.yRaw, nx, ny,
+                    v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
+                ) == null
+            ) continue
+            if (!line.twoSided || line.impassable) return true
+            val a = sectors[sides[line.side0].sector]
+            val b = sectors[sides[line.side1].sector]
+            val openingFloor = maxOf(a.floorRaw, b.floorRaw)
+            val openingCeil = minOf(a.ceilRaw, b.ceilRaw)
+            if (proj.zRaw < openingFloor || proj.zRaw > openingCeil) return true
+        }
+        return false
+    }
+
+    private fun projectileImpact(proj: ThingState, hitTargetId: Int) {
+        proj.phase = ThingPhase.REMOVED
+        if (hitTargetId != -1) damageTarget(hitTargetId, proj.projDamage, proj.projOwnerId)
+        if (proj.projSplashRadius > 0) {
+            explodeAt(proj.xRaw, proj.yRaw, proj.zRaw, proj.projSplashRadius, proj.projSplashDamage, proj.projOwnerId)
+        }
+        if (proj.projBfgTracers > 0) bfgTracers(proj.projBfgTracers)
+    }
+
+    /** BFG tracers: rays fanning from the player on ball impact
+     *  (documented mechanic, damage band approximated). */
+    private fun bfgTracers(count: Int) {
+        for (i in 0 until count) {
+            val offsetDeg = -45.0 + 90.0 * i / count.coerceAtLeast(1)
+            val dir = angle + Angles.fromDegrees(offsetDeg)
+            hitscanFromPlayer(dir, rollDamage(128), maxRange = 1024)
+        }
+    }
+
+    private fun explodeAt(cx: Int, cy: Int, cz: Int, radius: Int, maxDamage: Int, sourceId: Int) {
+        for (thing in things.toList()) {
+            if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
+            if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
+            val dist = distRaw(cx, cy, thing.xRaw, thing.yRaw) shr 16
+            if (dist < radius) {
+                val damage = maxDamage * (radius - dist) / radius
+                if (damage > 0) damageTarget(thing.id, damage, sourceId)
+            }
+        }
+        val pDist = distRaw(cx, cy, xRaw, yRaw) shr 16
+        if (pDist < radius && !playerDead) {
+            damagePlayer(maxDamage * (radius - pDist) / radius, sourceId)
+        }
+    }
+
+    private fun damageTarget(targetId: Int, damage: Int, attackerId: Int) {
+        if (damage <= 0) return
+        if (targetId == -2) { damagePlayer(damage, attackerId); return }
+        val thing = things.firstOrNull { it.id == targetId } ?: return
+        damageThing(thing, damage, attackerId)
+    }
+
+    fun damageThing(thing: ThingState, damage: Int, attackerId: Int) {
+        if (!thing.alive || damage <= 0) return
+        val def = thing.definition
+        if (def != null && !def.killable) return // Warden: never a kill target
+        var dealt = damage
+        if (thing.eliteGraft == "Bulwark" && attackerId == -2) {
+            // Frontal reduction: attacker in front of facing.
+            val facing = Angles.fromDegrees(thing.angleDegrees.toDouble())
+            val dx = (xRaw - thing.xRaw).toLong(); val dy = (yRaw - thing.yRaw).toLong()
+            if (dx * Angles.cos(facing).raw + dy * Angles.sin(facing).raw > 0) dealt /= 2
+        }
+        thing.health -= dealt
+        if (thing.health <= 0) {
+            killThing(thing, attackerId, gib = thing.health < -(def?.hitPoints ?: 1))
+            return
+        }
+        if (thing.isMonster) {
+            // Wake + infight retarget (documented; arch-vile keeps target
+            // approx: only retargets to player).
+            val wasIdle = thing.phase == ThingPhase.IDLE
+            wakeThing(thing, attackerId)
+            if (!wasIdle && attackerId >= 0 && thing.type != 64) thing.targetId = attackerId
+            if (attackerId == -2) thing.targetId = -2
+            val painChance = if (thing.eliteGraft == "Frenzied") 0 else (def?.painChance ?: 0)
+            if (rngPlaysim.nextByte() < painChance) {
+                thing.phase = ThingPhase.PAIN
+                thing.painTics = 6
+            }
+        }
+    }
+
+    private fun killThing(thing: ThingState, attackerId: Int, gib: Boolean) {
+        val def = thing.definition
+        thing.phase = ThingPhase.DEAD
+        thing.solid = false
+        thing.health = minOf(thing.health, 0)
+        if (thing.isMonster) {
+            killCount++
+            events += Event.MonsterKilled(thing.id, thing.type)
+        }
+        if (def?.explodesOnDeath == true || thing.eliteGraft == "Volatile" ||
+            def?.attackKind == AttackKind.EXPLODE
+        ) {
+            explodeAt(
+                thing.xRaw, thing.yRaw, thing.zRaw,
+                def?.explosionRadius?.takeIf { it > 0 } ?: 96,
+                def?.explosionDamage?.takeIf { it > 0 } ?: 64,
+                thing.id,
+            )
+        }
+        // Twin Shade splits once into two weaker copies.
+        if (thing.type == 3104 && !thing.splitDone) {
+            repeat(2) { i ->
+                spawnMonster(
+                    3104, thing.xRaw + ((i * 48 - 24) shl 16), thing.yRaw,
+                    elite = null, split = true,
+                )?.also {
+                    it.health = (def?.hitPoints ?: 120) / 2
+                    it.targetId = -2; it.phase = ThingPhase.CHASE
+                }
+            }
+        }
+        // Dropped ammo from former humans (documented).
+        when (thing.type) {
+            3004, 84 -> dropPickup(2007, thing)
+            9 -> dropPickup(2001, thing)
+            65 -> dropPickup(2002, thing)
+        }
+    }
+
+    private fun dropPickup(type: Int, from: ThingState) {
+        val def = registries.things[ThingId(type)] ?: return
+        val drop = ThingState(
+            nextThingId++, from.xRaw, from.yRaw, 0, type, 7, def.radius,
+            solid = false, definition = def,
+        )
+        drop.zRaw = from.zRaw
+        things += drop
+    }
+
+    fun damagePlayer(damage: Int, sourceId: Int) {
+        if (playerDead || damage <= 0) return
+        if (powerupTics.containsKey("invulnerability")) return
+        var dealt = damage
+        if (armor > 0 && armorType > 0) {
+            val absorbed = if (armorType == 2) dealt / 2 else dealt / 3
+            val used = minOf(absorbed, armor)
+            armor -= used
+            dealt -= used
+            if (armor <= 0) armorType = 0
+        }
+        health -= dealt
+        if (health <= 0) {
+            health = 0
+            playerDead = true
+            deadTics = 0
+            events += Event.PlayerDied
+        }
+    }
+
+    private fun respawnPlayer() {
+        val start = map.things.firstOrNull { it.type == 1 }
+        if (start != null) {
+            xRaw = start.x shl 16; yRaw = start.y shl 16
+            angle = Angles.fromDegrees(start.angle.toDouble())
+        }
+        momXRaw = 0; momYRaw = 0; momZRaw = 0
+        zRaw = sectors.getOrNull(playerSector)?.floorRaw ?: zRaw
+        health = 100; armor = 0; armorType = 0
+        ownedWeapons.clear(); ownedWeapons += setOf("fist", "pistol")
+        currentWeapon = "pistol"
+        ammo[AmmoType.BULLETS] = 50; ammo[AmmoType.SHELLS] = 0
+        ammo[AmmoType.ROCKETS] = 0; ammo[AmmoType.CELLS] = 0
+        powerupTics.clear()
+        playerDead = false
+        events += Event.PlayerRespawned
+    }
+
+    // ---- Weapons ----
+    private fun updateWeapon(cmd: TicCmd) {
+        if (weaponCooldown > 0) weaponCooldown--
+        if (muzzleFlashTics > 0) muzzleFlashTics--
+        val slot = cmd.weaponSlot
+        if (slot in 1..7) {
+            val candidates = registries.weapons.all()
+                .filter { it.slot == slot && it.id.name in ownedWeapons }
+                .sortedBy { it.id.name }
+            // Repeated slot press cycles (shotgun <-> super, fist <-> saw).
+            val next = candidates.firstOrNull { it.id.name != currentWeapon }
+                ?: candidates.firstOrNull()
+            if (next != null && next.id.name != currentWeapon) {
+                currentWeapon = next.id.name
+                weaponRaiseTics = 7
+            }
+        }
+        if (weaponRaiseTics > 0) { weaponRaiseTics--; return }
+        if (!cmd.fire || weaponCooldown > 0) return
+        val weapon = registries.weapons.all().firstOrNull { it.id.name == currentWeapon } ?: return
+        if (weapon.ammoType != AmmoType.NONE &&
+            (ammo[weapon.ammoType] ?: 0) < weapon.ammoPerShot
+        ) {
+            // Auto-switch to a usable weapon (documented behavior, approx).
+            val fallback = listOf("chaingun", "shotgun", "pistol", "fist")
+                .firstOrNull { id ->
+                    id in ownedWeapons && registries.weapons.all().any {
+                        it.id.name == id &&
+                            (it.ammoType == AmmoType.NONE || (ammo[it.ammoType] ?: 0) >= it.ammoPerShot)
+                    }
+                }
+            if (fallback != null && fallback != currentWeapon) {
+                currentWeapon = fallback; weaponRaiseTics = 7
+            }
+            return
+        }
+        fireWeapon(weapon)
+    }
+
+    private fun fireWeapon(weapon: WeaponDefinition) {
+        if (weapon.ammoType != AmmoType.NONE) {
+            ammo[weapon.ammoType] = (ammo[weapon.ammoType] ?: 0) - weapon.ammoPerShot
+        }
+        weaponCooldown = weapon.refireTics
+        muzzleFlashTics = 3
+        makeNoise()
+        events += Event.WeaponFired(weapon.id.name)
+        val eyeZ = zRaw + (41 shl 16)
+        when {
+            weapon.meleeRange > 0 -> {
+                val target = things
+                    .filter { it.alive && it.phase != ThingPhase.PROJECTILE && it.definition?.killable != false }
+                    .filter { distRaw(xRaw, yRaw, it.xRaw, it.yRaw) <= (weapon.meleeRange + it.radius) shl 16 }
+                    .minByOrNull { distRaw(xRaw, yRaw, it.xRaw, it.yRaw) }
+                if (target != null) {
+                    var damage = rollDamage(weapon.damageMax)
+                    if (weapon.id.name == "fist" && powerupTics.containsKey("berserk")) damage *= 10
+                    damageThing(target, damage, -2)
+                }
+            }
+            weapon.projectileSpeed > 0 -> {
+                val range = 2048 shl 16
+                val tx = xRaw + (Angles.cos(angle).raw.toLong() * range shr 16).toInt()
+                val ty = yRaw + (Angles.sin(angle).raw.toLong() * range shr 16).toInt()
+                spawnProjectile(
+                    xRaw, yRaw, eyeZ, tx, ty, eyeZ,
+                    speedUnits = weapon.projectileSpeed,
+                    damage = rollDamage(weapon.damageMax),
+                    ownerId = -2,
+                    splashRadius = weapon.splashRadius,
+                    splashDamage = weapon.splashDamage,
+                    bfgTracers = weapon.tracers,
+                )
+            }
+            else -> {
+                repeat(weapon.pellets) {
+                    val spread = if (weapon.spreadX100 > 0) {
+                        rngPlaysim.nextInt(weapon.spreadX100) - weapon.spreadX100 / 2
+                    } else 0
+                    val dir = angle + (spread.toLong() * 119305L).toInt()
+                    hitscanFromPlayer(dir, rollDamage(weapon.damageMax), maxRange = 2048)
+                }
+            }
+        }
+    }
+
+    /** Hitscan ray from player; nearest thing vs wall decides. */
+    private fun hitscanFromPlayer(dirAngle: Int, damage: Int, maxRange: Int) {
+        val cos = Angles.cos(dirAngle).raw.toLong()
+        val sin = Angles.sin(dirAngle).raw.toLong()
+        val endX = xRaw + (cos * (maxRange shl 16) shr 16).toInt()
+        val endY = yRaw + (sin * (maxRange shl 16) shr 16).toInt()
+        var wallT = Int.MAX_VALUE
+        for (line in map.linedefs) {
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            val t = segmentIntersectParam(
+                xRaw, yRaw, endX, endY, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
+            ) ?: continue
+            if (!line.twoSided || line.impassable) {
+                if (t < wallT) wallT = t
+            } else {
+                val a = sectors[sides[line.side0].sector]
+                val b = sectors[sides[line.side1].sector]
+                val openingFloor = maxOf(a.floorRaw, b.floorRaw)
+                val openingCeil = minOf(a.ceilRaw, b.ceilRaw)
+                val eyeZ = zRaw + (41 shl 16)
+                if (eyeZ < openingFloor || eyeZ > openingCeil) {
+                    if (t < wallT) wallT = t
+                }
+            }
+        }
+        var bestThing: ThingState? = null
+        var bestDist = Int.MAX_VALUE
+        for (thing in things.toList()) {
+            if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
+            if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
+            val relX = (thing.xRaw - xRaw).toLong(); val relY = (thing.yRaw - yRaw).toLong()
+            val along = (relX * cos + relY * sin) shr 16 // raw distance along ray
+            if (along <= 0) continue
+            val lateral = kotlin.math.abs((relX * sin - relY * cos) shr 16)
+            if (lateral > (thing.radius shl 16)) continue
+            val t = (along * 65536 / (maxRange shl 16)).toInt()
+            if (t >= wallT) continue
+            if (along.toInt() < bestDist) { bestDist = along.toInt(); bestThing = thing }
+        }
+        val hit = bestThing ?: return
+        damageThing(hit, damage, -2)
+        // Shootable linedef specials (G trigger) on the wall behind.
+        for ((index, line) in map.linedefs.withIndex()) {
+            val special = lineSpecials[index]
+            if (special == 0) continue
+            val def = registries.linedefSpecials[special] ?: continue
+            if (def.trigger != SpecialTrigger.SHOOT) continue
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            if (segmentIntersectParam(
+                    xRaw, yRaw, endX, endY, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
+                ) != null
+            ) activate(index, def)
+        }
+    }
+
+    // ---- Pickups / powerups / floor damage ----
+    private fun ammoCap(type: AmmoType): Int {
+        val base = when (type) {
+            AmmoType.BULLETS -> 200; AmmoType.SHELLS -> 50
+            AmmoType.ROCKETS -> 50; AmmoType.CELLS -> 300
+            AmmoType.FUEL -> 200; AmmoType.NONE -> 0
+        }
+        return if (backpack) base * 2 else base
+    }
+
+    private fun updatePickups() {
+        for (thing in things.toList()) {
+            if (thing.phase == ThingPhase.REMOVED || thing.phase == ThingPhase.DEAD) continue
+            val def = thing.definition ?: continue
+            if (def.pickupKind == PickupKind.NONE) continue
+            val dist = distRaw(xRaw, yRaw, thing.xRaw, thing.yRaw)
+            if (dist > (PLAYER_RADIUS + thing.radius) shl 16) continue
+            if (kotlin.math.abs(zRaw - thing.zRaw) > (48 shl 16)) continue
+            if (applyPickup(def)) {
+                thing.phase = ThingPhase.REMOVED
+                itemCount++
+                events += Event.PickupTaken(thing.type, def.name)
+                if (def.pickupKind == PickupKind.KEY) {
+                    checkDirectorTrigger(DirectorTrigger.KEY_ACQUIRED, "key-${def.pickupKey}")
+                }
+            }
+        }
+        // Secret sectors.
+        val sector = playerSector
+        if (sector >= 0 && sectors[sector].special == 9 && secretsFound.add(sector)) {
+            secretCount++
+            events += Event.SecretFound(sector)
+        }
+    }
+
+    private fun applyPickup(def: ThingDefinition): Boolean {
+        return when (def.pickupKind) {
+            PickupKind.HEALTH -> {
+                val cap = if (def.pickupAmount >= 100) 200 else if (def.pickupAmount == 1) 200 else 100
+                if (health >= cap) false
+                else { health = minOf(cap, health + def.pickupAmount); true }
+            }
+            PickupKind.ARMOR -> {
+                when {
+                    def.pickupAmount >= 200 -> {
+                        if (armor >= 200 && armorType == 2) false
+                        else { armor = 200; armorType = 2; true }
+                    }
+                    def.pickupAmount >= 100 -> {
+                        if (armor >= 100) false
+                        else { armor = 100; armorType = 1; true }
+                    }
+                    else -> {
+                        if (armor >= 200) false
+                        else {
+                            armor = minOf(200, armor + def.pickupAmount)
+                            if (armorType == 0) armorType = 1
+                            true
+                        }
+                    }
+                }
+            }
+            PickupKind.AMMO -> {
+                val cap = ammoCap(def.pickupAmmo)
+                val current = ammo[def.pickupAmmo] ?: 0
+                if (current >= cap) false
+                else { ammo[def.pickupAmmo] = minOf(cap, current + def.pickupAmount); true }
+            }
+            PickupKind.WEAPON -> {
+                val weaponId = def.pickupWeapon ?: return false
+                val isNew = ownedWeapons.add(weaponId)
+                if (def.pickupAmmo != AmmoType.NONE) {
+                    val cap = ammoCap(def.pickupAmmo)
+                    ammo[def.pickupAmmo] = minOf(cap, (ammo[def.pickupAmmo] ?: 0) + def.pickupAmount)
+                }
+                if (isNew) { currentWeapon = weaponId; weaponRaiseTics = 7 }
+                true
+            }
+            PickupKind.KEY -> {
+                val key = def.pickupKey ?: return false
+                keysHeld.add(key)
+            }
+            PickupKind.BACKPACK -> {
+                val wasBackpack = backpack
+                backpack = true
+                ammo[AmmoType.BULLETS] = minOf(ammoCap(AmmoType.BULLETS), (ammo[AmmoType.BULLETS] ?: 0) + 10)
+                ammo[AmmoType.SHELLS] = minOf(ammoCap(AmmoType.SHELLS), (ammo[AmmoType.SHELLS] ?: 0) + 4)
+                ammo[AmmoType.ROCKETS] = minOf(ammoCap(AmmoType.ROCKETS), (ammo[AmmoType.ROCKETS] ?: 0) + 1)
+                ammo[AmmoType.CELLS] = minOf(ammoCap(AmmoType.CELLS), (ammo[AmmoType.CELLS] ?: 0) + 20)
+                !wasBackpack
+            }
+            PickupKind.POWERUP -> {
+                when (def.pickupPowerup) {
+                    "megasphere" -> { health = 200; armor = 200; armorType = 2 }
+                    "berserk" -> {
+                        health = maxOf(health, 100)
+                        currentWeapon = "fist"; weaponRaiseTics = 7
+                        powerupTics["berserk"] = Int.MAX_VALUE / 2
+                    }
+                    "invulnerability" -> powerupTics["invulnerability"] = 30 * 35
+                    "invisibility" -> powerupTics["invisibility"] = 60 * 35
+                    "radsuit" -> powerupTics["radsuit"] = 60 * 35
+                    "lightamp" -> powerupTics["lightamp"] = 120 * 35
+                    "automap" -> powerupTics["automap"] = Int.MAX_VALUE / 2
+                    else -> return false
+                }
+                true
+            }
+            PickupKind.NONE -> false
+        }
+    }
+
+    private fun updatePowerupsAndFloor() {
+        val expired = mutableListOf<String>()
+        for ((name, tics) in powerupTics) {
+            if (tics < Int.MAX_VALUE / 4) {
+                if (tics <= 1) expired += name else powerupTics[name] = tics - 1
+            }
+        }
+        expired.forEach { powerupTics.remove(it) }
+        // Damaging floors: documented percents applied as points every
+        // 32 tics (approximation); radsuit/invulnerability protect.
+        val percent = playerSectorDamagePercent
+        if (percent > 0 && onGround && tic % 32 == 0 &&
+            !powerupTics.containsKey("radsuit")
+        ) {
+            damagePlayer(percent, -1)
+        }
+    }
+
+    // ---- Director (M3-7) ----
+    val directorActive: Boolean
+        get() = profile == EngineProfile.SOVEREIGN_EXTENDED && settings.mode.directorEnabled
+
+    private fun checkDirectorTriggers() {
+        if (!directorActive) return
+        val total = totalMonsters
+        if (total > 0) {
+            for (fraction in listOf(25, 50, 75)) {
+                if (killCount * 100 >= total * fraction) {
+                    checkDirectorTrigger(DirectorTrigger.KILL_FRACTION, "kill-$fraction")
+                }
+            }
+        }
+        val sector = playerSector
+        if (sector >= 0 && sector != lastPlayerSector) {
+            lastPlayerSector = sector
+            // Area trigger fires on entering a tagged sector (prototype).
+            if (sectors[sector].tag != 0) {
+                checkDirectorTrigger(DirectorTrigger.AREA_ENTERED, "area-${sectors[sector].tag}")
+            }
+        }
+    }
+
+    private fun checkDirectorTrigger(trigger: DirectorTrigger, key: String) {
+        if (!directorActive) return
+        if (!directorTriggersFired.add(key)) return
+        val power = DirectorMath.powerScore(health, armor, ownedWeapons.size, ammo, backpack)
+        val baseline = DirectorMath.baselineThreat(placedMonsterCosts)
+        val budget = dev.sovereign.nodesengine.core.DirectorBudget.compute(power, baseline)
+        val dominant = ammo.entries.maxByOrNull { it.value }?.key ?: AmmoType.NONE
+        val director = PrototypeDirector(
+            hellEscalates = settings.hellEscalates,
+            dominantAmmo = dominant,
+        )
+        val seed = (rngPlaysim.state.toLong() shl 32) or (tic.toLong() and 0xFFFFFFFFL)
+        val decisions = director.plan(
+            seed, budget, chapterIndex,
+            registries.things.all(), directorAnchors,
+        ).map { it.copy(trigger = trigger) }
+        var spawned = 0
+        for (decision in decisions) {
+            val thing = spawnMonster(
+                decision.thing.editorNumber,
+                decision.anchor.x shl 16, decision.anchor.y shl 16,
+                elite = decision.eliteGraft, split = false,
+            ) ?: continue
+            thing.targetId = -2
+            thing.phase = ThingPhase.CHASE
+            directorDecisions += decision
+            spawned++
+        }
+        if (spawned > 0) events += Event.DirectorWave(trigger, spawned)
     }
 
     private fun solidRadius(type: Int): Int {

@@ -22,6 +22,7 @@ data class Linedef(
     val upperUnpegged: Boolean get() = flags and 0x0008 != 0
     val lowerUnpegged: Boolean get() = flags and 0x0010 != 0
     val secret: Boolean get() = flags and 0x0020 != 0
+    val soundBlock: Boolean get() = flags and 0x0040 != 0
 }
 data class Sidedef(
     val xOffset: Int, val yOffset: Int,
@@ -83,6 +84,8 @@ class MapData(
     val sectors: List<Sector>,
     val rejectSize: Int,
     val blockmap: Blockmap?,
+    /** REJECT lump bytes (sector-pair visibility bit table, M3-2). */
+    val reject: ByteArray = ByteArray(0),
 ) {
     /** Front sector of a seg (the sector on the seg's side of its linedef). */
     fun frontSector(seg: Seg): Sector? {
@@ -292,6 +295,7 @@ object MapLoader {
             MapData(
                 mapName.uppercase(), things, linedefs, sidedefs, vertexes, segs,
                 subsectors, nodes, sectors, group["REJECT"]?.size ?: 0, blockmap,
+                group["REJECT"] ?: ByteArray(0),
             )
         )
     }

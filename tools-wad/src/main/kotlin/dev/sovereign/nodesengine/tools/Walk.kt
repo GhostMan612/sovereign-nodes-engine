@@ -5,6 +5,7 @@ import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.sim.TicStream
+import dev.sovereign.nodesengine.ext.SovereignContent
 import dev.sovereign.nodesengine.vanilla.VanillaContent
 import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.MapLoader
@@ -24,6 +25,11 @@ import kotlin.math.atan2
  *                         the ticcmds it emits are what gets recorded)
  *   face <degrees>        turn in place to an absolute heading
  *   use                   press use for one tic
+ *   fire [tics]           hold fire
+ *   weapon <slot>         select weapon slot 1-7
+ *   aim                   face nearest living monster (controller;
+ *                         recorded ticcmds are the replay truth)
+ *   shoot [maxTics]       aim+fire until nearest monster dies/timeout
  *   wait <tics>
  *   frame <name>          render a frame at this point
  *
@@ -41,6 +47,9 @@ object Walk {
         val levelComplete: Boolean,
         val events: List<String>,
         val endX: Double, val endY: Double, val endZ: Double,
+        val kills: Int = 0, val totalMonsters: Int = 0,
+        val health: Int = 100, val items: Int = 0, val secrets: Int = 0,
+        val skill: Int = 4,
     )
 
     sealed interface Outcome {
@@ -48,7 +57,10 @@ object Walk {
         data class Err(val message: String) : Outcome
     }
 
-    fun registries(): EngineRegistries = EngineRegistries().also { VanillaContent.registerInto(it) }
+    fun registries(): EngineRegistries = EngineRegistries().also {
+        VanillaContent.registerInto(it)
+        SovereignContent.registerInto(it)
+    }
 
     fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42): Outcome {
         val wad = when (val r = WadParser.parse(wadBytes)) {
@@ -60,7 +72,11 @@ object Walk {
             is MapResult.Ok -> r.map
         }
         val graphics = Graphics(wad)
-        val sim = Simulator(map, registries(), seed)
+        val skill = script.lineSequence()
+            .map { it.substringBefore('#').trim() }
+            .firstOrNull { it.startsWith("skill ") }
+            ?.removePrefix("skill ")?.trim()?.toIntOrNull()?.coerceIn(1, 5) ?: 4
+        val sim = Simulator(map, registries(), seed, skill)
         val cmds = mutableListOf<TicCmd>()
         val frames = mutableListOf<FrameMark>()
         val pngs = LinkedHashMap<String, ByteArray>()
@@ -75,7 +91,7 @@ object Walk {
             pngs[name] = FrameExport.toPng(frame, graphics)
             frames += FrameMark(name, sim.tic, frame.sha256(), sim.stateHash())
             log.appendLine(
-                "frame $name tic=${sim.tic} x=${"%.1f".format(sim.xUnits)} " +
+                "frame $name tic=${sim.tic} health=${sim.health} kills=${sim.killCount} x=${"%.1f".format(sim.xUnits)} " +
                     "y=${"%.1f".format(sim.yUnits)} z=${"%.1f".format(sim.zUnits)} " +
                     "angle=${"%.1f".format(sim.angleDegrees)} " +
                     "frameSha256=${frame.sha256()} stateSha256=${sim.stateHash()}"
@@ -116,6 +132,7 @@ object Walk {
                         step(TicCmd(turn = (turnDeg * 100).toInt()))
                     }
                 }
+                "skill" -> Unit // parsed before sim construction
                 "goto" -> {
                     val tx = parts.getOrNull(1)?.toDoubleOrNull() ?: return err("bad goto x")
                     val ty = parts.getOrNull(2)?.toDoubleOrNull() ?: return err("bad goto y")
@@ -149,6 +166,66 @@ object Walk {
                     // Bleed momentum so the next directive starts clean.
                     repeat(12) { step(TicCmd.EMPTY) }
                 }
+                "fire" -> {
+                    val tics = parts.getOrNull(1)?.toIntOrNull() ?: 1
+                    repeat(tics) { step(TicCmd(buttons = TicCmd.BUTTON_FIRE)) }
+                    step(TicCmd.EMPTY)
+                }
+                "weapon" -> {
+                    val slot = parts.getOrNull(1)?.toIntOrNull() ?: return err("bad weapon slot")
+                    step(TicCmd(buttons = TicCmd.weaponButton(slot)))
+                    repeat(10) { step(TicCmd.EMPTY) }
+                }
+                "aim", "shoot" -> {
+                    val maxTics = if (parts[0] == "shoot") {
+                        parts.getOrNull(1)?.toIntOrNull() ?: 350
+                    } else 1
+                    var guard = 0
+                    while (guard++ < maxTics) {
+                        val target = sim.things
+                            .filter {
+                                it.alive && it.isMonster &&
+                                    sim.lineOfSight(
+                                        sim.xRawForAim(), sim.yRawForAim(), sim.zRawForAim(),
+                                        it.xRaw, it.yRaw, it.zRaw + (32 shl 16),
+                                    )
+                            }
+                            .minByOrNull {
+                                val dx = it.xUnitsForAim() - sim.xUnits
+                                val dy = it.yUnitsForAim() - sim.yUnits
+                                dx * dx + dy * dy
+                            } ?: break
+                        val desired = Math.toDegrees(
+                            atan2(target.yUnitsForAim() - sim.yUnits, target.xUnitsForAim() - sim.xUnits)
+                        )
+                        var delta = (desired - sim.angleDegrees) % 360.0
+                        if (delta > 180) delta -= 360
+                        if (delta < -180) delta += 360
+                        val turnDeg = delta.coerceIn(-4.0, 4.0)
+                        val buttons = if (parts[0] == "shoot" && abs(delta) < 3.0) {
+                            TicCmd.BUTTON_FIRE
+                        } else 0
+                        // Controller strafes/backpedals while shooting
+                        // (recorded ticcmds remain the replay truth).
+                        val distToTarget = kotlin.math.hypot(
+                            target.xUnitsForAim() - sim.xUnits,
+                            target.yUnitsForAim() - sim.yUnits,
+                        )
+                        val side = if (parts[0] == "shoot") {
+                            if ((guard / 14) % 2 == 0) 25 else -25
+                        } else 0
+                        val forward = if (parts[0] == "shoot" && distToTarget < 160) -20 else 0
+                        step(
+                            TicCmd(
+                                forward = forward, side = side,
+                                turn = (turnDeg * 100).toInt(), buttons = buttons,
+                            )
+                        )
+                        if (parts[0] == "aim" && abs(delta) < 0.6) break
+                        if (sim.playerDead) break
+                    }
+                    step(TicCmd.EMPTY)
+                }
                 "frame" -> markFrame(parts.getOrNull(1) ?: return err("frame needs a name"))
                 else -> return err("unknown directive '${parts[0]}'")
             }
@@ -156,16 +233,26 @@ object Walk {
         log.appendLine(
             "end tic=${sim.tic} x=${"%.1f".format(sim.xUnits)} y=${"%.1f".format(sim.yUnits)} " +
                 "z=${"%.1f".format(sim.zUnits)} levelComplete=${sim.levelComplete} " +
+                "health=${sim.health} kills=${sim.killCount}/${sim.totalMonsters} " +
+                "items=${sim.itemCount} secrets=${sim.secretCount} " +
                 "stateSha256=${sim.stateHash()}"
         )
         return Outcome.Ok(
             Result(
                 cmds, frames, sim.stateHash(), log.toString(), sim.levelComplete,
                 sim.events.map { it.toString() }, sim.xUnits, sim.yUnits, sim.zUnits,
+                sim.killCount, sim.totalMonsters, sim.health, sim.itemCount, sim.secretCount,
+                skill,
             ),
             pngs,
         )
     }
+
+    private fun Simulator.xRawForAim(): Int = (xUnits * 65536).toInt()
+    private fun Simulator.yRawForAim(): Int = (yUnits * 65536).toInt()
+    private fun Simulator.zRawForAim(): Int = ((zUnits + 41) * 65536).toInt()
+    private fun Simulator.ThingState.xUnitsForAim(): Double = xRaw / 65536.0
+    private fun Simulator.ThingState.yUnitsForAim(): Double = yRaw / 65536.0
 
     /** Replay a recorded stream; returns final state hash or error. */
     fun replay(wadBytes: ByteArray, mapName: String, streamBytes: ByteArray): String {
@@ -181,7 +268,7 @@ object Walk {
             is MapResult.Err -> return "ERROR: ${r.error}"
             is MapResult.Ok -> r.map
         }
-        val sim = Simulator(map, registries(), decoded.seed)
+        val sim = Simulator(map, registries(), decoded.seed, decoded.skill)
         decoded.cmds.forEach { sim.tick(it) }
         return sim.stateHash()
     }
@@ -201,7 +288,7 @@ fun walkMain(args: Array<String>) {
             val result = outcome.result
             for ((name, png) in outcome.pngs) File(outDir, "$name.png").writeBytes(png)
             File(outDir, "state.log").writeText(result.log)
-            val stream = TicStream.encode(42, result.cmds)
+            val stream = TicStream.encode(42, result.cmds, result.skill)
             File(outDir, "walk.sntc").writeBytes(stream)
             val replayHash = Walk.replay(wadBytes, args[2], stream)
             println(result.log.trim())

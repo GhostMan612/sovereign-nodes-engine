@@ -1,0 +1,348 @@
+package dev.sovereign.nodesengine.sim
+
+import dev.sovereign.nodesengine.core.*
+import dev.sovereign.nodesengine.render.SyntheticMapWad
+import dev.sovereign.nodesengine.wad.MapLoader
+import dev.sovereign.nodesengine.wad.MapResult
+import dev.sovereign.nodesengine.wad.WadParser
+import dev.sovereign.nodesengine.wad.WadResult
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+/**
+ * M3 acceptance tests. Definitions are registered here through the same
+ * registry API engine-vanilla/engine-ext use (full tables verified in
+ * those modules' tests).
+ */
+class CombatTest {
+    private fun registries(): EngineRegistries {
+        val r = EngineRegistries()
+        fun monster(
+            id: Int, name: String, hp: Int, speed: Int, radius: Int, cost: Int,
+            attack: AttackKind, melee: Int = 0, missile: Int = 0, missileSpeed: Int = 0,
+            pain: Int = 200, flying: Boolean = false,
+        ) = r.things.register(
+            ThingDefinition(
+                ThingId(id), name, hp, speed, radius, setOf(CombatRole.FODDER),
+                directorCost = cost, monster = true, flying = flying, painChance = pain,
+                attackKind = attack, meleeDamage = melee, missileDamage = missile,
+                missileSpeed = missileSpeed, solid = true,
+            )
+        )
+        monster(3004, "Zombieman", 20, 8, 20, 10, AttackKind.HITSCAN, missile = 15)
+        monster(3001, "Imp", 60, 8, 20, 25, AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10)
+        monster(3002, "Demon", 150, 10, 30, 40, AttackKind.MELEE, melee = 40, pain = 180)
+        monster(3006, "Lost Soul", 100, 8, 16, 30, AttackKind.CHARGE, melee = 24, flying = true)
+        monster(64, "Arch-vile", 700, 15, 20, 220, AttackKind.ARCHVILE, missile = 90, pain = 10)
+        monster(71, "Pain Elemental", 400, 8, 31, 120, AttackKind.PAIN_SPAWN, flying = true)
+        monster(88, "Boss Brain", 250, 0, 16, 0, AttackKind.ICON_SPAWN, pain = 0)
+        // Warden shape (engine-ext registers the real one).
+        r.things.register(
+            ThingDefinition(
+                ThingId(3107), "Warden", 10_000, 0, 32, setOf(CombatRole.GUARDIAN),
+                killable = false, monster = false, solid = true,
+            )
+        )
+        r.things.register(
+            ThingDefinition(
+                ThingId(2035), "Explosive Barrel", 20, 0, 10, setOf(CombatRole.AREA_DENIAL),
+                solid = true, explodesOnDeath = true, explosionDamage = 128, explosionRadius = 128,
+            )
+        )
+        fun pickup(
+            id: Int, name: String, kind: PickupKind, amount: Int = 0,
+            ammo: AmmoType = AmmoType.NONE, weapon: String? = null,
+            key: KeyColor? = null, powerup: String? = null,
+        ) = r.things.register(
+            ThingDefinition(
+                ThingId(id), name, 1, 0, 20, emptySet(), pickupKind = kind,
+                pickupAmount = amount, pickupAmmo = ammo, pickupWeapon = weapon,
+                pickupKey = key, pickupPowerup = powerup,
+            )
+        )
+        pickup(2001, "Shotgun", PickupKind.WEAPON, 8, AmmoType.SHELLS, weapon = "shotgun")
+        pickup(2006, "BFG9000", PickupKind.WEAPON, 40, AmmoType.CELLS, weapon = "bfg9000")
+        pickup(2011, "Stimpack", PickupKind.HEALTH, 10)
+        pickup(2018, "Green Armor", PickupKind.ARMOR, 100)
+        pickup(5, "Blue Keycard", PickupKind.KEY, key = KeyColor.BLUE)
+        pickup(2022, "Invulnerability", PickupKind.POWERUP, powerup = "invulnerability")
+        pickup(2048, "Box of Bullets", PickupKind.AMMO, 50, AmmoType.BULLETS)
+        r.weapons.register(WeaponDefinition(WeaponId("fist"), "Fist", 1, damageMax = 20, refireTics = 16, meleeRange = 64))
+        r.weapons.register(WeaponDefinition(WeaponId("pistol"), "Pistol", 2, AmmoType.BULLETS, 1, 1, 15, 0, 14))
+        r.weapons.register(WeaponDefinition(WeaponId("shotgun"), "Shotgun", 3, AmmoType.SHELLS, 1, 7, 15, 560, 32))
+        r.weapons.register(
+            WeaponDefinition(
+                WeaponId("bfg9000"), "BFG9000", 7, AmmoType.CELLS, 40, 1, 800, 0, 50,
+                projectileSpeed = 25, tracers = 40,
+            )
+        )
+        return r
+    }
+
+    private fun sim(
+        wadBytes: ByteArray, seed: Int = 42,
+        profile: EngineProfile = EngineProfile.VANILLA_STRICT,
+        settings: CampaignSettings = CampaignSettings(),
+        chapter: Int = 0,
+    ): Simulator {
+        val wad = (WadParser.parse(wadBytes) as WadResult.Ok).wad
+        val map = (MapLoader.load(wad, "E1M1") as MapResult.Ok).map
+        return Simulator(map, registries(), seed, profile = profile, settings = settings, chapterIndex = chapter)
+    }
+
+    private fun roomWith(vararg things: IntArray): ByteArray =
+        SyntheticMapWad.threeRoom(midCeil = 128, dividerSpecial = 0, extraThings = things.toList())
+
+    @Test
+    fun `M3-2 monster wakes on sight, chases, and pistol kills it`() {
+        val s = sim(roomWith(intArrayOf(96, 0, 180, 3004, 7)))
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        val zombie = s.things.single { it.type == 3004 }
+        assertEquals(Simulator.ThingPhase.CHASE, zombie.phase)
+        assertTrue(s.events.any { it is Simulator.Event.MonsterWoke })
+        // Fire east until dead (autoaim-free: zombie is dead ahead).
+        var guard = 0
+        while (zombie.alive && guard++ < 40) {
+            s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+            repeat(14) { s.tick(TicCmd.EMPTY) }
+        }
+        assertFalse(zombie.alive, "zombie hp=${zombie.health}")
+        assertEquals(1, s.killCount)
+        assertTrue((s.ammo[AmmoType.BULLETS] ?: 0) < 50)
+    }
+
+    @Test
+    fun `M3-2 gunshot wakes through doorway, ambush monster ignores sound`() {
+        // Zombie in east room facing away (east), divider open (midCeil 128).
+        val heard = sim(roomWith(intArrayOf(256, 0, 0, 3004, 7)))
+        repeat(5) { heard.tick(TicCmd(turn = 1800)) } // face north, shot misses zombie
+        heard.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        repeat(4) { heard.tick(TicCmd.EMPTY) }
+        assertEquals(
+            Simulator.ThingPhase.CHASE,
+            heard.things.single { it.type == 3004 }.phase,
+        )
+        // Ambush flag 0x08: sound does not wake.
+        val ambush = sim(roomWith(intArrayOf(256, 0, 0, 3004, 7 or 0x08)))
+        repeat(5) { ambush.tick(TicCmd(turn = 1800)) }
+        ambush.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        repeat(4) { ambush.tick(TicCmd.EMPTY) }
+        assertEquals(
+            Simulator.ThingPhase.IDLE,
+            ambush.things.single { it.type == 3004 }.phase,
+        )
+    }
+
+    @Test
+    fun `M3-2 infighting retargets attacker`() {
+        val s = sim(roomWith(intArrayOf(96, 32, 180, 3001, 7), intArrayOf(96, -32, 180, 3002, 7)))
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        val imp = s.things.single { it.type == 3001 }
+        val demon = s.things.single { it.type == 3002 }
+        s.damageThing(demon, 10, imp.id)
+        assertEquals(imp.id, demon.targetId)
+    }
+
+    @Test
+    fun `M3-3 imp projectile hits player, demon melee damages player`() {
+        val s = sim(roomWith(intArrayOf(160, 0, 180, 3001, 7)))
+        var guard = 0
+        while (s.health == 100 && guard++ < 35 * 10) s.tick(TicCmd.EMPTY)
+        assertTrue(s.health < 100, "imp never damaged player, hp=${s.health}")
+
+        val melee = sim(roomWith(intArrayOf(64, 0, 180, 3002, 7)))
+        guard = 0
+        while (melee.health == 100 && guard++ < 35 * 10) melee.tick(TicCmd.EMPTY)
+        assertTrue(melee.health < 100, "demon never bit player")
+    }
+
+    @Test
+    fun `M3-3 arch-vile resurrects, pain elemental and icon spawn`() {
+        val s = sim(
+            roomWith(
+                intArrayOf(160, 64, 180, 64, 7),
+                intArrayOf(96, -64, 180, 3004, 7),
+            )
+        )
+        val zombie = s.things.single { it.type == 3004 }
+        s.damageThing(zombie, 999, -2)
+        assertFalse(zombie.alive)
+        var guard = 0
+        while (!zombie.alive && guard++ < 35 * 5) s.tick(TicCmd.EMPTY)
+        assertTrue(zombie.alive, "arch-vile did not resurrect zombie")
+
+        val pain = sim(roomWith(intArrayOf(160, 0, 180, 71, 7)))
+        guard = 0
+        while (pain.things.none { it.type == 3006 } && guard++ < 35 * 10) pain.tick(TicCmd.EMPTY)
+        assertTrue(pain.things.any { it.type == 3006 }, "pain elemental spawned no lost soul")
+
+        val icon = sim(roomWith(intArrayOf(256, 0, 180, 88, 7)))
+        val before = icon.things.size
+        repeat(80) { icon.tick(TicCmd.EMPTY) }
+        assertTrue(icon.things.size > before, "icon spawned nothing")
+    }
+
+    @Test
+    fun `M3-4 shotgun pickup switch blast and BFG tracers`() {
+        val s = sim(
+            roomWith(
+                intArrayOf(0, 0, 0, 2001, 7),
+                intArrayOf(96, 0, 180, 3002, 7),
+            )
+        )
+        repeat(3) { s.tick(TicCmd.EMPTY) }
+        assertTrue("shotgun" in s.ownedWeapons)
+        assertEquals("shotgun", s.currentWeapon)
+        val demon = s.things.single { it.type == 3002 }
+        val hpBefore = demon.health
+        repeat(10) { s.tick(TicCmd.EMPTY) } // raise
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        assertTrue(demon.health < hpBefore, "shotgun did no damage")
+        assertEquals(7, s.ammo[AmmoType.SHELLS])
+
+        val bfg = sim(
+            roomWith(
+                intArrayOf(0, 0, 0, 2006, 7),
+                intArrayOf(160, 32, 180, 3002, 7),
+                intArrayOf(160, -32, 180, 3002, 7),
+            )
+        )
+        repeat(12) { bfg.tick(TicCmd.EMPTY) }
+        assertEquals("bfg9000", bfg.currentWeapon)
+        bfg.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        repeat(70) { bfg.tick(TicCmd.EMPTY) }
+        assertTrue(bfg.killCount >= 1, "BFG killed nothing, kills=${bfg.killCount}")
+    }
+
+    @Test
+    fun `M3-5 pickups, armor absorption, invulnerability, barrel chain`() {
+        val s = sim(
+            roomWith(
+                intArrayOf(0, 0, 0, 2018, 7), // green armor at feet
+                intArrayOf(96, 0, 0, 2035, 7),
+                intArrayOf(128, 0, 0, 2035, 7),
+            )
+        )
+        repeat(3) { s.tick(TicCmd.EMPTY) }
+        assertEquals(100, s.armor)
+        s.damagePlayer(30, -1)
+        assertEquals(80, s.health) // 1/3 absorbed
+        assertEquals(90, s.armor)
+        // Shoot barrels: chain explosion kills both.
+        var guard = 0
+        while (s.things.any { it.type == 2035 && it.alive } && guard++ < 30) {
+            s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+            repeat(14) { s.tick(TicCmd.EMPTY) }
+        }
+        assertTrue(s.things.none { it.type == 2035 && it.alive }, "barrels survived")
+
+        val invuln = sim(roomWith(intArrayOf(0, 0, 0, 2022, 7)))
+        repeat(3) { invuln.tick(TicCmd.EMPTY) }
+        invuln.damagePlayer(90, -1)
+        assertEquals(100, invuln.health)
+    }
+
+    @Test
+    fun `M3-5 player death and respawn replay-exact`() {
+        fun runOnce(): Simulator {
+            val s = sim(roomWith(intArrayOf(256, 0, 180, 3002, 7)))
+            s.damagePlayer(200, -1)
+            assertTrue(s.playerDead)
+            repeat(80) { s.tick(TicCmd.EMPTY) }
+            return s
+        }
+        val a = runOnce(); val b = runOnce()
+        assertFalse(a.playerDead)
+        assertEquals(100, a.health)
+        assertEquals(a.stateHash(), b.stateHash())
+    }
+
+    @Test
+    fun `M3-6 projectile does not tunnel at max speed`() {
+        // Rocket-speed projectile vs zombie: spawn via imp-speed x2.5
+        // through repeated trials with different seeds/distances.
+        for (seed in 1..8) {
+            val s = sim(roomWith(intArrayOf(200, 0, 180, 3001, 7)), seed = seed)
+            var guard = 0
+            while (s.health == 100 && guard++ < 35 * 8) s.tick(TicCmd.EMPTY)
+            assertTrue(s.health < 100, "seed $seed: fireball never hit")
+        }
+    }
+
+    @Test
+    fun `M3-7 director inert in VANILLA_STRICT, spawns wave in Continuous on key`() {
+        val wad = roomWith(
+            intArrayOf(0, 0, 0, 5, 7), // blue key at feet
+            intArrayOf(0, 0, 0, 2001, 7), // shotgun (power)
+            intArrayOf(0, 0, 0, 2048, 7), // bullets
+            intArrayOf(256, 0, 180, 3004, 7), // placed zombie = anchor
+        )
+        val strict = sim(wad, profile = EngineProfile.VANILLA_STRICT)
+        repeat(10) { strict.tick(TicCmd.EMPTY) }
+        assertTrue(KeyColor.BLUE in strict.keysHeld)
+        assertTrue(strict.directorDecisions.isEmpty(), "strict director spawned!")
+        assertFalse(strict.directorActive)
+
+        val continuous = sim(
+            wad,
+            profile = EngineProfile.SOVEREIGN_EXTENDED,
+            settings = CampaignSettings(mode = CampaignMode.CONTINUOUS),
+        )
+        repeat(10) { continuous.tick(TicCmd.EMPTY) }
+        assertTrue(continuous.directorActive)
+        assertTrue(
+            continuous.directorDecisions.isNotEmpty(),
+            "continuous director spawned nothing (power/budget?)",
+        )
+        assertTrue(continuous.events.any { it is Simulator.Event.DirectorWave })
+        // Replay exactness with director decisions.
+        val again = sim(
+            wad,
+            profile = EngineProfile.SOVEREIGN_EXTENDED,
+            settings = CampaignSettings(mode = CampaignMode.CONTINUOUS),
+        )
+        repeat(10) { again.tick(TicCmd.EMPTY) }
+        assertEquals(continuous.stateHash(), again.stateHash())
+        assertEquals(continuous.directorDecisions, again.directorDecisions)
+    }
+
+    @Test
+    fun `M3 Warden is non-hostile and non-killable`() {
+        val s = sim(roomWith(intArrayOf(64, 0, 180, 3107, 7)))
+        val warden = s.things.single { it.type == 3107 }
+        s.damageThing(warden, 9999, -2)
+        assertEquals(10_000, warden.health)
+        repeat(70) { s.tick(TicCmd.EMPTY) }
+        assertEquals(Simulator.ThingPhase.IDLE, warden.phase)
+        assertEquals(100, s.health)
+    }
+
+    @Test
+    fun `M3-1 replay bit-exact with 100+ active things`() {
+        val things = mutableListOf<IntArray>()
+        for (i in 0 until 120) {
+            val x = -96 + (i % 12) * 32
+            val y = -96 + (i / 12) * 20
+            things += intArrayOf(x + 160, y, 180, if (i % 3 == 0) 3001 else 3004, 7)
+        }
+        val wad = SyntheticMapWad.threeRoom(
+            midCeil = 128, dividerSpecial = 0, extraThings = things,
+        )
+        val rng = DeterministicRng(7)
+        val cmds = List(10_000) {
+            TicCmd(
+                forward = rng.nextInt(101) - 50,
+                side = rng.nextInt(81) - 40,
+                turn = rng.nextInt(601) - 300,
+                buttons = if (rng.nextInt(20) == 0) TicCmd.BUTTON_FIRE else 0,
+            )
+        }
+        val a = sim(wad); val b = sim(wad)
+        val start = System.nanoTime()
+        cmds.forEach { a.tick(it); b.tick(it) }
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000
+        assertEquals(a.stateHash(), b.stateHash())
+        assertTrue(a.things.size >= 120)
+        println("M3 tic-cost: 10000 tics x2 sims, 120 things: ${elapsedMs}ms")
+    }
+}

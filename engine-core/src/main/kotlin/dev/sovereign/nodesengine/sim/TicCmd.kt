@@ -21,6 +21,8 @@ data class TicCmd(
 ) {
     val use: Boolean get() = buttons and BUTTON_USE != 0
     val fire: Boolean get() = buttons and BUTTON_FIRE != 0
+    /** Weapon slot selected this tic (1..7), 0 = no switch. M3. */
+    val weaponSlot: Int get() = (buttons shr BUTTON_WEAPON_SHIFT) and 0x0F
 
     fun clamped(): TicCmd = TicCmd(
         forward.coerceIn(-50, 50), side.coerceIn(-40, 40),
@@ -30,6 +32,8 @@ data class TicCmd(
     companion object {
         const val BUTTON_USE = 0x01
         const val BUTTON_FIRE = 0x02
+        const val BUTTON_WEAPON_SHIFT = 2
+        fun weaponButton(slot: Int): Int = (slot and 0x0F) shl BUTTON_WEAPON_SHIFT
         val EMPTY = TicCmd()
     }
 }
@@ -57,26 +61,28 @@ class DeterministicRng(seed: Int) {
 }
 
 /**
- * Recorded input stream: seed + ticcmds. Own format ("SNTC" v1),
- * documented here; replaying it through the simulator must reproduce
- * the identical state hash (M2-1 acceptance).
+ * Recorded input stream: seed + skill + ticcmds. Own format ("SNTC"
+ * v2; v1 streams decode with skill 4), documented here; replaying it
+ * through the simulator must reproduce the identical state hash
+ * (M2-1 acceptance).
  *
- * Layout: magic 4B, version u8, seed i32 LE, count i32 LE, then per
- * tic: forward i8, side i8, turn i16 LE, buttons u8 (5 bytes).
+ * Layout: magic 4B, version u8, skill u8, seed i32 LE, count i32 LE,
+ * then per tic: forward i8, side i8, turn i16 LE, buttons u8.
  */
 object TicStream {
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'T'.code.toByte(), 'C'.code.toByte())
-    const val VERSION = 1
+    const val VERSION = 2
 
-    fun encode(seed: Int, cmds: List<TicCmd>): ByteArray {
-        val out = ByteArray(13 + cmds.size * 5)
+    fun encode(seed: Int, cmds: List<TicCmd>, skill: Int = 4): ByteArray {
+        val out = ByteArray(14 + cmds.size * 5)
         MAGIC.copyInto(out)
         out[4] = VERSION.toByte()
-        putLe32(out, 5, seed)
-        putLe32(out, 9, cmds.size)
+        out[5] = skill.coerceIn(1, 5).toByte()
+        putLe32(out, 6, seed)
+        putLe32(out, 10, cmds.size)
         cmds.forEachIndexed { i, cmd ->
             val c = cmd.clamped()
-            val o = 13 + i * 5
+            val o = 14 + i * 5
             out[o] = c.forward.toByte()
             out[o + 1] = c.side.toByte()
             out[o + 2] = (c.turn and 0xFF).toByte()
@@ -87,20 +93,27 @@ object TicStream {
     }
 
     sealed interface Result {
-        data class Ok(val seed: Int, val cmds: List<TicCmd>) : Result
+        data class Ok(val seed: Int, val cmds: List<TicCmd>, val skill: Int = 4) : Result
         data class Err(val message: String) : Result
     }
 
     fun decode(bytes: ByteArray): Result {
         if (bytes.size < 13) return Result.Err("stream too small: ${bytes.size}")
         if (!bytes.copyOfRange(0, 4).contentEquals(MAGIC)) return Result.Err("bad magic")
-        if (bytes[4].toInt() != VERSION) return Result.Err("unsupported version ${bytes[4]}")
-        val seed = le32(bytes, 5)
-        val count = le32(bytes, 9)
+        val version = bytes[4].toInt()
+        if (version != 1 && version != VERSION) {
+            return Result.Err("unsupported version $version")
+        }
+        val header = if (version == 1) 13 else 14
+        val skill = if (version == 1) 4 else bytes[5].toInt().coerceIn(1, 5)
+        val seed = le32(bytes, header - 8)
+        val count = le32(bytes, header - 4)
         if (count < 0 || count > 10_000_000) return Result.Err("bad count $count")
-        if (bytes.size < 13 + count * 5) return Result.Err("truncated: ${bytes.size} for $count tics")
+        if (bytes.size < header + count * 5) {
+            return Result.Err("truncated: ${bytes.size} for $count tics")
+        }
         val cmds = (0 until count).map { i ->
-            val o = 13 + i * 5
+            val o = header + i * 5
             val turnRaw = (bytes[o + 2].toInt() and 0xFF) or ((bytes[o + 3].toInt() and 0xFF) shl 8)
             TicCmd(
                 forward = bytes[o].toInt(),
@@ -109,7 +122,7 @@ object TicStream {
                 buttons = bytes[o + 4].toInt() and 0xFF,
             ).clamped()
         }
-        return Result.Ok(seed, cmds)
+        return Result.Ok(seed, cmds, skill)
     }
 
     private fun putLe32(out: ByteArray, offset: Int, value: Int) {

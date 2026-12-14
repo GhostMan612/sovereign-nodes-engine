@@ -15,6 +15,8 @@ class WalkTest {
         val stream = TicStream.encode(42, emptyList())
         // No map in fixture: replay reports error string, never throws.
         assertTrue(Walk.replay(wadBytes, "E1M1", stream).startsWith("ERROR"))
-        assertEquals(13, stream.size)
+        assertEquals(14, stream.size) // SNTC v2 header carries skill
+        val decoded = TicStream.decode(stream) as TicStream.Result.Ok
+        assertEquals(4, decoded.skill)
     }
 }

@@ -12,7 +12,23 @@ class VanillaContentTest {
         assertEquals(1000, r.things[ThingId(3011)]!!.hitPoints) // Vassago
         assertNotNull(r.weapons[WeaponId("flamethrower")])
         assertNotNull(r.weapons[WeaponId("calamity-blade")])
-        assertTrue(r.things.all().all { it.directorCost > 0 })
+        // Full Doom I+II monster roster present as monsters.
+        val monsters = r.things.all().filter { it.monster }
+        assertTrue(monsters.size >= 24, "monsters=${monsters.size}")
+        assertEquals(4000, r.things[ThingId(16)]!!.hitPoints) // Cyberdemon
+        assertEquals(3000, r.things[ThingId(7)]!!.hitPoints) // Spider Mastermind
+        assertEquals(AttackKind.ARCHVILE, r.things[ThingId(64)]!!.attackKind)
+        assertEquals(AttackKind.PAIN_SPAWN, r.things[ThingId(71)]!!.attackKind)
+        assertEquals(AttackKind.EXPLODE, r.things[ThingId(3008)]!!.attackKind) // Banshee
+        // Pickups + barrel.
+        assertEquals(PickupKind.WEAPON, r.things[ThingId(82)]!!.pickupKind) // SSG
+        assertEquals(PickupKind.KEY, r.things[ThingId(5)]!!.pickupKind)
+        assertTrue(r.things[ThingId(2035)]!!.explodesOnDeath)
+        // Weapons carry combat data.
+        val bfg = r.weapons[WeaponId("bfg9000")]!!
+        assertEquals(40, bfg.tracers); assertEquals(AmmoType.CELLS, bfg.ammoType)
+        assertEquals(20, r.weapons[WeaponId("super-shotgun")]!!.pellets)
+        assertTrue(r.weapons.all().all { it.damageMax > 0 })
     }
 
     @Test fun registersVanillaLineSpecials() {

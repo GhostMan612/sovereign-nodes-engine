@@ -5,47 +5,174 @@ import dev.sovereign.nodesengine.core.*
 /**
  * Vanilla + ID24 thing/weapon definitions as data, registered through the
  * same API Sovereign content uses. Stats are documented gameplay values
- * (DoomWiki monster/weapon tables); see docs/clean-room/SOURCE-LOG.md.
- * M0 seeds a representative subset; full tables land with playsim (M3),
- * script-generated and verified, never hand-typed wholesale.
+ * (DoomWiki monster/weapon tables: editor numbers, hit points, speed,
+ * radius, pain chance, damage bands); see docs/clean-room/SOURCE-LOG.md.
+ * M3 completes the Doom I+II roster, pickups, and weapons. Damage is
+ * stored as a documented maximum and rolled in dice bands by the sim;
+ * reaction/attack cadence values are labeled approximations.
  */
 object VanillaContent {
     fun registerInto(r: EngineRegistries) {
-        // Doom I roster (documented editor numbers / hit points)
-        r.things.register(ThingDefinition(ThingId(3004), "Zombieman", 20, 8, 20, setOf(CombatRole.FODDER, CombatRole.GUNNER), directorCost = 10))
-        r.things.register(ThingDefinition(ThingId(9), "Shotgun Guy", 30, 8, 20, setOf(CombatRole.FODDER, CombatRole.GUNNER), directorCost = 15))
-        r.things.register(ThingDefinition(ThingId(3001), "Imp", 60, 8, 20, setOf(CombatRole.SKIRMISHER), directorCost = 25))
-        r.things.register(ThingDefinition(ThingId(3002), "Demon", 150, 10, 30, setOf(CombatRole.RUSHER), directorCost = 40))
-        r.things.register(ThingDefinition(ThingId(3006), "Lost Soul", 100, 8, 16, setOf(CombatRole.RUSHER), directorCost = 30))
-        r.things.register(ThingDefinition(ThingId(3005), "Cacodemon", 400, 8, 31, setOf(CombatRole.SKIRMISHER, CombatRole.TANK), directorCost = 90))
-        r.things.register(ThingDefinition(ThingId(3003), "Baron of Hell", 1000, 8, 24, setOf(CombatRole.TANK, CombatRole.BOSS), directorCost = 200))
+        fun monster(
+            id: Int, name: String, hp: Int, speed: Int, radius: Int,
+            roles: Set<CombatRole>, cost: Int, chapter: Int = 0,
+            height: Int = 56, pain: Int = 128, attack: AttackKind = AttackKind.MELEE,
+            melee: Int = 0, missile: Int = 0, missileSpeed: Int = 0,
+            flying: Boolean = false, reaction: Int = 8,
+        ) = r.things.register(
+            ThingDefinition(
+                ThingId(id), name, hp, speed, radius, roles,
+                directorCost = cost, directorFromChapter = chapter,
+                height = height, monster = true, flying = flying,
+                painChance = pain, attackKind = attack, meleeDamage = melee,
+                missileDamage = missile, missileSpeed = missileSpeed,
+                reactionTics = reaction, solid = true,
+            )
+        )
+        val fodder = setOf(CombatRole.FODDER, CombatRole.GUNNER)
+        // Doom I roster (documented editor numbers / hit points / pain)
+        monster(3004, "Zombieman", 20, 8, 20, fodder, 10, pain = 200, attack = AttackKind.HITSCAN, missile = 15)
+        monster(9, "Shotgun Guy", 30, 8, 20, fodder, 15, pain = 170, attack = AttackKind.HITSCAN, missile = 15)
+        monster(3001, "Imp", 60, 8, 20, setOf(CombatRole.SKIRMISHER), 25, pain = 200,
+            attack = AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10)
+        monster(3002, "Demon", 150, 10, 30, setOf(CombatRole.RUSHER), 40, pain = 180, melee = 40)
+        monster(58, "Spectre", 150, 10, 30, setOf(CombatRole.RUSHER), 45, pain = 180, melee = 40)
+        monster(3006, "Lost Soul", 100, 8, 16, setOf(CombatRole.RUSHER), 30, pain = 256,
+            attack = AttackKind.CHARGE, melee = 24, flying = true)
+        monster(3005, "Cacodemon", 400, 8, 31, setOf(CombatRole.SKIRMISHER, CombatRole.TANK), 90,
+            pain = 128, attack = AttackKind.PROJECTILE, melee = 40, missile = 40, missileSpeed = 10, flying = true)
+        monster(69, "Hell Knight", 500, 8, 24, setOf(CombatRole.TANK), 130, pain = 50,
+            attack = AttackKind.PROJECTILE, melee = 64, missile = 64, missileSpeed = 15)
+        monster(3003, "Baron of Hell", 1000, 8, 24, setOf(CombatRole.TANK, CombatRole.BOSS), 200,
+            pain = 50, attack = AttackKind.PROJECTILE, melee = 64, missile = 64, missileSpeed = 15)
+        monster(16, "Cyberdemon", 4000, 16, 40, setOf(CombatRole.BOSS, CombatRole.ARTILLERY), 600,
+            height = 110, pain = 20, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20, reaction = 6)
+        monster(7, "Spider Mastermind", 3000, 12, 128, setOf(CombatRole.BOSS, CombatRole.GUNNER), 550,
+            height = 100, pain = 40, attack = AttackKind.HITSCAN, missile = 15, reaction = 6)
         // Doom II additions (director from Doom II chapter, index 6)
-        r.things.register(ThingDefinition(ThingId(65), "Chaingunner", 70, 8, 20, setOf(CombatRole.GUNNER), directorCost = 45, directorFromChapter = 6))
-        r.things.register(ThingDefinition(ThingId(64), "Arch-vile", 700, 15, 20, setOf(CombatRole.SUMMONER, CombatRole.TANK), directorCost = 220, directorFromChapter = 6))
-        r.things.register(ThingDefinition(ThingId(66), "Revenant", 300, 10, 20, setOf(CombatRole.SKIRMISHER), directorCost = 80, directorFromChapter = 6))
+        monster(65, "Chaingunner", 70, 8, 20, setOf(CombatRole.GUNNER), 45, chapter = 6,
+            pain = 170, attack = AttackKind.HITSCAN, missile = 15, reaction = 6)
+        monster(64, "Arch-vile", 700, 15, 20, setOf(CombatRole.SUMMONER, CombatRole.TANK), 220, chapter = 6,
+            pain = 10, attack = AttackKind.ARCHVILE, missile = 90, reaction = 6)
+        monster(66, "Revenant", 300, 10, 20, setOf(CombatRole.SKIRMISHER), 80, chapter = 6,
+            pain = 100, attack = AttackKind.PROJECTILE, melee = 60, missile = 80, missileSpeed = 10)
+        monster(67, "Mancubus", 600, 8, 48, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 160, chapter = 6,
+            pain = 80, attack = AttackKind.PROJECTILE, missile = 64, missileSpeed = 20, reaction = 10)
+        monster(68, "Arachnotron", 500, 12, 64, setOf(CombatRole.ARTILLERY), 140, chapter = 6,
+            height = 64, pain = 128, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25)
+        monster(71, "Pain Elemental", 400, 8, 31, setOf(CombatRole.SUMMONER), 120, chapter = 6,
+            pain = 128, attack = AttackKind.PAIN_SPAWN, flying = true)
+        monster(84, "Wolfenstein SS", 50, 8, 20, fodder, 25, chapter = 6,
+            pain = 170, attack = AttackKind.HITSCAN, missile = 15)
+        monster(72, "Commander Keen", 100, 0, 16, setOf(CombatRole.FODDER), 0, chapter = 6,
+            pain = 256, attack = AttackKind.NONE)
+        monster(88, "Boss Brain", 250, 0, 16, setOf(CombatRole.BOSS, CombatRole.SUMMONER), 0, chapter = 6,
+            pain = 0, attack = AttackKind.ICON_SPAWN, reaction = 35)
         // ID24 / Legacy of Rust roster (documented editor numbers 3007-3014;
         // canonical in Rust chapter index 10, Hell Escalates pools earlier)
-        r.things.register(ThingDefinition(ThingId(3007), "Ghoul", 50, 10, 16, setOf(CombatRole.SKIRMISHER), directorCost = 35, directorFromChapter = 10))
-        r.things.register(ThingDefinition(ThingId(3008), "Banshee", 100, 10, 20, setOf(CombatRole.AREA_DENIAL, CombatRole.RUSHER), directorCost = 40, directorFromChapter = 10))
-        r.things.register(ThingDefinition(ThingId(3009), "Mindweaver", 500, 8, 40, setOf(CombatRole.ARTILLERY, CombatRole.TANK), directorCost = 150, directorFromChapter = 10))
-        r.things.register(ThingDefinition(ThingId(3010), "Shocktrooper", 100, 8, 20, setOf(CombatRole.GUNNER), directorCost = 55, directorFromChapter = 10))
-        r.things.register(ThingDefinition(ThingId(3011), "Vassago", 1000, 8, 32, setOf(CombatRole.AREA_DENIAL, CombatRole.BOSS), directorCost = 240, directorFromChapter = 10))
-        r.things.register(ThingDefinition(ThingId(3012), "Tyrant", 1000, 8, 32, setOf(CombatRole.TANK, CombatRole.BOSS), directorCost = 240, directorFromChapter = 10))
+        monster(3007, "Ghoul", 50, 10, 16, setOf(CombatRole.SKIRMISHER), 35, chapter = 10,
+            pain = 160, attack = AttackKind.PROJECTILE, missile = 24, missileSpeed = 20, flying = true)
+        monster(3008, "Banshee", 100, 10, 20, setOf(CombatRole.AREA_DENIAL, CombatRole.RUSHER), 40,
+            chapter = 10, pain = 160, attack = AttackKind.EXPLODE, melee = 64)
+        monster(3009, "Mindweaver", 500, 8, 40, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 150,
+            chapter = 10, pain = 100, attack = AttackKind.HITSCAN, missile = 15, reaction = 6)
+        monster(3010, "Shocktrooper", 100, 8, 20, setOf(CombatRole.GUNNER), 55, chapter = 10,
+            pain = 170, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25)
+        monster(3011, "Vassago", 1000, 8, 32, setOf(CombatRole.AREA_DENIAL, CombatRole.BOSS), 240,
+            chapter = 10, pain = 50, attack = AttackKind.PROJECTILE, melee = 64, missile = 64,
+            missileSpeed = 15, flying = true)
+        monster(3012, "Tyrant", 1000, 8, 32, setOf(CombatRole.TANK, CombatRole.BOSS), 240,
+            chapter = 10, pain = 40, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20)
 
-        r.weapons.register(WeaponDefinition(WeaponId("fist"), "Fist", 1))
-        r.weapons.register(WeaponDefinition(WeaponId("pistol"), "Pistol", 2))
-        r.weapons.register(WeaponDefinition(WeaponId("shotgun"), "Shotgun", 3))
-        r.weapons.register(WeaponDefinition(WeaponId("super-shotgun"), "Super Shotgun", 3))
-        r.weapons.register(WeaponDefinition(WeaponId("chaingun"), "Chaingun", 4))
-        r.weapons.register(WeaponDefinition(WeaponId("rocket-launcher"), "Rocket Launcher", 5))
-        r.weapons.register(WeaponDefinition(WeaponId("plasma-gun"), "Plasma Gun", 6))
-        r.weapons.register(WeaponDefinition(WeaponId("bfg9000"), "BFG9000", 7))
-        r.weapons.register(WeaponDefinition(WeaponId("chainsaw"), "Chainsaw", 1))
-        // Legacy of Rust weapons; NG+ carry-back decided 14 Dec 2026.
-        r.weapons.register(WeaponDefinition(WeaponId("flamethrower"), "Flamethrower", 6))
-        r.weapons.register(WeaponDefinition(WeaponId("calamity-blade"), "Calamity Blade", 1))
-
+        registerPickups(r)
+        registerWeapons(r)
         registerLineSpecials(r)
+    }
+
+    /** Pickups/barrel as definitions (documented editor numbers/amounts). */
+    private fun registerPickups(r: EngineRegistries) {
+        fun pickup(
+            id: Int, name: String, kind: PickupKind, amount: Int = 0,
+            ammo: AmmoType = AmmoType.NONE, weapon: String? = null,
+            key: KeyColor? = null, powerup: String? = null,
+        ) = r.things.register(
+            ThingDefinition(
+                ThingId(id), name, 1, 0, 20, emptySet(),
+                pickupKind = kind, pickupAmount = amount, pickupAmmo = ammo,
+                pickupWeapon = weapon, pickupKey = key, pickupPowerup = powerup,
+            )
+        )
+        // Weapons on the floor (documented ammo grants approximated).
+        pickup(2001, "Shotgun", PickupKind.WEAPON, 8, AmmoType.SHELLS, weapon = "shotgun")
+        pickup(2002, "Chaingun", PickupKind.WEAPON, 20, AmmoType.BULLETS, weapon = "chaingun")
+        pickup(2003, "Rocket Launcher", PickupKind.WEAPON, 2, AmmoType.ROCKETS, weapon = "rocket-launcher")
+        pickup(2004, "Plasma Gun", PickupKind.WEAPON, 40, AmmoType.CELLS, weapon = "plasma-gun")
+        pickup(2005, "Chainsaw", PickupKind.WEAPON, weapon = "chainsaw")
+        pickup(82, "Super Shotgun", PickupKind.WEAPON, 8, AmmoType.SHELLS, weapon = "super-shotgun")
+        pickup(2006, "BFG9000", PickupKind.WEAPON, 40, AmmoType.CELLS, weapon = "bfg9000")
+        // Ammo.
+        pickup(2007, "Clip", PickupKind.AMMO, 10, AmmoType.BULLETS)
+        pickup(2048, "Box of Bullets", PickupKind.AMMO, 50, AmmoType.BULLETS)
+        pickup(2008, "Shotgun Shells", PickupKind.AMMO, 4, AmmoType.SHELLS)
+        pickup(2049, "Box of Shells", PickupKind.AMMO, 20, AmmoType.SHELLS)
+        pickup(2010, "Rocket", PickupKind.AMMO, 1, AmmoType.ROCKETS)
+        pickup(2046, "Box of Rockets", PickupKind.AMMO, 5, AmmoType.ROCKETS)
+        pickup(2047, "Cell", PickupKind.AMMO, 20, AmmoType.CELLS)
+        pickup(17, "Cell Pack", PickupKind.AMMO, 100, AmmoType.CELLS)
+        pickup(8, "Backpack", PickupKind.BACKPACK)
+        // Health / armor.
+        pickup(2011, "Stimpack", PickupKind.HEALTH, 10)
+        pickup(2012, "Medikit", PickupKind.HEALTH, 25)
+        pickup(2014, "Health Bonus", PickupKind.HEALTH, 1)
+        pickup(2013, "Soulsphere", PickupKind.HEALTH, 100)
+        pickup(83, "Megasphere", PickupKind.POWERUP, powerup = "megasphere")
+        pickup(2015, "Armor Bonus", PickupKind.ARMOR, 1)
+        pickup(2018, "Green Armor", PickupKind.ARMOR, 100)
+        pickup(2019, "Blue Armor", PickupKind.ARMOR, 200)
+        // Keys.
+        pickup(5, "Blue Keycard", PickupKind.KEY, key = KeyColor.BLUE)
+        pickup(6, "Yellow Keycard", PickupKind.KEY, key = KeyColor.YELLOW)
+        pickup(13, "Red Keycard", PickupKind.KEY, key = KeyColor.RED)
+        pickup(40, "Blue Skull Key", PickupKind.KEY, key = KeyColor.BLUE)
+        pickup(39, "Yellow Skull Key", PickupKind.KEY, key = KeyColor.YELLOW)
+        pickup(38, "Red Skull Key", PickupKind.KEY, key = KeyColor.RED)
+        // Powerups (durations documented; sim applies timers).
+        pickup(2022, "Invulnerability", PickupKind.POWERUP, powerup = "invulnerability")
+        pickup(2023, "Berserk", PickupKind.POWERUP, powerup = "berserk")
+        pickup(2024, "Partial Invisibility", PickupKind.POWERUP, powerup = "invisibility")
+        pickup(2025, "Radiation Suit", PickupKind.POWERUP, powerup = "radsuit")
+        pickup(2026, "Computer Map", PickupKind.POWERUP, powerup = "automap")
+        pickup(2045, "Light Amplification Visor", PickupKind.POWERUP, powerup = "lightamp")
+        // Explosive barrel: documented 20 hp, explosion up to 128.
+        r.things.register(
+            ThingDefinition(
+                ThingId(2035), "Explosive Barrel", 20, 0, 10, setOf(CombatRole.AREA_DENIAL),
+                painChance = 256, solid = true, explodesOnDeath = true,
+                explosionDamage = 128, explosionRadius = 128,
+            )
+        )
+    }
+
+    /** Weapons as data (documented damage bands / ammo use, approximated
+     *  refire cadence; ID24 weapons basic in M3). */
+    private fun registerWeapons(r: EngineRegistries) {
+        fun weapon(def: WeaponDefinition) = r.weapons.register(def)
+        weapon(WeaponDefinition(WeaponId("fist"), "Fist", 1, damageMax = 20, refireTics = 16, meleeRange = 64))
+        weapon(WeaponDefinition(WeaponId("chainsaw"), "Chainsaw", 1, damageMax = 20, refireTics = 4, meleeRange = 64))
+        weapon(WeaponDefinition(WeaponId("pistol"), "Pistol", 2, AmmoType.BULLETS, 1, 1, 15, 0, 14))
+        weapon(WeaponDefinition(WeaponId("shotgun"), "Shotgun", 3, AmmoType.SHELLS, 1, 7, 15, 560, 32))
+        weapon(WeaponDefinition(WeaponId("super-shotgun"), "Super Shotgun", 3, AmmoType.SHELLS, 2, 20, 15, 1120, 52))
+        weapon(WeaponDefinition(WeaponId("chaingun"), "Chaingun", 4, AmmoType.BULLETS, 1, 1, 15, 560, 4))
+        weapon(WeaponDefinition(WeaponId("rocket-launcher"), "Rocket Launcher", 5, AmmoType.ROCKETS, 1, 1, 160, 0, 20,
+            projectileSpeed = 20, splashRadius = 128, splashDamage = 128))
+        weapon(WeaponDefinition(WeaponId("plasma-gun"), "Plasma Gun", 6, AmmoType.CELLS, 1, 1, 40, 0, 3,
+            projectileSpeed = 25))
+        weapon(WeaponDefinition(WeaponId("bfg9000"), "BFG9000", 7, AmmoType.CELLS, 40, 1, 800, 0, 50,
+            projectileSpeed = 25, splashRadius = 0, splashDamage = 0, tracers = 40))
+        // Legacy of Rust weapons; NG+ carry-back decided 14 Dec 2026.
+        weapon(WeaponDefinition(WeaponId("flamethrower"), "Flamethrower", 6, AmmoType.FUEL, 1, 1, 24, 300, 2,
+            projectileSpeed = 12, splashRadius = 48, splashDamage = 24))
+        weapon(WeaponDefinition(WeaponId("calamity-blade"), "Calamity Blade", 1, damageMax = 80, refireTics = 12, meleeRange = 96))
     }
 
     /**

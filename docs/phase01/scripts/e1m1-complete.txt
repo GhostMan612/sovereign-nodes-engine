@@ -1,0 +1,53 @@
+# Freedoom E1M1 scripted completion (M3-8), skill 2 (Hey, Not Too Rough).
+# Route: spawn -> zigzag (pistol kills) -> north door -> shotgun-guy drop
+# shotgun -> west corridor -> manual door -> west room -> north walk-over
+# door -> exit room -> exit switch. The shoot/goto directives are
+# controllers; the recorded ticcmd stream is the replay truth.
+skill 2
+goto -264 264
+goto 0 256
+goto 512 256
+shoot 700
+frame zigzag
+goto 736 320
+shoot 700
+goto 800 448
+shoot 700
+goto 832 464
+face 90
+use
+wait 20
+goto 832 608
+shoot 700
+frame shotgun-drop
+goto 608 800
+goto 608 672
+frame corridor
+shoot 500
+goto 672 800
+goto 672 960
+goto 608 1024
+face 180
+use
+wait 40
+goto 448 1024
+shoot 500
+frame west-room
+goto 224 1280
+goto 224 1400
+goto 224 1536
+shoot 500
+frame north
+goto -224 1440
+shoot 500
+goto -224 1424
+face 270
+use
+wait 40
+goto -224 1344
+goto -368 1296
+frame exit-room
+face 180
+use
+wait 10
+frame complete
