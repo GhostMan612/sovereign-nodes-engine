@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-14",
+  "sha": "fa2e162",
+  "status": "pass",
+  "milestone": "M0 scaffold",
+  "environment": "VM, Temurin JDK 21.0.13.1+2, Gradle 8.14.3, Kotlin 2.2.10",
+  "commands": [
+    "gradle compileTestKotlin --offline (BUILD SUCCESSFUL, all 5 modules)",
+    "junit-platform-console-standalone 1.11.4 per module (Gradle test-worker IPC broken in VM sandbox)",
+    "tools-wad CLI on synthetic.wad (header/lumps/map stats correct)"
+  ],
+  "tests": { "engine-core": 12, "engine-vanilla": 1, "engine-ext": 1, "tools-wad": 2, "total": 16, "failed": 0 },
+  "notes": "Dependencies seeded into local Maven repo via curl: Java proxy tunneling broken in sandbox. app-android is JVM placeholder, no Android SDK/APK. Freedoom load UNVERIFIED (no WAD on VM)."
+}
