@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-14",
+  "sha": "691fb43",
+  "status": "pass",
+  "milestone": "M1 static renderer",
+  "environment": "VM, Temurin JDK 21.0.13.1+2, Gradle 8.14.3, Kotlin 2.2.10",
+  "commands": [
+    "gradle compileTestKotlin --offline (BUILD SUCCESSFUL, all 5 modules)",
+    "junit-platform-console per module (Gradle test-worker IPC broken in VM sandbox)",
+    "tools-wad render synthetic step.wad (frame sha256 matches golden)",
+    "tools-wad render Freedoom 0.13.0 E1M1/MAP01/E1M2/MAP07/MAP15 start views (eyeballed, hashes in docs/phase01/M1-VERIFICATION.md)"
+  ],
+  "tests": { "engine-core": 29, "engine-vanilla": 1, "engine-ext": 1, "tools-wad": 4, "total": 35, "failed": 0 },
+  "notes": "Freedoom data workspace-only, not committed. Light diminishing approximate. app-android placeholder, no APK. Laptop/CI gradlew test UNVERIFIED."
+}
