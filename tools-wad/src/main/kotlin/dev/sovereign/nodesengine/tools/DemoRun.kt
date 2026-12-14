@@ -2,6 +2,7 @@ package dev.sovereign.nodesengine.tools
 
 import dev.sovereign.nodesengine.sim.DemoCodec
 import dev.sovereign.nodesengine.sim.DemoCorpus
+import dev.sovereign.nodesengine.sim.DemoIsolation
 import dev.sovereign.nodesengine.sim.DemoResult
 import dev.sovereign.nodesengine.wad.GameMode
 import dev.sovereign.nodesengine.wad.MapLoader
@@ -29,7 +30,11 @@ fun demoMain(args: Array<String>) {
     }
     val doom2 = wad.detectGameMode() in
         setOf(GameMode.DOOM2, GameMode.FINAL_DOOM_TNT, GameMode.FINAL_DOOM_PLUTONIA)
-    val names = if (args.size > 2) args.drop(2)
+    // D5 round 5: `demo <wad> --ladder [DEMO1 ...]` runs all four
+    // isolation rungs per demo; default remains the FULL corpus.
+    val ladder = args.getOrNull(2) == "--ladder"
+    val rest = if (ladder) args.drop(3) else args.drop(2)
+    val names = if (rest.isNotEmpty()) rest
         else listOf("DEMO1", "DEMO2", "DEMO3", "DEMO4").filter { wad.has(it) }
     if (names.isEmpty()) { println("no DEMO lumps found"); return }
     for (name in names) {
@@ -45,14 +50,25 @@ fun demoMain(args: Array<String>) {
             is MapResult.Err -> { println("$name: map $mapName load error ${r.error}"); continue }
             is MapResult.Ok -> r.map
         }
-        val report = DemoCorpus.run(demo, map, Walk.registries())
-        println(
-            "$name map=$mapName skill=${h.skill} version=${h.version} " +
-                "players=${h.playerCount} tics=${demo.ticCount} run=${report.ticsRun} " +
-                "verdict=${report.verdict} completionTic=${report.completionTic} deathTic=${report.deathTic} " +
-                "health=${report.health} kills=${report.kills}/${report.totalMonsters} " +
-                "items=${report.items} secrets=${report.secrets} " +
-                "stuck=${report.stuckTics} awake=${report.awakeAtDeath} dmgBy=${report.playerDamageByType} hash=${report.finalHash}"
-        )
+        val rungs = if (ladder) DemoIsolation.entries
+            else listOf(DemoIsolation.FULL)
+        for (rung in rungs) {
+            val report = DemoCorpus.run(demo, map, Walk.registries(),
+                isolation = rung)
+            println(
+                "$name rung=$rung map=$mapName skill=${h.skill} version=${h.version} " +
+                    "players=${h.playerCount} tics=${demo.ticCount} run=${report.ticsRun} " +
+                    "verdict=${report.verdict} completionTic=${report.completionTic} deathTic=${report.deathTic} " +
+                    "firstDamage=${report.firstDamageTic} health=${report.health} " +
+                    "kills=${report.kills}/${report.totalMonsters} kills350=${report.killsCheckpoints} " +
+                    "items=${report.items} secrets=${report.secrets} " +
+                    "stuck=${report.stuckTics} sectors=${report.sectorsVisited} " +
+                    "finalPos=${report.finalXUnits},${report.finalYUnits} " +
+                    "shots=${report.shotsFired} ammo=${report.finalAmmo} " +
+                    "awakePeak=${report.awakePeak}@${report.awakePeakTic} " +
+                    "firstAwake=${report.firstAwakeTic} firstContact=${report.firstContactTic} " +
+                    "awake=${report.awakeAtDeath} dmgBy=${report.playerDamageByType} hash=${report.finalHash}"
+            )
+        }
     }
 }

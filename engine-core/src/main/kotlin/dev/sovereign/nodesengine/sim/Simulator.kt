@@ -92,6 +92,11 @@ class Simulator(
      *  default) = campaign director only, bit-identical to M10.
      *  Synthetic/operator-supplied only; sealed counted, never named. */
     val genealogyState: GenealogyState? = null,
+    /** D5 round 5 isolation ladder (harness-only): FULL is normal
+     *  gameplay and the only mode any host uses. Other rungs exist
+     *  solely so DemoCorpus can bisect desync by subsystem; they
+     *  deliberately diverge from vanilla and are never saved. */
+    val isolation: DemoIsolation = DemoIsolation.FULL,
 ) {
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -952,7 +957,8 @@ class Simulator(
 
         if (cmd.use && !prevUse) tryUse()
         prevUse = cmd.use
-        updateWeapon(cmd)
+        // D5r5 ladder: player-only rung has inert weapons.
+        if (isolation != DemoIsolation.PLAYER_ONLY) updateWeapon(cmd)
         updateThings()
         updatePickups()
         updatePowerupsAndFloor()
@@ -2529,6 +2535,9 @@ class Simulator(
     }
 
     private fun wakeThing(thing: ThingState, targetId: Int, byDamage: Boolean = false) {
+        // D5r5 ladder: inert-monster rungs never wake.
+        if (isolation == DemoIsolation.PLAYER_ONLY ||
+            isolation == DemoIsolation.WEAPON) return
         if (!thing.isMonster || !thing.alive) return
         if (thing.phase == ThingPhase.IDLE) {
             thing.phase = ThingPhase.CHASE
@@ -2597,7 +2606,10 @@ class Simulator(
                     ) updateFrameThing(thing)
                 }
                 else -> {
-                    val skip = sovereignActive && sovereignTick(thing)
+                    // D5r5 ladder: inert monsters do not think.
+                    val inert = isolation == DemoIsolation.PLAYER_ONLY ||
+                        isolation == DemoIsolation.WEAPON
+                    val skip = inert || (sovereignActive && sovereignTick(thing))
                     if (!skip && thing.isMonster) {
                         if (mbf21Active && thing.frameDriven) updateFrameThing(thing)
                         else updateMonster(thing)
@@ -2608,7 +2620,9 @@ class Simulator(
         }
         // Sound waking: gunfire propagates through connected sectors;
         // ambush-flagged monsters (0x08) ignore sound (documented).
-        if (noiseTic == tic && noiseSector >= 0) {
+        if (noiseTic == tic && noiseSector >= 0 &&
+            isolation != DemoIsolation.PLAYER_ONLY &&
+            isolation != DemoIsolation.WEAPON) {
             val heard = soundSectors(noiseSector)
             for (thing in things) {
                 if (!thing.isMonster) continue
@@ -2911,7 +2925,9 @@ class Simulator(
         // step; missile only at step-counter zero (documented).
         val reactionOk = thing.reactionTics <= 0 || thing.justHit
         val canDecide = stepDue && reactionOk && thing.attackCooldown <= 0 &&
-            (!thing.justAttacked || fast)
+            (!thing.justAttacked || fast) &&
+            // D5r5 wake rung: chase only, never decide an attack.
+            isolation != DemoIsolation.WAKE
         val decisionStep = canDecide && thing.stepCounter == 0
 
         // Icon of Sin spawner: periodic, not step-counter gated.
@@ -3698,6 +3714,11 @@ class Simulator(
             return
         }
         if (thing.isMonster) {
+            // D5r5 ladder: inert monsters take damage/kills only —
+            // no wake, retarget, or pain draw (rung RNG diverges
+            // from FULL by design; kills/ammo are the metric).
+            if (isolation == DemoIsolation.PLAYER_ONLY ||
+                isolation == DemoIsolation.WEAPON) return
             // Wake + infight retarget (documented; arch-vile keeps target
             // approx: only retargets to player).
             val wasIdle = thing.phase == ThingPhase.IDLE
@@ -3844,6 +3865,8 @@ class Simulator(
     }
 
     fun damagePlayer(damage: Int, sourceId: Int) {
+        // D5r5 ladder: attacks disabled on non-FULL rungs.
+        if (isolation != DemoIsolation.FULL) return
         if (playerDead || damage <= 0) return
         if (powerupTics.containsKey("invulnerability")) return
         var dealt = damage

@@ -171,4 +171,44 @@ class DemoTest {
         assertTrue(ConstantAudit.entries.any { it.name == "RNG table" && it.confidence == "EXACT" })
         assertTrue(ConstantAudit.entries.any { it.confidence == "APPROX" })
     }
+
+    @Test
+    fun `D5r5 isolation ladder rungs gate subsystems, FULL unchanged`() {
+        val cmds = List(700) { i ->
+            TicCmd(forward = 50, buttons = if (i % 10 == 0) TicCmd.BUTTON_FIRE else 0)
+        }
+        val demo = (DemoCodec.decode(
+            DemoCodec.encode(DemoHeader(109, 4, 1, 1), cmds)) as DemoResult.Ok).demo
+        val mapData = map(SyntheticMapWad.corridor())
+        val full = DemoCorpus.run(demo, mapData, registries())
+        val fullExplicit = DemoCorpus.run(demo, mapData, registries(),
+            isolation = DemoIsolation.FULL)
+        assertEquals(full.finalHash, fullExplicit.finalHash)
+        assertEquals(DemoIsolation.FULL, full.isolation)
+        assertEquals(2, full.killsCheckpoints.size) // 350, 700
+        assertTrue(full.sectorsVisited >= 1)
+
+        val player = DemoCorpus.run(demo, mapData, registries(),
+            isolation = DemoIsolation.PLAYER_ONLY)
+        assertEquals(0, player.shotsFired) // weapons inert
+        assertEquals(0, player.awakePeak) // monsters inert
+        assertEquals(null, player.firstDamageTic)
+        assertEquals(100, player.health)
+
+        val wake = DemoCorpus.run(demo, mapData, registries(),
+            isolation = DemoIsolation.WAKE)
+        assertEquals(100, wake.health) // attacks disabled
+        assertEquals(null, wake.firstDamageTic)
+    }
+
+    @Test
+    fun `D5r5 ladder metrics recorded on full rung`() {
+        val cmds = List(400) { TicCmd(forward = 25) }
+        val demo = (DemoCodec.decode(
+            DemoCodec.encode(DemoHeader(109, 4, 1, 1), cmds)) as DemoResult.Ok).demo
+        val report = DemoCorpus.run(demo, map(SyntheticMapWad.corridor()), registries())
+        assertEquals(listOf(0), report.killsCheckpoints)
+        assertTrue(report.finalAmmo.containsKey("BULLETS"))
+        assertEquals(0, report.shotsFired)
+    }
 }

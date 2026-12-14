@@ -135,3 +135,8 @@ rounds 2-3; documentation and black-box demo evidence only.
 
 No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
 round 4; documentation and black-box demo evidence only.
+
+| D5 round 5: isolation ladder harness (player-only/weapon/wake/full rungs) + corpus metrics | Own harness design (plan 14 Dec 2026); no external behavior source — rungs deliberately diverge from vanilla and are harness-only, FULL unchanged hash-verified |
+
+No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
+round 5; black-box demo evidence only.

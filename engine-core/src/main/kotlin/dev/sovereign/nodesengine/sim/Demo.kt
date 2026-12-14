@@ -223,6 +223,16 @@ object DemoCodec {
  * only when it completes the level in sync; anything else is
  * reported as-is, never rounded up.
  */
+/**
+ * D5 round 5 isolation ladder rungs (harness-only; see
+ * docs/phase01/D5-ROUND5.md). FULL = normal corpus. PLAYER_ONLY:
+ * monsters inert, weapons inert — movement/collision/triggers only.
+ * WEAPON: monsters inert but damageable — hitscan/projectile/
+ * autoaim only. WAKE: monsters wake and chase, attacks disabled —
+ * sound/LOS/alertness only.
+ */
+enum class DemoIsolation { FULL, PLAYER_ONLY, WEAPON, WAKE }
+
 object DemoCorpus {
     data class Report(
         val ticsRun: Int,
@@ -244,6 +254,19 @@ object DemoCorpus {
         val playerDamageByType: Map<Int, Int> = emptyMap(),
         val stuckTics: Int = 0,
         val awakeAtDeath: Int = 0,
+        // D5 round 5 ladder metrics.
+        val isolation: DemoIsolation = DemoIsolation.FULL,
+        val firstDamageTic: Int? = null,
+        val killsCheckpoints: List<Int> = emptyList(), // every 350 tics
+        val awakePeak: Int = 0,
+        val awakePeakTic: Int? = null,
+        val firstAwakeTic: Int? = null,
+        val firstContactTic: Int? = null, // awake monster within 64u
+        val sectorsVisited: Int = 0,
+        val finalXUnits: Int = 0,
+        val finalYUnits: Int = 0,
+        val shotsFired: Int = 0,
+        val finalAmmo: Map<String, Int> = emptyMap(),
     ) {
         val verdict: String get() = when {
             firstDivergentCheckpoint != null ->
@@ -261,10 +284,12 @@ object DemoCorpus {
         expectedCheckpoints: List<String>? = null,
         checkpointEvery: Int = 35,
         seed: Int = 0,
+        isolation: DemoIsolation = DemoIsolation.FULL,
     ): Report {
         val sim = Simulator(
             map, registries, seed = seed, skill = demo.header.skill,
             profile = EngineProfile.VANILLA_STRICT,
+            isolation = isolation,
         )
         val cmds = demo.consoleCmds()
         val checkpoints = mutableListOf<String>()
@@ -273,6 +298,15 @@ object DemoCorpus {
         var deathTic: Int? = null
         var stuck = 0
         var awakeAtDeath = 0
+        var firstDamageTic: Int? = null
+        var prevHealth = sim.health
+        val killsCheckpoints = mutableListOf<Int>()
+        var awakePeak = 0
+        var awakePeakTic: Int? = null
+        var firstAwakeTic: Int? = null
+        var firstContactTic: Int? = null
+        var shotsFired = 0
+        var eventCursor = 0
         for ((i, cmd) in cmds.withIndex()) {
             val px = sim.xRaw; val py = sim.yRaw
             sim.tick(cmd)
@@ -287,6 +321,31 @@ object DemoCorpus {
             }
             if (sim.playerDead && !died) { died = true; deathTic = i + 1 }
             if (sim.levelComplete && completionTic == null) completionTic = i + 1
+            if (firstDamageTic == null && sim.health < prevHealth) {
+                firstDamageTic = i + 1
+            }
+            prevHealth = sim.health
+            while (eventCursor < sim.events.size) {
+                if (sim.events[eventCursor] is Simulator.Event.WeaponFired) shotsFired++
+                eventCursor++
+            }
+            // Awake curve sampled every tic (ladder metric).
+            var awake = 0
+            var contact = false
+            for (t in sim.things) {
+                if (t.isMonster && t.alive && t.phase.name != "IDLE") {
+                    awake++
+                    if (firstContactTic == null) {
+                        val dx = (t.xRaw - sim.xRaw) shr 16
+                        val dy = (t.yRaw - sim.yRaw) shr 16
+                        if (dx * dx + dy * dy <= 64 * 64) contact = true
+                    }
+                }
+            }
+            if (awake > 0 && firstAwakeTic == null) firstAwakeTic = i + 1
+            if (contact && firstContactTic == null) firstContactTic = i + 1
+            if (awake > awakePeak) { awakePeak = awake; awakePeakTic = i + 1 }
+            if ((i + 1) % 350 == 0) killsCheckpoints += sim.killCount
             if ((i + 1) % checkpointEvery == 0) checkpoints += sim.stateHash()
             if (sim.levelComplete) break
         }
@@ -313,6 +372,18 @@ object DemoCorpus {
             playerDamageByType = sim.playerDamageByType.toMap(),
             stuckTics = stuck,
             awakeAtDeath = awakeAtDeath,
+            isolation = isolation,
+            firstDamageTic = firstDamageTic,
+            killsCheckpoints = killsCheckpoints,
+            awakePeak = awakePeak,
+            awakePeakTic = awakePeakTic,
+            firstAwakeTic = firstAwakeTic,
+            firstContactTic = firstContactTic,
+            sectorsVisited = sim.exploredSectors.size,
+            finalXUnits = sim.xRaw shr 16,
+            finalYUnits = sim.yRaw shr 16,
+            shotsFired = shotsFired,
+            finalAmmo = sim.ammo.entries.associate { it.key.name to it.value },
         )
     }
 }
