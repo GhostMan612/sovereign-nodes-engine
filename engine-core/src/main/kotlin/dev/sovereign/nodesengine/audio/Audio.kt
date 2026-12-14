@@ -372,7 +372,7 @@ data class SoundEvent(
  * events into sounds. Reads sim state only; never writes it.
  */
 class AudioEngine(
-    wad: WadFile?,
+    private val wad: WadFile?,
     var settings: AudioSettings = AudioSettings(),
     val sampleRate: Int = DEFAULT_SAMPLE_RATE,
     seed: Int = 0xA0D10,
@@ -480,6 +480,22 @@ class AudioEngine(
                     playAt("monster.active.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
                 }
                 is Simulator.Event.PlayerPain -> play("player.pain", sim.tic)
+                // M9 ID24: music-change specials switch the score
+                // immediately (no MUSINFO delay); ambient emitters
+                // play their lump positionally when present.
+                is Simulator.Event.MusicChange ->
+                    e.lump?.let { startMusic(wad, it) }
+                is Simulator.Event.AmbientSound -> {
+                    val emitter = sim.ambientEmitters
+                        .firstOrNull { it.id == e.emitterId }
+                    val sample = bank.sample(e.lump)
+                    if (emitter != null && sample != null) {
+                        val (gain, pan) = Positional.gainPan(
+                            listener, emitter.xRaw / 65536.0,
+                            emitter.yRaw / 65536.0)
+                        if (gain > 0.0) mixer.play(sample, gain, pan)
+                    }
+                }
             }
         }
     }
@@ -499,6 +515,7 @@ class AudioEngine(
         3005 -> "caco"
         16 -> "cyber"
         7 -> "spider"
+        36864, 36865, 36866, 36867, 36868, 36869, 36870, 36871 -> "generic"
         else -> "generic"
     }
 

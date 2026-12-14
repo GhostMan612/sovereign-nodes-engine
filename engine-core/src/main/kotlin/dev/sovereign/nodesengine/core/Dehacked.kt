@@ -18,6 +18,15 @@ package dev.sovereign.nodesengine.core
  * apply only at MBF21 compat; Boom-compat application is exactly the
  * M7 behavior. Frame definitions are built as registry data and
  * executed by the simulator only when MBF21 features are active.
+ *
+ * M9 ID24HACKED (superset of DSDHacked, CC0 spec): block indices span
+ * the full signed 32-bit range, USER_ mnemonics name new indices,
+ * editor-number ranges gate creation (0x9000-0xBFFF id-reserved and
+ * 0xC000-0xFFFE community are modify-only; 0x8000-0x8FFF is
+ * implementation-defined, no create/modify), and thing fields for
+ * respawn behavior / dropped item / pickup item type / ID24 bits /
+ * pickup ammo category / self-damage factor apply only at ID24
+ * compat. Below ID24, application is exactly the M8 behavior.
  */
 
 sealed interface DehError {
@@ -46,6 +55,10 @@ data class DehApplyReport(
     val excessArgs: Int = 0,
     /** DEHEXTRA sprite/sound numbers outside the documented ranges. */
     val outOfRangeExtra: Int = 0,
+    /** Things changed by ID24HACKED-only fields (M9, ID24 compat). */
+    val id24ThingsChanged: Int = 0,
+    /** Creations refused by ID24 editor-range rules (M9). */
+    val id24RangeViolations: Int = 0,
 )
 
 class DehackedPatch {
@@ -66,6 +79,8 @@ class DehackedPatch {
     val musicNames = LinkedHashMap<Int, String>()
     val spriteOffsets = LinkedHashMap<Int, String>()
     var helperThing: Int? = null
+    /** ID24HACKED USER_ mnemonic -> allocated block index (M9). */
+    val userMnemonics = LinkedHashMap<String, Int>()
 
     val blockCount: Int get() = things.size + frames.size + pointers.size +
         sounds.size + ammo.size + weapons.size + cheats.size +
@@ -96,6 +111,9 @@ class DehackedPatch {
         val WEAPON_IDS = listOf(
             "fist", "pistol", "shotgun", "chaingun", "rocket-launcher",
             "plasma-gun", "bfg9000", "chainsaw", "super-shotgun",
+            // ID24 weapons (M9); indices 9/10 assumed order, applied
+            // only at ID24 compat so lower levels stay bit-identical.
+            "flamethrower", "calamity-blade",
         )
         /** Ammo order: bullets, shells, cells, rockets. */
         val AMMO_TYPES = listOf(AmmoType.BULLETS, AmmoType.SHELLS, AmmoType.CELLS, AmmoType.ROCKETS)
@@ -110,7 +128,10 @@ class DehackedPatch {
             return DehApplyReport(applied = false)
         }
         val mbf21 = mbf21FeaturesActive(profile, compat)
+        val id24 = id24FeaturesActive(profile, compat)
         var thingsChanged = 0
+        var id24ThingsChanged = 0
+        var id24RangeViolations = 0
         var skipped = 0
         var dehExtraCreated = 0
         for ((dehNumber, fields) in things) {
@@ -121,11 +142,21 @@ class DehackedPatch {
             }
             argsArray()?.let { registries.dehacked.thingArgs[dehNumber] = it }
             val editor = THING_EDITOR[dehNumber]
+            // ID24HACKED: a block index inside the ID24 editor range
+            // addresses that ID24 thing directly (modify-only range).
             val existing = editor?.let { registries.things[ThingId(it)] }
+                ?: if (id24 && dehNumber in Id24Things.RANGE) {
+                    registries.things[ThingId(dehNumber)]
+                } else null
             // DEHEXTRA: a thing block in 151..250 with no vanilla
             // counterpart creates a new definition (MBF21 only).
+            // ID24HACKED USER_ mnemonics (synthetic indices >=
+            // 1_000_000 from the parser) also create at ID24.
             val isExtra = dehNumber in DehExtra.THING_RANGE
-            if (existing == null && !(mbf21 && isExtra)) { skipped++; continue }
+            val isUser = id24 && dehNumber >= 1_000_000
+            if (existing == null && !(mbf21 && isExtra) && !isUser) {
+                skipped++; continue
+            }
             var next: ThingDefinition = existing ?: ThingDefinition(
                 id = ThingId(
                     intField("ID #")?.takeIf { it > 0 }
@@ -135,6 +166,12 @@ class DehackedPatch {
                 hitPoints = 100, speed = 8, radius = 20,
                 roles = setOf(CombatRole.FODDER),
             )
+            // ID24 editor-range guard first: modify-only / impl-defined
+            // ranges refuse creation of new things (counted), even
+            // when a definition already occupies the number.
+            if (id24 && existing == null && !Id24Things.mayCreate(next.id.editorNumber)) {
+                id24RangeViolations++; skipped++; continue
+            }
             // Reserved-range guard: never replace Sovereign/ID24 defs.
             if (existing == null &&
                 registries.things[next.id] != null
@@ -192,13 +229,51 @@ class DehackedPatch {
                     (next.farAttackFrame >= 0 || next.closeAttackFrame >= 0)
                 ) next = next.copy(monster = true, solid = true)
             }
+            if (id24) {
+                // ID24HACKED thing fields. Field-name aliases accepted
+                // (spec concepts; exact spellings treated tolerantly).
+                var touched = false
+                fun id24Int(vararg names: String): Int? {
+                    for (name in names) intField(name)?.let { return it }
+                    return null
+                }
+                id24Int("Respawn behavior", "Respawn behaviour")?.let {
+                    next = next.copy(respawnBehavior = it.coerceIn(0, 2)); touched = true
+                }
+                id24Int("Dropped item", "Drop item", "Dropped thing")?.let {
+                    // Value is a thing index; resolve via editor table
+                    // when known, else keep as editor number directly.
+                    next = next.copy(
+                        dropThingEditor = THING_EDITOR[it] ?: it); touched = true
+                }
+                id24Int("Pickup item type", "Item type")?.let {
+                    next = next.copy(pickupItemType = it); touched = true
+                }
+                fields["ID24 Bits"]?.let {
+                    next = next.copy(id24Bits = parseFlagSet(it, emptyMap()))
+                    touched = true
+                }
+                id24Int("Pickup ammo category", "Ammo category")?.let {
+                    next = next.copy(pickupAmmoCategory = it); touched = true
+                }
+                fields["Self damage factor"]?.trim()?.toDoubleOrNull()?.let { f ->
+                    // Fraction (<=2) or percent; stored as percent.
+                    val percent = if (f <= 2.0) (f * 100).toInt() else f.toInt()
+                    next = next.copy(
+                        selfDamageFactorPercent = percent.coerceIn(0, 1000))
+                    touched = true
+                }
+                if (touched) id24ThingsChanged++
+            }
             val newId = intField("ID #")
             when {
                 existing == null -> {
                     registries.things.register(next)
                     dehExtraCreated++
                 }
-                newId != null && editor != null && newId != editor && newId > 0 -> {
+                newId != null && editor != null && newId != editor && newId > 0 &&
+                    !(id24 && !Id24Things.mayCreate(newId) &&
+                        registries.things[ThingId(newId)] == null) -> {
                     registries.things.remove(ThingId(editor))
                     next = next.copy(id = ThingId(newId))
                     if (registries.things[ThingId(newId)] == null) {
@@ -214,6 +289,8 @@ class DehackedPatch {
 
         var weaponsChanged = 0
         for ((index, fields) in weapons) {
+            // ID24 weapon indices are inert below ID24 compat (M9).
+            if (index >= 9 && !id24) continue
             val id = WEAPON_IDS.getOrNull(index) ?: continue
             val def = registries.weapons[WeaponId(id)] ?: continue
             var next: WeaponDefinition = def
@@ -278,6 +355,10 @@ class DehackedPatch {
             for ((k, v) in fields) data.cheats["$index:$k"] = v
         }
         helperThing?.let { data.misc["Helper Thing"] = it }
+        if (id24) {
+            for ((name, index) in userMnemonics) data.userMnemonics[name] = index
+            data.id24RangeViolations += id24RangeViolations
+        }
         // MBF helper: the [HELPER] thing fights for the player.
         if (mbf21) {
             helperThing?.let { deh ->
@@ -334,6 +415,8 @@ class DehackedPatch {
             framesBuilt = framesBuilt,
             excessArgs = excessArgs,
             outOfRangeExtra = outOfRangeExtra,
+            id24ThingsChanged = id24ThingsChanged,
+            id24RangeViolations = id24RangeViolations,
         )
     }
 }
@@ -399,11 +482,18 @@ object DehackedParser {
             }
 
             val blockMatch = Regex(
-                """(?i)(Thing|Frame|Pointer|Sound|Ammo|Weapon|Cheat|Sprite)\s+(\d+).*"""
+                """(?i)(Thing|Frame|Pointer|Sound|Ammo|Weapon|Cheat|Sprite)\s+(-?\d+|USER_[A-Za-z0-9_]+).*"""
             ).matchEntire(line)
             if (blockMatch != null && !line.contains('=')) {
                 section = blockMatch.groupValues[1].lowercase()
-                sectionIndex = blockMatch.groupValues[2].toIntOrNull() ?: -1
+                val indexText = blockMatch.groupValues[2]
+                sectionIndex = if (indexText.startsWith("USER_", ignoreCase = true)) {
+                    // ID24HACKED USER_ mnemonic: allocate a stable
+                    // synthetic index in the full signed range.
+                    patch.userMnemonics.getOrPut(indexText.uppercase()) {
+                        1_000_000 + patch.userMnemonics.size
+                    }
+                } else indexText.toIntOrNull() ?: -1
                 continue
             }
             if (lower == "misc" || lower.startsWith("misc ")) { section = "misc"; continue }
@@ -467,7 +557,7 @@ object DehackedParser {
                 }
                 "[strings]" -> patch.strings[key] = unescape(value)
                 "[codeptr]" -> {
-                    val frameNo = Regex("""(?i)frame\s+(\d+)""")
+                    val frameNo = Regex("""(?i)frame\s+(-?\d+)""")
                         .matchEntire(key)?.groupValues?.get(1)?.toIntOrNull()
                     if (frameNo != null) patch.codePointers[frameNo] = value
                 }

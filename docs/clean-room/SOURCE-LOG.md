@@ -90,3 +90,18 @@ M0-M7 code.
 No MBF, DSDA-Doom, PrBoom, or GZDoom source was consulted for M8;
 only the specification/documentation above. No GPL Doom source was
 consulted for any M0-M8 code.
+
+| ID24 thing editor numbers 36864-36917 (Ghoul/Banshee/Mindweaver/Shocktrooper/Vassago/Tyrant+Boss1/2, decorations, obstacles, lights, ambient, fuel, Heatwave/Incinerator pickups), signed-16-bit map storage | DoomWiki ID24 article thing table (spec documentation; ID24 spec docs are CC0), verified 14 Dec 2026. Corrects the earlier assumed 3007-3014 range |
+| ID24 reserved linedef specials 2048-2098: floor/ceiling transforms 2048-2056, music change 2057-2068 + 2087-2098, reset exits 2069-2074, sector tinting 2075-2081, both-sides scrolling 2082-2086; reserved ranges 2048-4095 id, ZokumBSP 998/999/1048/1078-1086 | DoomWiki ID24 article linedef table (spec prose/tables) |
+| Texture/flat interchange (any texture/flat on any surface, whole-dimension tiling, transparent texel = palette 0) | DoomWiki ID24 article (spec prose) |
+| UMAPINFO syntax + keys (levelname/author/label/levelpic/next/nextsecret/skytexture/music/partime/endgame/intertext/bossaction/episode, ID24 bossactionednum + enteranim/exitanim) | DoomWiki UMAPINFO article (format prose) |
+| JSON lump envelope {type,version,metadata,data}; GAMECONF fields/merge rules/executable+mode ordering; SBARDEF element/number/condition tables; SKYDEFS sky/fire/foreground/flatmapping; DEMOLOOP entries | DoomWiki GAMECONF/SBARDEF/SKYDEFS/DEMOLOOP articles (spec prose/tables); JSON parser original |
+| ID24HACKED/DSDHacked: full signed index range, USER_ mnemonics, editor-number creation ranges (0x0000-0x7FFF create, 0x8000-0x8FFF impl-defined, 0x9000-0xBFFF id-reserved modify-only, 0xC000-0xFFFE community modify-only), respawn behavior / dropped item / pickup item type / self-damage factor fields | DoomWiki ID24HACKED article (spec prose/tables) |
+| Legacy of Rust roster behavior (Ghoul flying projectiles, Banshee death explosion, Shocktrooper plasma, Mindweaver super-chaingun, Vassago burning fireballs, Tyrant mini-Cyberdemon), flamethrower + Calamity Blade roles | DoomWiki Legacy of Rust + monster/weapon articles (gameplay prose/tables); damage/cadence/burn values are our approximations, labeled in code |
+| Nightmare respawn ~12 s at spawn point | DoomWiki difficulty article (documented behavior; newly implemented M9, all compat levels at skill 5) |
+| Compat gating (VANILLA/BOOM/MBF21/ID24), ID24 hash section, SNSV v4, fire-sky generator, ambient stagger, transform offset/rotation interpretation, SBARDEF key aliases, weapon slot 8/9 order, ambient lump names | Original to this engine; interpretations/approximations labeled in code |
+
+No KEX, GZDoom/UZDoom, DSDA-Doom, or other GPL Doom source was
+consulted for M9; only the CC0 ID24 specification documentation and
+DoomWiki format/gameplay prose above. No GPL Doom source was
+consulted for any M0-M9 code.

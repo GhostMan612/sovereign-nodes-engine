@@ -3,7 +3,10 @@ package dev.sovereign.nodesengine.game
 import dev.sovereign.nodesengine.core.Campaign
 import dev.sovereign.nodesengine.core.CampaignMode
 import dev.sovereign.nodesengine.core.CampaignSettings
+import dev.sovereign.nodesengine.core.DemoLoop
+import dev.sovereign.nodesengine.core.DemoLoopEntry
 import dev.sovereign.nodesengine.core.EngineProfile
+import dev.sovereign.nodesengine.core.UmapInfo
 import dev.sovereign.nodesengine.sim.Simulator
 
 /**
@@ -127,6 +130,15 @@ class GameStateMachine(
         private set
     private var phaseBeforePause: GamePhase = GamePhase.PLAYING
     private var attractTics: Int = 0
+    /** DEMOLOOP attract sequence (M9); null = placeholder attract. */
+    var demoLoop: DemoLoop? = null
+    /** UMAPINFO map definitions (M9): next/nextsecret/par overrides. */
+    var umapInfo: UmapInfo? = null
+    var attractIndex: Int = 0
+        private set
+    private var attractEntryTics: Int = 0
+    val currentAttractEntry: DemoLoopEntry?
+        get() = demoLoop?.entries?.getOrNull(attractIndex)
 
     val mainMenuItems: List<String>
         get() = when (config.door) {
@@ -205,11 +217,33 @@ class GameStateMachine(
         }
     }
 
-    /** Title idle -> attract demo loop placeholder (SNTC playback host-side). */
+    /** Title idle -> attract. With a DEMOLOOP (M9) the attract
+     *  phase cycles its entries: art entries hold for their duration
+     *  (secondary lump = music, host-side), demo entries hold for a
+     *  host-reported playback length via [attractDemoFinished]. */
     fun tickTitle() {
         if (phase == GamePhase.TITLE && ++attractTics >= 35 * 15) {
             phase = GamePhase.ATTRACT; attractTics = 0
+            attractIndex = 0; attractEntryTics = 0
+        } else if (phase == GamePhase.ATTRACT) {
+            val entry = currentAttractEntry ?: return
+            attractEntryTics++
+            if (!entry.isDemo) {
+                val holdTics = maxOf(1, (entry.durationSeconds * 35).toInt())
+                if (attractEntryTics >= holdTics) advanceAttract()
+            }
         }
+    }
+
+    /** Host reports attract demo playback finished; next entry. */
+    fun attractDemoFinished() {
+        if (phase == GamePhase.ATTRACT) advanceAttract()
+    }
+
+    private fun advanceAttract() {
+        val loop = demoLoop ?: return
+        attractIndex = (attractIndex + 1) % loop.entries.size
+        attractEntryTics = 0
     }
 
     /**
@@ -219,7 +253,16 @@ class GameStateMachine(
      */
     fun onLevelComplete(sim: Simulator): AdvanceResult {
         lastIntermission = IntermissionStats.from(sim, position.mapLumpName())
-        val finished = PlayerCarryover.from(sim)
+        // UMAPINFO partime overrides the par table (M9).
+        umapInfo?.mapNamed(position.mapLumpName())?.parTimeSeconds?.let { par ->
+            lastIntermission = lastIntermission?.copy(
+                parTics = par * Simulator.TICS_PER_SECOND)
+        }
+        // ID24 reset exits (2069-2074): inventory resets regardless
+        // of campaign mode (M9).
+        val finished = if (sim.resetInventoryOnExit) {
+            PlayerCarryover.PISTOL_START
+        } else PlayerCarryover.from(sim)
         val result = CampaignAdvance.advance(position, sim.secretExit)
         when (result) {
             is AdvanceResult.NextMap -> {

@@ -15,8 +15,8 @@ import java.io.File
 import java.util.zip.CRC32
 
 /**
- * M4-5 save/load. Own versioned format "SNSV" v3 (M8 MBF21 snapshot
- * fields; v1/v2 saves still decode with defaults) (original to this
+ * M4-5 save/load. Own versioned format "SNSV" v4 (M9 ID24 snapshot
+ * fields; v1-v3 saves still decode with defaults) (original to this
  * engine): header (profile, mode, campaign position, map, skill, seed),
  * full playsim snapshot, director decisions, extension blobs keyed by
  * registry namespace, CRC32 trailer. Corruption is a typed error,
@@ -64,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 3
+    const val VERSION = 4
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -229,6 +229,13 @@ object SaveCodec {
         // v3 MBF21 fields (M8).
         w.strList(s.keyKinds); w.intList(s.mbf21Things)
         w.i32(s.weaponFrame); w.i32(s.weaponFrameTics)
+        // v4 ID24 fields (M9).
+        w.intList(s.id24Sectors)
+        w.strList(s.sectorColormaps.map { it ?: "" })
+        w.intList(s.id24Things)
+        w.str(s.currentMusicLump ?: ""); w.bool(s.currentMusicLoop)
+        w.bool(s.resetInventoryOnExit)
+        w.intList(s.bossActionsFired); w.intList(s.wallScrollerOffsets)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -311,6 +318,25 @@ object SaveCodec {
             weaponFrame = r.i32("weaponFrame")
             weaponFrameTics = r.i32("weaponFrameTics")
         }
+        var id24Sectors = emptyList<Int>()
+        var sectorColormaps = emptyList<String?>()
+        var id24Things = emptyList<Int>()
+        var currentMusicLump: String? = null
+        var currentMusicLoop = true
+        var resetInventoryOnExit = false
+        var bossActionsFired = emptyList<Int>()
+        var wallScrollerOffsets = emptyList<Int>()
+        if (version >= 4) {
+            id24Sectors = r.intList("id24Sectors")
+            sectorColormaps = r.strList("sectorColormaps")
+                .map { it.ifEmpty { null } }
+            id24Things = r.intList("id24Things")
+            currentMusicLump = r.str("currentMusic").ifEmpty { null }
+            currentMusicLoop = r.bool("currentMusicLoop")
+            resetInventoryOnExit = r.bool("resetInventoryOnExit")
+            bossActionsFired = r.intList("bossActionsFired")
+            wallScrollerOffsets = r.intList("wallScrollerOffsets")
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -321,6 +347,9 @@ object SaveCodec {
             deadTics, prevUse, noiseSector, noiseTic, muzzleFlash, onGround,
             sectorSpecial, boomScroll, voodoo, stairsDirection,
             keyKinds, mbf21Things, weaponFrame, weaponFrameTics,
+            id24Sectors, sectorColormaps, id24Things,
+            currentMusicLump, currentMusicLoop, resetInventoryOnExit,
+            bossActionsFired, wallScrollerOffsets,
         )
     }
 

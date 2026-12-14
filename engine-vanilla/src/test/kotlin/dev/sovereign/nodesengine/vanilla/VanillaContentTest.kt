@@ -8,8 +8,8 @@ class VanillaContentTest {
     @Test fun registersVanillaAndId24Roster() {
         val r = EngineRegistries(); VanillaContent.registerInto(r)
         assertEquals(1000, r.things[ThingId(3003)]!!.hitPoints) // Baron
-        assertEquals("Ghoul", r.things[ThingId(3007)]!!.name)
-        assertEquals(1000, r.things[ThingId(3011)]!!.hitPoints) // Vassago
+        assertEquals("Ghoul", r.things[ThingId(36864)]!!.name)
+        assertEquals(1000, r.things[ThingId(36868)]!!.hitPoints) // Vassago
         assertNotNull(r.weapons[WeaponId("flamethrower")])
         assertNotNull(r.weapons[WeaponId("calamity-blade")])
         // Full Doom I+II monster roster present as monsters.
@@ -19,7 +19,7 @@ class VanillaContentTest {
         assertEquals(3000, r.things[ThingId(7)]!!.hitPoints) // Spider Mastermind
         assertEquals(AttackKind.ARCHVILE, r.things[ThingId(64)]!!.attackKind)
         assertEquals(AttackKind.PAIN_SPAWN, r.things[ThingId(71)]!!.attackKind)
-        assertEquals(AttackKind.EXPLODE, r.things[ThingId(3008)]!!.attackKind) // Banshee
+        assertEquals(AttackKind.EXPLODE, r.things[ThingId(36865)]!!.attackKind) // Banshee
         // Pickups + barrel.
         assertEquals(PickupKind.WEAPON, r.things[ThingId(82)]!!.pickupKind) // SSG
         assertEquals(PickupKind.KEY, r.things[ThingId(5)]!!.pickupKind)
@@ -45,8 +45,12 @@ class VanillaContentTest {
         assertEquals(SpecialKind.EXIT_NORMAL, r.linedefSpecials[52]!!.kind)
         assertEquals(SpecialTrigger.WALK, r.linedefSpecials[52]!!.trigger)
         assertNotNull(r.linedefSpecials[137])
-        // Reserved Sovereign/ID24 ranges untouched by vanilla table.
-        assertTrue(r.linedefSpecials.all().all { it.number in 1..137 })
+        // Vanilla table 1-137; ID24 reserved specials 2048-2098 (M9).
+        assertTrue(r.linedefSpecials.all().all {
+            it.number in 1..137 || it.number in 2048..2098
+        })
+        assertTrue(r.linedefSpecials[2048]!!.id24)
+        assertEquals(SpecialKind.MUSIC_CHANGE, r.linedefSpecials[2057]!!.kind)
         assertTrue(r.linedefSpecials.size >= 120, "specials=${r.linedefSpecials.size}")
     }
 }

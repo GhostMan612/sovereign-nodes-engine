@@ -50,6 +50,17 @@ data class Sector(
     val scrollFloorY: Double = 0.0,
     val scrollCeilX: Double = 0.0,
     val scrollCeilY: Double = 0.0,
+    /** ID24 floor/ceiling transforms (2048-2056, M9): texture offset
+     *  in map units + rotation degrees. Set by simulator render copy;
+     *  defaults keep golden frames bit-identical. */
+    val floorOffsetX: Double = 0.0,
+    val floorOffsetY: Double = 0.0,
+    val ceilOffsetX: Double = 0.0,
+    val ceilOffsetY: Double = 0.0,
+    val floorRotationDeg: Double = 0.0,
+    val ceilRotationDeg: Double = 0.0,
+    /** ID24 sector tint colormap lump name (2075-2081); null = none. */
+    val colormapName: String? = null,
 ) {
     val isSkyCeiling: Boolean get() = ceilingFlat.equals("F_SKY1", ignoreCase = true)
 }

@@ -95,6 +95,39 @@ data class ThingDefinition(
     val deathFrame: Int = -1,
     val explodingFrame: Int = -1,
     val respawnFrame: Int = -1,
+    // ---- M9 ID24 fields (defaults = inert vanilla shape; behavior
+    // gated on id24FeaturesActive in the simulator) ----
+    /** Documented sprite prefix (e.g. GHUL); "" = renderer table. */
+    val spritePrefix: String = "",
+    /** Missile volley size per attack decision (Mancubus/Cyber 3,
+     *  Shocktrooper plasma burst); 1 = single. */
+    val burstCount: Int = 1,
+    /** Hitscan pellets per attack (shotgun/chaingunner/Mindweaver). */
+    val hitscanPellets: Int = 1,
+    /** Projectile splash (Tyrant/Cyber rockets, Vassago fireballs). */
+    val projectileSplashRadius: Int = 0,
+    val projectileSplashDamage: Int = 0,
+    /** Homing projectile (Revenant tracer shape). */
+    val homingProjectile: Boolean = false,
+    /** Projectile ignites target: burn damage tics (Vassago). */
+    val projectileBurnTics: Int = 0,
+    /** Editor number dropped on death; -1 = none (ID24HACKED
+     *  dropped-item thing index, resolved to editor number). */
+    val dropThingEditor: Int = -1,
+    /** ID24HACKED pickup item type; -1 = none. SBARDEF item
+     *  conditions address pickups by this type. */
+    val pickupItemType: Int = -1,
+    /** ID24HACKED self-damage factor, percent (100 = full). */
+    val selfDamageFactorPercent: Int = 100,
+    /** ID24HACKED respawn behavior: 0 default, 1 never, 2 always. */
+    val respawnBehavior: Int = 0,
+    /** ID24 thing bits as data (ID24HACKED); stored, behavior per bit
+     *  lands as documented. */
+    val id24Bits: Int = 0,
+    /** Ambient sound lump for ID24 ambient-sound things; "" = none. */
+    val ambientSound: String = "",
+    /** Pickup ammo category (ID24HACKED); -1 = pickupAmmo rules. */
+    val pickupAmmoCategory: Int = -1,
 )
 
 data class WeaponDefinition(
@@ -126,6 +159,19 @@ data class WeaponDefinition(
     val deselectFrame: Int = -1,
     val shootingFrame: Int = -1,
     val flashFrame: Int = -1,
+    // ---- M9 ID24 weapon fields (flamethrower / Calamity Blade) ----
+    /** Projectile ignites target for this many burn tics. */
+    val burnTics: Int = 0,
+    /** Projectile lifetime cap in tics; 0 = until impact. The
+     *  flamethrower stream is short-ranged by lifetime. */
+    val projectileLifeTics: Int = 0,
+    /** Melee arc: hits every killable thing in front within range
+     *  (Calamity Blade sweep), not only the nearest. */
+    val meleeArc: Boolean = false,
+    /** Energy-wave projectile speed fired with the melee swing;
+     *  0 = none (Calamity Blade). */
+    val waveProjectileSpeed: Int = 0,
+    val waveDamageMax: Int = 0,
 )
 
 /** How a linedef special is triggered (documented W/S/D/G prefixes). */
@@ -140,6 +186,9 @@ enum class SpecialKind {
     ELEVATOR, DONUT, TEXTURE_CHANGE, TOGGLE_FLOOR, LIFT_STOP,
     TELEPORT_SILENT, TELEPORT_LINE, STATIC_TRANSFER, STATIC_SCROLL,
     STATIC_PUSHER, SKY_TRANSFER, TRANSLUCENT,
+    // M9 ID24 kinds (2048-2098 reserved range; profile+compat gated).
+    FLOOR_CEIL_TRANSFORM, MUSIC_CHANGE, EXIT_RESET, SECTOR_TINT,
+    SCROLL_BOTH_SIDES,
 }
 
 /** Boom generalized/extended parameters as registry data (M7).
@@ -313,6 +362,12 @@ class DehackedData {
     val thingArgs = LinkedHashMap<Int, IntArray>()
     /** DeHackEd weapon index -> Args1..8 defaults from its block. */
     val weaponArgs = LinkedHashMap<Int, IntArray>()
+    // ---- M9 ID24HACKED data (applied only at ID24 compat) ----
+    /** USER_ mnemonic -> block index (ID24HACKED full-range indices). */
+    val userMnemonics = LinkedHashMap<String, Int>()
+    /** Editor numbers whose ID # fell in a modify-only / impl-defined
+     *  ID24 range and were refused creation (counted, never fatal). */
+    var id24RangeViolations: Int = 0
 }
 
 class EngineRegistries {
@@ -326,6 +381,10 @@ class EngineRegistries {
      *  hardcoded switch. */
     val actions = Registry<ActionDefinition, String> { it.name }
     val dehacked = DehackedData()
+    /** ID24 JSON/UMAPINFO lump data (M9); null fields = lump absent.
+     *  Populated by [Id24Lumps.loadInto]; consumed only when ID24
+     *  features are active. */
+    val id24 = Id24Data()
 
     init {
         Mbf21Actions.registerInto(actions)

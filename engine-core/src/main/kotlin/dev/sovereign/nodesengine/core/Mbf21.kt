@@ -82,7 +82,7 @@ object Mbf21FrameBits {
  *  DeHackEd numbers 151-250 (0-based indices 150-249), sprites
  *  145-244, sounds 500-699 (DSFRE000-DSFRE199). Allocation here never
  *  touches the reserved Sovereign editor range (3100+) or the ID24
- *  monster numbers (3007-3014): a DEHEXTRA thing whose ID # collides
+ *  thing numbers (36864-36917): a DEHEXTRA thing whose ID # collides
  *  with an already-registered definition is skipped, never replaced. */
 object DehExtra {
     val STATE_RANGE = 1089..3999
@@ -91,8 +91,8 @@ object DehExtra {
     val SOUND_RANGE = 500..699
     /** Editor numbers reserved for Sovereign content. */
     val SOVEREIGN_RANGE = 3100..3199
-    /** Editor numbers reserved for ID24/Legacy monsters. */
-    val ID24_RANGE = 3007..3014
+    /** Editor numbers reserved for ID24 things (36864-36917). */
+    val ID24_RANGE = 36864..36917
     /** Fallback editor allocation for DEHEXTRA things with no ID #:
      *  20000 + (dehNumber - 151), far from every reserved range. */
     fun fallbackEditorNumber(dehNumber: Int): Int = 20000 + (dehNumber - 151)

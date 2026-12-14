@@ -21,6 +21,8 @@ import dev.sovereign.nodesengine.core.Mbf21FrameBits
 import dev.sovereign.nodesengine.core.Mbf21ThingBits
 import dev.sovereign.nodesengine.core.Mbf21WeaponBits
 import dev.sovereign.nodesengine.core.mbf21FeaturesActive
+import dev.sovereign.nodesengine.core.UmapInfoMap
+import dev.sovereign.nodesengine.core.id24FeaturesActive
 import dev.sovereign.nodesengine.core.PickupKind
 import dev.sovereign.nodesengine.core.PrototypeDirector
 import dev.sovereign.nodesengine.core.SpawnAnchor
@@ -73,6 +75,14 @@ class Simulator(
     /** MBF beta Lost Soul emulation (M8-6): Pain Elemental souls
      *  charge immediately. Default off; profile+compat gated. */
     val betaLostSoul: Boolean = false,
+    /** UMAPINFO entry for this map (M9): boss actions, sky, music.
+     *  Consumed only when ID24 features are active. */
+    val umapInfo: UmapInfoMap? = null,
+    /** Level-default music lump (music-change reset target, M9). */
+    val defaultMusicLump: String? = null,
+    /** Host lump-existence check for music-change specials: a
+     *  missing lump means no change (reset classes revert). */
+    val musicLumpExists: (String) -> Boolean = { true },
 ) {
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -83,6 +93,12 @@ class Simulator(
      *  DEHEXTRA execution all gate on this; Boom-compat and strict
      *  behavior are bit-identical to M7. */
     val mbf21Active: Boolean get() = mbf21FeaturesActive(profile, compatLevel)
+
+    /** ID24 active only in SOVEREIGN_EXTENDED at ID24 compat (M9).
+     *  UMAPINFO/GAMECONF/SBARDEF/SKYDEFS/DEMOLOOP consumption, ID24
+     *  specials/things, and Legacy behavior polish gate on this;
+     *  MBF21-compat behavior is bit-identical to M8. */
+    val id24Active: Boolean get() = id24FeaturesActive(profile, compatLevel)
 
     /** Resolve a linedef special: registry first, then generalized
      *  decode; Boom defs are inert unless [boomActive]. */
@@ -96,6 +112,7 @@ class Simulator(
             ?: return null
         if (def.boom?.boom == true && !boomActive) return null
         if (def.boom?.mbf21 == true && !mbf21Active) return null
+        if (def.id24 && !id24Active) return null
         return def
     }
 
@@ -132,6 +149,12 @@ class Simulator(
         data class MonsterPain(val thingId: Int, val type: Int) : Event
         data class MonsterActive(val thingId: Int, val type: Int) : Event
         data object PlayerPain : Event
+        // M9 ID24 cosmetic events (host audio; music state itself is
+        // playsim-visible and hashed in the ID24 section).
+        data class MusicChange(
+            val lump: String?, val loop: Boolean, val resetToDefault: Boolean,
+        ) : Event
+        data class AmbientSound(val lump: String, val emitterId: Int) : Event
     }
 
     enum class ThingPhase { IDLE, CHASE, PAIN, DEAD, REMOVED, PROJECTILE }
@@ -152,7 +175,21 @@ class Simulator(
         var skyTexture: String? = null; var skyFlipped: Boolean = false
         var scrollFloorXRaw: Int = 0; var scrollFloorYRaw: Int = 0
         var scrollCeilXRaw: Int = 0; var scrollCeilYRaw: Int = 0
+        // ---- M9 ID24 static state (defaults = inert) ----
+        var floorOffsetXRaw: Int = 0; var floorOffsetYRaw: Int = 0
+        var ceilOffsetXRaw: Int = 0; var ceilOffsetYRaw: Int = 0
+        var floorRotationDeg: Int = 0; var ceilRotationDeg: Int = 0
+        var colormapName: String? = null
     }
+
+    /** ID24 both-sidedef wall scroller (2082-2086, M9). */
+    class WallScroller(
+        val lineIndex: Int, val mode: Int, val tag: Int,
+        var offsetRaw: Int = 0, var velocityRaw: Int = 0,
+        var lastSectorScrollRaw: Int = 0, var lastSectorFloorRaw: Int = 0,
+    )
+    /** ID24 ambient sound emitter thing (36910-36913, M9). */
+    class AmbientEmitter(val id: Int, val lump: String, val xRaw: Int, val yRaw: Int)
 
     /** Boom static scroller/conveyor (M7). Vector = control linedef
      *  vector / 32 per tic (documented proportionality, labeled). */
@@ -221,6 +258,14 @@ class Simulator(
         val projHitIds = mutableSetOf<Int>()
         /** Owner definition snapshot for group/bit checks. */
         var projOwnerDef: ThingDefinition? = null
+        // ---- M9 ID24 runtime state (defaults = inert) ----
+        /** Burn damage-over-time remaining (flamethrower/Vassago). */
+        var burnTics: Int = 0
+        var burnSourceId: Int = -1
+        var projBurnTics: Int = 0
+        /** Spawn point for respawn behavior (nightmare / ID24HACKED). */
+        var spawnXRaw: Int = 0; var spawnYRaw: Int = 0; var spawnZRaw: Int = 0
+        var deadTics: Int = 0
         val alive: Boolean get() = phase != ThingPhase.DEAD && phase != ThingPhase.REMOVED
         val isMonster: Boolean get() = definition?.monster == true
         val frameDriven: Boolean get() = frame >= 0
@@ -278,6 +323,21 @@ class Simulator(
      *  gates the MBF21 section of the state hash (M8). */
     var mbf21StatePresent: Boolean = false
         private set
+    /** True when ID24 features are actually in play on this map;
+     *  gates the ID24 section of the state hash (M9). */
+    var id24StatePresent: Boolean = false
+        private set
+    val wallScrollers = mutableListOf<WallScroller>()
+    val ambientEmitters = mutableListOf<AmbientEmitter>()
+    /** Current music from ID24 music-change specials (M9). */
+    var currentMusicLump: String? = null
+        private set
+    var currentMusicLoop: Boolean = true
+        private set
+    /** Reset-exit specials (2069-2074): next map pistol-starts. */
+    var resetInventoryOnExit: Boolean = false
+        private set
+    private val bossActionsFired = mutableSetOf<Int>()
 
     init {
         var playerStartsSeen = 0
@@ -304,6 +364,7 @@ class Simulator(
                 boomStatePresent = true
                 continue
             }
+            if (id24Active && thing.type in 36864..36917) id24StatePresent = true
             if (thing.flags and 0x10 != 0) continue // not in single player
             val skillBit = when (skill) { 1, 2 -> 0x01; 3 -> 0x02; else -> 0x04 }
             if (!(thing.flags and skillBit != 0 || thing.flags and 0x07 == 0)) continue
@@ -318,6 +379,14 @@ class Simulator(
             val sector = sectorIndexAt(state.xRaw, state.yRaw)
             state.zRaw = if (sector >= 0) sectors[sector].floorRaw else 0
             if (def?.flying == true) state.zRaw += 24 shl 16
+            state.spawnXRaw = state.xRaw; state.spawnYRaw = state.yRaw
+            state.spawnZRaw = state.zRaw
+            if (id24Active && def != null && def.ambientSound.isNotEmpty()) {
+                // Ambient sound things are emitters, not solid things.
+                ambientEmitters += AmbientEmitter(
+                    state.id, def.ambientSound, state.xRaw, state.yRaw)
+                continue
+            }
             if (mbf21Active && def != null) {
                 // Friendly: definition, or map thing flag 0x80 (MBF).
                 state.friendly = def.friendly || thing.flags and 0x80 != 0
@@ -442,6 +511,7 @@ class Simulator(
         initialThingCount = things.size
         initialItemCount = things.count { it.definition?.pickupKind?.let { k -> k != PickupKind.NONE } == true }
         lastPlayerSector = sector
+        if (id24Active) applyId24Statics()
         if (boomActive) {
             applyBoomStatics()
             // DEHACKED Misc initial values (only when a patch applied).
@@ -548,6 +618,152 @@ class Simulator(
         }
     }
 
+    /**
+     * Apply ID24 static linedef properties (M9): floor/ceiling
+     * transforms 2048-2056, static sector tint 2075, both-sidedef
+     * scrollers 2082-2086, plus UMAPINFO sky/music defaults.
+     * Transform interpretation (labeled): offset vector = control
+     * line vector (v2-v1), rotation = control line angle, applied to
+     * tagged sectors. Tint lump name from upper (front) texture,
+     * falling back to lower (back); "-" / empty clears.
+     */
+    private fun applyId24Statics() {
+        if (umapInfo != null &&
+            (umapInfo.bossActions.isNotEmpty() || umapInfo.skyTexture != null ||
+                umapInfo.music != null)
+        ) id24StatePresent = true
+        currentMusicLump = umapInfo?.music ?: defaultMusicLump
+        currentMusicLoop = true
+        umapInfo?.skyTexture?.let { sky ->
+            for (state in sectors) {
+                if (state.ceilFlat.equals("F_SKY1", ignoreCase = true)) {
+                    state.skyTexture = sky
+                }
+            }
+        }
+        for ((lineIndex, line) in map.linedefs.withIndex()) {
+            if (line.special in 2048..2098) id24StatePresent = true
+            val def = resolveSpecial(line.special) ?: continue
+            if (!def.id24) continue
+            val targets = if (line.tag == 0) emptyList()
+                else sectors.indices.filter { sectors[it].tag == line.tag }
+            when (def.kind) {
+                SpecialKind.FLOOR_CEIL_TRANSFORM -> {
+                    val v1 = map.vertexes.getOrNull(line.v1) ?: continue
+                    val v2 = map.vertexes.getOrNull(line.v2) ?: continue
+                    val dxRaw = (v2.x - v1.x) shl 16
+                    val dyRaw = (v2.y - v1.y) shl 16
+                    val angleDeg = Math.toDegrees(
+                        kotlin.math.atan2(
+                            (v2.y - v1.y).toDouble(), (v2.x - v1.x).toDouble())
+                    ).toInt().let { if (it < 0) it + 360 else it }
+                    val doFloor = def.amount in setOf(0, 2, 3, 5, 6, 8)
+                    val doCeil = def.amount in setOf(1, 2, 4, 5, 7, 8)
+                    val doOffset = def.amount in setOf(0, 1, 2, 6, 7, 8)
+                    val doRotate = def.amount in setOf(3, 4, 5, 6, 7, 8)
+                    for (target in targets) {
+                        val state = sectors[target]
+                        if (doFloor && doOffset) {
+                            state.floorOffsetXRaw = dxRaw
+                            state.floorOffsetYRaw = dyRaw
+                        }
+                        if (doCeil && doOffset) {
+                            state.ceilOffsetXRaw = dxRaw
+                            state.ceilOffsetYRaw = dyRaw
+                        }
+                        if (doFloor && doRotate) state.floorRotationDeg = angleDeg
+                        if (doCeil && doRotate) state.ceilRotationDeg = angleDeg
+                    }
+                }
+                SpecialKind.SECTOR_TINT -> if (def.amount == 0) {
+                    val name = tintNameFor(lineIndex)
+                    for (target in targets) sectors[target].colormapName = name
+                }
+                SpecialKind.SCROLL_BOTH_SIDES -> {
+                    wallScrollers += WallScroller(lineIndex, def.amount, line.tag)
+                }
+                else -> Unit // interactive kinds handled in activate()
+            }
+        }
+    }
+
+    /** Tint/music lump name for a line: upper (front) texture first,
+     *  lower (back) second; "-" / empty / missing lump = null. */
+    private fun tintNameFor(lineIndex: Int): String? {
+        val line = map.linedefs[lineIndex]
+        val front = sides.getOrNull(line.side0)
+        val back = if (line.side1 >= 0) sides.getOrNull(line.side1) else null
+        for (candidate in listOf(front?.upper, back?.lower)) {
+            if (!candidate.isNullOrEmpty() && candidate != "-") return candidate
+        }
+        return null
+    }
+
+    private fun musicNameFor(lineIndex: Int): String? {
+        val name = tintNameFor(lineIndex) ?: return null
+        return if (musicLumpExists(name)) name else null
+    }
+
+    /** Per-tic ID24 statics: wall scrollers, burn, ambient, respawn. */
+    private fun updateId24() {
+        if (!id24Active) return
+        for (scroller in wallScrollers) {
+            val line = map.linedefs.getOrNull(scroller.lineIndex) ?: continue
+            val target = sectors.firstOrNull { it.tag == scroller.tag && scroller.tag != 0 }
+            val deltaRaw = when (scroller.mode) {
+                0 -> -(1 shl 16) // left, 1 unit/tic (labeled rate)
+                1 -> 1 shl 16 // right
+                2 -> {
+                    // By target-sector scroll/8.
+                    val now = target?.scrollFloorXRaw ?: 0
+                    val d = (now - scroller.lastSectorScrollRaw) / 8
+                    scroller.lastSectorScrollRaw = now
+                    d
+                }
+                3 -> {
+                    // By sector movement/8.
+                    val now = target?.floorRaw ?: 0
+                    val d = (now - scroller.lastSectorFloorRaw) / 8
+                    scroller.lastSectorFloorRaw = now
+                    d
+                }
+                else -> {
+                    // Accelerate by movement/8.
+                    val now = target?.floorRaw ?: 0
+                    scroller.velocityRaw +=
+                        (now - scroller.lastSectorFloorRaw) / 8
+                    scroller.lastSectorFloorRaw = now
+                    scroller.velocityRaw
+                }
+            }
+            scroller.offsetRaw += deltaRaw
+            val units = scroller.offsetRaw shr 16
+            if (units != 0) {
+                scroller.offsetRaw -= units shl 16
+                for (sideIndex in listOf(line.side0, line.side1)) {
+                    if (sideIndex >= 0) sides[sideIndex].xOffset += units
+                }
+            }
+        }
+        // Burn damage-over-time: 2 damage every 7 tics (labeled).
+        for (thing in things.toList()) {
+            if (thing.burnTics > 0 && thing.alive &&
+                thing.phase != ThingPhase.PROJECTILE
+            ) {
+                thing.burnTics--
+                if (thing.burnTics % 7 == 0) {
+                    damageThing(thing, 2, thing.burnSourceId)
+                }
+            }
+        }
+        // Ambient sound emitters: cosmetic stagger, no playsim RNG.
+        for (emitter in ambientEmitters) {
+            if ((tic + emitter.id * 37) % 140 == 0) {
+                events += Event.AmbientSound(emitter.lump, emitter.id)
+            }
+        }
+    }
+
     /** Generalized sector decode when Boom active (else null). */
     fun boomSectorSpecial(sector: Int): BoomSectorSpecial? {
         if (!boomActive) return null
@@ -597,6 +813,7 @@ class Simulator(
         if (playerDead) {
             deadTics++
             updateThings()
+            updateId24() // ambient/burn continue while dead (M9)
             updateMovers()
             if (deadTics >= 70) respawnPlayer()
             return
@@ -640,6 +857,8 @@ class Simulator(
         updatePickups()
         updatePowerupsAndFloor()
         if (mbf21Active) updateMbf21Sectors()
+        updateId24()
+        updateRespawn()
         if (boomActive) updateVoodooDamage()
         checkDirectorTriggers()
 
@@ -1090,6 +1309,66 @@ class Simulator(
                 acted = true
             }
             SpecialKind.SCROLL, SpecialKind.NONE -> Unit
+            // ---- M9 ID24 interactive kinds (player-triggered) ----
+            SpecialKind.MUSIC_CHANGE -> {
+                if (actor != null) return
+                id24StatePresent = true
+                val lump = musicNameFor(lineIndex)
+                when (def.amount) {
+                    0 -> if (lump != null) { // loop if defined
+                        currentMusicLump = lump; currentMusicLoop = true
+                        events += Event.MusicChange(lump, true, false)
+                    }
+                    1 -> if (lump != null) { // play once
+                        currentMusicLump = lump; currentMusicLoop = false
+                        events += Event.MusicChange(lump, false, false)
+                    }
+                    2 -> { // loop or reset to default
+                        if (lump != null) {
+                            currentMusicLump = lump; currentMusicLoop = true
+                            events += Event.MusicChange(lump, true, false)
+                        } else {
+                            currentMusicLump = umapInfo?.music ?: defaultMusicLump
+                            currentMusicLoop = true
+                            events += Event.MusicChange(
+                                currentMusicLump, true, true)
+                        }
+                    }
+                    else -> { // once or reset to default
+                        if (lump != null) {
+                            currentMusicLump = lump; currentMusicLoop = false
+                            events += Event.MusicChange(lump, false, false)
+                        } else {
+                            currentMusicLump = umapInfo?.music ?: defaultMusicLump
+                            currentMusicLoop = true
+                            events += Event.MusicChange(
+                                currentMusicLump, true, true)
+                        }
+                    }
+                }
+                acted = true
+            }
+            SpecialKind.EXIT_RESET -> {
+                if (actor != null) return
+                id24StatePresent = true
+                levelComplete = true
+                secretExit = def.amount == 1
+                resetInventoryOnExit = true
+                events += Event.LevelComplete(secretExit)
+                acted = true
+            }
+            SpecialKind.SECTOR_TINT -> {
+                if (def.amount == 1) {
+                    id24StatePresent = true
+                    val name = tintNameFor(lineIndex)
+                    for (sector in targets) {
+                        sectors[sector].colormapName = name
+                        acted = true
+                    }
+                }
+            }
+            SpecialKind.FLOOR_CEIL_TRANSFORM,
+            SpecialKind.SCROLL_BOTH_SIDES -> Unit // statics at map load
         }
         if (acted) {
             events += Event.SpecialActivated(lineIndex, def.number)
@@ -1532,6 +1811,14 @@ class Simulator(
                 scrollFloorY = it.scrollFloorYRaw / 65536.0,
                 scrollCeilX = it.scrollCeilXRaw / 65536.0,
                 scrollCeilY = it.scrollCeilYRaw / 65536.0,
+                // M9 ID24 transforms + tint (defaults = golden frames).
+                floorOffsetX = it.floorOffsetXRaw / 65536.0,
+                floorOffsetY = it.floorOffsetYRaw / 65536.0,
+                ceilOffsetX = it.ceilOffsetXRaw / 65536.0,
+                ceilOffsetY = it.ceilOffsetYRaw / 65536.0,
+                floorRotationDeg = it.floorRotationDeg.toDouble(),
+                ceilRotationDeg = it.ceilRotationDeg.toDouble(),
+                colormapName = it.colormapName,
             )
         },
         map.rejectSize, map.blockmap, map.reject,
@@ -1587,6 +1874,18 @@ class Simulator(
         val mbf21Things: List<Int> = emptyList(),
         val weaponFrame: Int = -1,
         val weaponFrameTics: Int = 0,
+        // M9 ID24 state (empty/default on pre-M9 saves).
+        /** Per-sector ID24: floorOffX, floorOffY, ceilOffX, ceilOffY,
+         *  floorRot, ceilRot (6 ints each). */
+        val id24Sectors: List<Int> = emptyList(),
+        val sectorColormaps: List<String?> = emptyList(),
+        /** Per-thing burn tics + dead tics (2 ints each). */
+        val id24Things: List<Int> = emptyList(),
+        val currentMusicLump: String? = null,
+        val currentMusicLoop: Boolean = true,
+        val resetInventoryOnExit: Boolean = false,
+        val bossActionsFired: List<Int> = emptyList(),
+        val wallScrollerOffsets: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -1623,6 +1922,16 @@ class Simulator(
                 it.removedStdFlags, it.mbf21FlagsOverride, it.thresholdTics)
         },
         weaponFrame, weaponFrameTics,
+        sectors.flatMap {
+            listOf(it.floorOffsetXRaw, it.floorOffsetYRaw,
+                it.ceilOffsetXRaw, it.ceilOffsetYRaw,
+                it.floorRotationDeg, it.ceilRotationDeg)
+        },
+        sectors.map { it.colormapName },
+        things.flatMap { listOf(it.burnTics, it.deadTics) },
+        currentMusicLump, currentMusicLoop, resetInventoryOnExit,
+        bossActionsFired.sorted(),
+        wallScrollers.map { it.offsetRaw },
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -1726,6 +2035,42 @@ class Simulator(
         }
         weaponFrame = snap.weaponFrame
         weaponFrameTics = snap.weaponFrameTics
+        if (snap.id24Sectors.size == sectors.size * 6) {
+            sectors.forEachIndexed { i, st ->
+                val o = i * 6
+                st.floorOffsetXRaw = snap.id24Sectors[o]
+                st.floorOffsetYRaw = snap.id24Sectors[o + 1]
+                st.ceilOffsetXRaw = snap.id24Sectors[o + 2]
+                st.ceilOffsetYRaw = snap.id24Sectors[o + 3]
+                st.floorRotationDeg = snap.id24Sectors[o + 4]
+                st.ceilRotationDeg = snap.id24Sectors[o + 5]
+                if (snap.id24Sectors[o] != 0 || snap.id24Sectors[o + 4] != 0) {
+                    id24StatePresent = true
+                }
+            }
+        }
+        if (snap.sectorColormaps.size == sectors.size) {
+            sectors.forEachIndexed { i, st ->
+                st.colormapName = snap.sectorColormaps[i]
+                if (st.colormapName != null) id24StatePresent = true
+            }
+        }
+        if (snap.id24Things.size == things.size * 2) {
+            things.forEachIndexed { i, t ->
+                t.burnTics = snap.id24Things[i * 2]
+                t.deadTics = snap.id24Things[i * 2 + 1]
+                t.spawnXRaw = t.xRaw; t.spawnYRaw = t.yRaw; t.spawnZRaw = t.zRaw
+            }
+        }
+        currentMusicLump = snap.currentMusicLump
+        currentMusicLoop = snap.currentMusicLoop
+        resetInventoryOnExit = snap.resetInventoryOnExit
+        bossActionsFired.clear(); bossActionsFired += snap.bossActionsFired
+        if (snap.wallScrollerOffsets.size == wallScrollers.size) {
+            wallScrollers.forEachIndexed { i, sc ->
+                sc.offsetRaw = snap.wallScrollerOffsets[i]
+            }
+        }
         lastPlayerSector = playerSector
         return true
     }
@@ -1803,6 +2148,30 @@ class Simulator(
                 put(thing.extraStdFlags); put(thing.removedStdFlags)
                 put(thing.mbf21FlagsOverride); put(thing.thresholdTics)
             }
+        }
+        if (id24Active && id24StatePresent) {
+            // ID24 section: only when ID24 features are in play, so
+            // strict/Boom/MBF21 hashes never move (M9 four-level proof).
+            put(0x1D24)
+            put(currentMusicLump?.hashCode() ?: 0)
+            put(if (currentMusicLoop) 1 else 0)
+            put(if (resetInventoryOnExit) 1 else 0)
+            put(bossActionsFired.size)
+            for (index in bossActionsFired.sorted()) put(index)
+            for (sector in sectors) {
+                put(sector.floorOffsetXRaw); put(sector.floorOffsetYRaw)
+                put(sector.ceilOffsetXRaw); put(sector.ceilOffsetYRaw)
+                put(sector.floorRotationDeg); put(sector.ceilRotationDeg)
+                put(sector.colormapName?.hashCode() ?: 0)
+            }
+            for (scroller in wallScrollers) {
+                put(scroller.lineIndex); put(scroller.offsetRaw)
+                put(scroller.velocityRaw)
+            }
+            for (thing in things) {
+                put(thing.burnTics); put(thing.deadTics)
+            }
+            put(ambientEmitters.size)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
@@ -2285,8 +2654,10 @@ class Simulator(
         val (tx, ty, _) = targetPos(thing.targetId) ?: return
         val dist = distRaw(thing.xRaw, thing.yRaw, tx, ty) shr 16
         // Accuracy falls with distance (documented behavior, approx).
-        // Shotgun/chaingunner fire pellet bursts (3 pellets, documented).
-        val pellets = if (thing.type == 9 || thing.type == 65) 3 else 1
+        // Pellet bursts are registry data (shotgun/chaingunner 3;
+        // Mindweaver super-chaingun burst at ID24 compat, M9).
+        val pellets = if (thing.type in 36864..36917 && !id24Active) 1
+            else def.hitscanPellets.coerceAtLeast(1)
         val perPellet = maxOf(5, def.missileDamage / pellets)
         val hitChance = (115 - dist / 5).coerceIn(20, 125)
         repeat(pellets) {
@@ -2318,9 +2689,14 @@ class Simulator(
                 damageTarget(thing.targetId, 20 + rollDamage(70), thing.id)
             }
             else -> {
-                val count = if (thing.type == 67) 3 else if (thing.type == 16) 3 else 1
+                // Volley/splash/homing/burn are registry data (M9);
+                // ID24-range behavior polish gates on ID24 compat so
+                // lower levels keep M8 behavior for the same map.
+                val id24Thing = thing.type in 36864..36917
+                val polish = !id24Thing || id24Active
+                val count = if (polish) def.burstCount.coerceAtLeast(1) else 1
                 for (i in 0 until count) {
-                    val spread = (i - (count - 1) / 2) * 8 // degrees, mancubus/cyber spread
+                    val spread = (i - (count - 1) / 2) * 8 // degrees, volley spread
                     spawnProjectile(
                         fromX = thing.xRaw, fromY = thing.yRaw,
                         fromZ = thing.zRaw + ((def.height - 16) shl 16),
@@ -2330,10 +2706,11 @@ class Simulator(
                             .coerceAtLeast(1),
                         damage = rollDamage(def.missileDamage),
                         ownerId = thing.id,
-                        splashRadius = if (thing.type == 16 || thing.type == 3012) 128 else 0,
-                        splashDamage = if (thing.type == 16 || thing.type == 3012) 128 else 0,
-                        homing = thing.type == 66,
+                        splashRadius = if (polish) def.projectileSplashRadius else 0,
+                        splashDamage = if (polish) def.projectileSplashDamage else 0,
+                        homing = polish && def.homingProjectile,
                         spreadDegrees = spread,
+                        burnTics = if (polish) def.projectileBurnTics else 0,
                     )
                 }
             }
@@ -2386,6 +2763,7 @@ class Simulator(
         speedUnits: Int, damage: Int, ownerId: Int,
         splashRadius: Int = 0, splashDamage: Int = 0,
         homing: Boolean = false, spreadDegrees: Int = 0, bfgTracers: Int = 0,
+        burnTics: Int = 0, lifeTics: Int = 0,
     ): ThingState {
         val proj = ThingState(
             nextThingId++, fromX, fromY, 0, -1, 0, 6, solid = false, definition = null,
@@ -2412,7 +2790,8 @@ class Simulator(
         proj.projOwnerId = ownerId
         proj.projHoming = homing
         proj.projBfgTracers = bfgTracers
-        proj.projLifeTics = 35 * 10
+        proj.projBurnTics = burnTics
+        proj.projLifeTics = if (lifeTics > 0) lifeTics else 35 * 10
         if (mbf21Active) {
             val owner = things.firstOrNull { it.id == ownerId }
             proj.projOwnerDef = owner?.definition
@@ -2521,6 +2900,14 @@ class Simulator(
     private fun projectileImpact(proj: ThingState, hitTargetId: Int) {
         proj.phase = ThingPhase.REMOVED
         if (hitTargetId != -1) damageTarget(hitTargetId, proj.projDamage, proj.projOwnerId)
+        if (proj.projBurnTics > 0 && hitTargetId >= 0) {
+            things.firstOrNull { it.id == hitTargetId }?.let { hit ->
+                if (hit.alive) {
+                    hit.burnTics = maxOf(hit.burnTics, proj.projBurnTics)
+                    hit.burnSourceId = proj.projOwnerId
+                }
+            }
+        }
         if (proj.projSplashRadius > 0) {
             explodeAt(proj.xRaw, proj.yRaw, proj.zRaw, proj.projSplashRadius, proj.projSplashDamage, proj.projOwnerId)
         }
@@ -2557,7 +2944,12 @@ class Simulator(
             }
             val dist = distRaw(cx, cy, thing.xRaw, thing.yRaw) shr 16
             if (dist < radius) {
-                val damage = maxDamage * (radius - dist) / radius
+                var damage = maxDamage * (radius - dist) / radius
+                // ID24HACKED self-damage factor (M9).
+                if (id24Active && thing.id == sourceId) {
+                    damage = damage *
+                        (thing.definition?.selfDamageFactorPercent ?: 100) / 100
+                }
                 if (damage > 0) damageTarget(thing.id, damage, sourceId)
             }
         }
@@ -2661,7 +3053,9 @@ class Simulator(
             } else def?.deathFrame ?: -1
             if (death >= 0) enterFrame(thing, death) else thing.frame = -1
         }
+        thing.deadTics = 0
         if (mbf21Active) checkBossTriggers(thing)
+        checkBossActions()
         if (def?.explodesOnDeath == true || thing.eliteGraft == "Volatile" ||
             def?.attackKind == AttackKind.EXPLODE
         ) {
@@ -2684,8 +3078,12 @@ class Simulator(
                 }
             }
         }
-        // Dropped ammo from former humans (documented).
-        when (thing.type) {
+        // Dropped ammo from former humans (documented). ID24HACKED
+        // dropped-item override wins at ID24 compat (M9).
+        val dropOverride = if (id24Active) def?.dropThingEditor ?: -1 else -1
+        if (dropOverride >= 0) {
+            dropPickup(dropOverride, thing)
+        } else when (thing.type) {
             3004, 84 -> dropPickup(2007, thing)
             9 -> dropPickup(2001, thing)
             65 -> dropPickup(2002, thing)
@@ -2748,7 +3146,9 @@ class Simulator(
         if (muzzleFlashTics > 0) muzzleFlashTics--
         if (mbf21Active && weaponFrame >= 0) updateWeaponFrame(cmd)
         val slot = cmd.weaponSlot
-        if (slot in 1..7) {
+        // Slots 8/9 are the ID24 weapons (M9); selection only finds
+        // owned weapons, so lower compat is unaffected.
+        if (slot in 1..9) {
             val candidates = registries.weapons.all()
                 .filter { it.slot == slot && it.id.name in ownedWeapons }
                 .sortedBy { it.id.name }
@@ -2814,14 +3214,40 @@ class Simulator(
         val eyeZ = zRaw + (41 shl 16)
         when {
             weapon.meleeRange > 0 -> {
-                val target = things
+                val inRange = things
                     .filter { it.alive && it.phase != ThingPhase.PROJECTILE && it.definition?.killable != false }
                     .filter { distRaw(xRaw, yRaw, it.xRaw, it.yRaw) <= (weapon.meleeRange + it.radius) shl 16 }
-                    .minByOrNull { distRaw(xRaw, yRaw, it.xRaw, it.yRaw) }
-                if (target != null) {
-                    var damage = rollDamage(weapon.damageMax)
-                    if (weapon.id.name == "fist" && powerupTics.containsKey("berserk")) damage *= 10
-                    damageThing(target, damage, -2)
+                if (weapon.meleeArc && id24Active) {
+                    // Calamity Blade sweep (M9): every killable thing
+                    // in the front arc takes the swing.
+                    val facingX = Angles.cos(angle).raw.toLong()
+                    val facingY = Angles.sin(angle).raw.toLong()
+                    for (target in inRange) {
+                        val dx = (target.xRaw - xRaw).toLong()
+                        val dy = (target.yRaw - yRaw).toLong()
+                        if (dx * facingX + dy * facingY <= 0) continue
+                        damageThing(target, rollDamage(weapon.damageMax), -2)
+                    }
+                    // Energy wave rides the swing (labeled shape).
+                    if (weapon.waveProjectileSpeed > 0) {
+                        val range = 2048 shl 16
+                        val tx = xRaw + (Angles.cos(angle).raw.toLong() * range shr 16).toInt()
+                        val ty = yRaw + (Angles.sin(angle).raw.toLong() * range shr 16).toInt()
+                        spawnProjectile(
+                            xRaw, yRaw, eyeZ, tx, ty, eyeZ,
+                            speedUnits = weapon.waveProjectileSpeed,
+                            damage = rollDamage(weapon.waveDamageMax),
+                            ownerId = -2,
+                        )
+                    }
+                } else {
+                    val target = inRange
+                        .minByOrNull { distRaw(xRaw, yRaw, it.xRaw, it.yRaw) }
+                    if (target != null) {
+                        var damage = rollDamage(weapon.damageMax)
+                        if (weapon.id.name == "fist" && powerupTics.containsKey("berserk")) damage *= 10
+                        damageThing(target, damage, -2)
+                    }
                 }
             }
             weapon.projectileSpeed > 0 -> {
@@ -2836,6 +3262,10 @@ class Simulator(
                     splashRadius = weapon.splashRadius,
                     splashDamage = weapon.splashDamage,
                     bfgTracers = weapon.tracers,
+                    // Flamethrower stream (M9): burn + short lifetime,
+                    // ID24-gated so lower compat keeps M3 behavior.
+                    burnTics = if (id24Active) weapon.burnTics else 0,
+                    lifeTics = if (id24Active) weapon.projectileLifeTics else 0,
                 )
             }
             else -> {
@@ -3381,6 +3811,91 @@ class Simulator(
      *  E1M8/E4M6 tag 666 floor, E2M8/E3M8/E4M8 level exit. Fires
      *  only when the last monster carrying the bit dies, on the
      *  matching map name. */
+    /**
+     * UMAPINFO boss actions (M9, ID24 only): when every thing of the
+     * named type is dead, fire the linedef special on the tag.
+     * bossaction addresses by DeHackEd number, bossactionednum by
+     * editor number. Fires once per action.
+     */
+    private fun checkBossActions() {
+        if (!id24Active) return
+        val actions = umapInfo?.bossActions ?: return
+        for ((index, action) in actions.withIndex()) {
+            if (index in bossActionsFired) continue
+            val types = when {
+                action.editorNumber != null -> setOf(action.editorNumber)
+                action.dehThingNumber != null -> registries.things.all()
+                    .filter { it.dehNumber == action.dehThingNumber }
+                    .map { it.id.editorNumber }.toSet()
+                else -> emptySet()
+            }
+            if (types.isEmpty()) continue
+            val spawned = things.filter { it.type in types && it.isMonster }
+            if (spawned.isEmpty() || spawned.any { it.alive }) continue
+            bossActionsFired += index
+            id24StatePresent = true
+            val def = resolveSpecial(action.lineSpecial) ?: continue
+            val lineIndex = map.linedefs.indexOfFirst { it.tag == action.tag }
+            if (lineIndex >= 0) activate(lineIndex, def)
+        }
+        // Tyrant Boss1/Boss2 MAP07 shape (666 lower / 667 raise),
+        // mirroring Mancubus/Arachnotron documented triggers.
+        if (map.name.uppercase() == "MAP07") {
+            fun allDead(type: Int): Boolean {
+                val spawned = things.filter { it.type == type }
+                return spawned.isNotEmpty() && spawned.none { it.alive }
+            }
+            if (allDead(36870)) {
+                for ((i, state) in sectors.withIndex()) {
+                    if (state.tag == 666) {
+                        val target = neighborSectors(i)
+                            .minOfOrNull { sectors[it].floorRaw } ?: state.floorRaw
+                        addMover(Mover(i, false, target, 1 shl 16, -1, null))
+                    }
+                }
+            }
+            if (allDead(36871)) {
+                for ((i, state) in sectors.withIndex()) {
+                    if (state.tag == 667) {
+                        val target = neighborSectors(i)
+                            .maxOfOrNull { sectors[it].floorRaw } ?: state.floorRaw
+                        addMover(Mover(i, false, target, 1 shl 16, -1, null))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Monster respawn: Nightmare (skill 5) documented respawn after
+     * ~12 s at the spawn point; ID24HACKED respawn behavior overrides
+     * at ID24 compat (1 = never, 2 = always). Deterministic, no RNG.
+     */
+    private fun updateRespawn() {
+        for (thing in things) {
+            if (thing.phase != ThingPhase.DEAD || !thing.isMonster) continue
+            val behavior = thing.definition?.respawnBehavior ?: 0
+            val shouldRespawn = when {
+                id24Active && behavior == 1 -> false
+                id24Active && behavior == 2 -> true
+                else -> skill >= 5
+            }
+            if (!shouldRespawn) continue
+            if (++thing.deadTics >= 12 * TICS_PER_SECOND) {
+                thing.deadTics = 0
+                thing.health = thing.definition?.hitPoints ?: 1
+                thing.phase = ThingPhase.IDLE
+                thing.solid = true
+                thing.targetId = -1
+                thing.xRaw = thing.spawnXRaw; thing.yRaw = thing.spawnYRaw
+                thing.zRaw = thing.spawnZRaw
+                thing.momXRaw = 0; thing.momYRaw = 0; thing.momZRaw = 0
+                thing.burnTics = 0
+                if (id24Active && behavior == 2) id24StatePresent = true
+            }
+        }
+    }
+
     private fun checkBossTriggers(dead: ThingState) {
         val bits = mbf21BitsOf(dead)
         if (bits == 0) return

@@ -22,6 +22,11 @@ object VanillaContent {
             // M8: documented MBF21 bits + DeHackEd number (data only;
             // behavior gated on MBF21 compat in the simulator).
             bits: Int = 0, deh: Int = -1,
+            // M9: volley/pellets/splash/homing/burn/sprite as data.
+            burst: Int = 1, pellets: Int = 1,
+            splashR: Int = 0, splashD: Int = 0,
+            homing: Boolean = false, burn: Int = 0, sprite: String = "",
+            explodes: Boolean = false, explosionD: Int = 0, explosionR: Int = 0,
         ) = r.things.register(
             ThingDefinition(
                 ThingId(id), name, hp, speed, radius, roles,
@@ -31,12 +36,19 @@ object VanillaContent {
                 missileDamage = missile, missileSpeed = missileSpeed,
                 reactionTics = reaction, solid = true,
                 mbf21Bits = bits, dehNumber = deh,
+                spritePrefix = sprite, burstCount = burst,
+                hitscanPellets = pellets,
+                projectileSplashRadius = splashR,
+                projectileSplashDamage = splashD,
+                homingProjectile = homing, projectileBurnTics = burn,
+                explodesOnDeath = explodes,
+                explosionDamage = explosionD, explosionRadius = explosionR,
             )
         )
         val fodder = setOf(CombatRole.FODDER, CombatRole.GUNNER)
         // Doom I roster (documented editor numbers / hit points / pain)
         monster(3004, "Zombieman", 20, 8, 20, fodder, 10, pain = 200, attack = AttackKind.HITSCAN, missile = 15, deh = 2)
-        monster(9, "Shotgun Guy", 30, 8, 20, fodder, 15, pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 3)
+        monster(9, "Shotgun Guy", 30, 8, 20, fodder, 15, pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 3, pellets = 3)
         monster(3001, "Imp", 60, 8, 20, setOf(CombatRole.SKIRMISHER), 25, pain = 200,
             attack = AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10, deh = 12)
         monster(3002, "Demon", 150, 10, 30, setOf(CombatRole.RUSHER), 40, pain = 180, melee = 40, deh = 13)
@@ -54,7 +66,8 @@ object VanillaContent {
             height = 110, pain = 20, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20, reaction = 6,
             bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.HIGHERMPROB or
                 Mbf21ThingBits.RANGEHALF or Mbf21ThingBits.BOSS or
-                Mbf21ThingBits.E2M8BOSS or Mbf21ThingBits.E4M8BOSS, deh = 22)
+                Mbf21ThingBits.E2M8BOSS or Mbf21ThingBits.E4M8BOSS, deh = 22,
+            burst = 3, splashR = 128, splashD = 128)
         monster(7, "Spider Mastermind", 3000, 12, 128, setOf(CombatRole.BOSS, CombatRole.GUNNER), 550,
             height = 100, pain = 40, attack = AttackKind.HITSCAN, missile = 15, reaction = 6,
             bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.HIGHERMPROB or
@@ -62,17 +75,18 @@ object VanillaContent {
                 Mbf21ThingBits.E3M8BOSS, deh = 20)
         // Doom II additions (director from Doom II chapter, index 6)
         monster(65, "Chaingunner", 70, 8, 20, setOf(CombatRole.GUNNER), 45, chapter = 6,
-            pain = 170, attack = AttackKind.HITSCAN, missile = 15, reaction = 6, deh = 11)
+            pain = 170, attack = AttackKind.HITSCAN, missile = 15, reaction = 6, deh = 11, pellets = 3)
         monster(64, "Arch-vile", 700, 15, 20, setOf(CombatRole.SUMMONER, CombatRole.TANK), 220, chapter = 6,
             pain = 10, attack = AttackKind.ARCHVILE, missile = 90, reaction = 6,
             bits = Mbf21ThingBits.SHORTMRANGE or Mbf21ThingBits.DMGIGNORED or
                 Mbf21ThingBits.NOTHRESHOLD, deh = 4)
         monster(66, "Revenant", 300, 10, 20, setOf(CombatRole.SKIRMISHER), 80, chapter = 6,
             pain = 100, attack = AttackKind.PROJECTILE, melee = 60, missile = 80, missileSpeed = 10,
-            bits = Mbf21ThingBits.LONGMELEE or Mbf21ThingBits.RANGEHALF, deh = 6)
+            bits = Mbf21ThingBits.LONGMELEE or Mbf21ThingBits.RANGEHALF, deh = 6,
+            homing = true)
         monster(67, "Mancubus", 600, 8, 48, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 160, chapter = 6,
             pain = 80, attack = AttackKind.PROJECTILE, missile = 64, missileSpeed = 20, reaction = 10,
-            bits = Mbf21ThingBits.MAP07BOSS1, deh = 9)
+            bits = Mbf21ThingBits.MAP07BOSS1, deh = 9, burst = 3)
         monster(68, "Arachnotron", 500, 12, 64, setOf(CombatRole.ARTILLERY), 140, chapter = 6,
             height = 64, pain = 128, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25,
             bits = Mbf21ThingBits.MAP07BOSS2, deh = 21)
@@ -84,25 +98,88 @@ object VanillaContent {
             pain = 256, attack = AttackKind.NONE, deh = 25)
         monster(88, "Boss Brain", 250, 0, 16, setOf(CombatRole.BOSS, CombatRole.SUMMONER), 0, chapter = 6,
             pain = 0, attack = AttackKind.ICON_SPAWN, reaction = 35, deh = 26)
-        // ID24 / Legacy of Rust roster (documented editor numbers 3007-3014;
-        // canonical in Rust chapter index 10, Hell Escalates pools earlier)
-        monster(3007, "Ghoul", 50, 10, 16, setOf(CombatRole.SKIRMISHER), 35, chapter = 10,
-            pain = 160, attack = AttackKind.PROJECTILE, missile = 24, missileSpeed = 20, flying = true)
-        monster(3008, "Banshee", 100, 10, 20, setOf(CombatRole.AREA_DENIAL, CombatRole.RUSHER), 40,
-            chapter = 10, pain = 160, attack = AttackKind.EXPLODE, melee = 64)
-        monster(3009, "Mindweaver", 500, 8, 40, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 150,
-            chapter = 10, pain = 100, attack = AttackKind.HITSCAN, missile = 15, reaction = 6)
-        monster(3010, "Shocktrooper", 100, 8, 20, setOf(CombatRole.GUNNER), 55, chapter = 10,
-            pain = 170, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25)
-        monster(3011, "Vassago", 1000, 8, 32, setOf(CombatRole.AREA_DENIAL, CombatRole.BOSS), 240,
+        // ID24 / Legacy of Rust roster. Editor numbers verified M9
+        // against the CC0 ID24 spec table: 36864-36871 (an earlier
+        // draft used 3007-3012; corrected). Canonical in Rust chapter
+        // index 10, Hell Escalates pools earlier (Glenn, 14 Dec).
+        // Stats documented (DoomWiki Legacy monster tables); cadence
+        // values labeled approximations in the source log.
+        monster(36864, "Ghoul", 50, 10, 16, setOf(CombatRole.SKIRMISHER), 35, chapter = 10,
+            pain = 160, attack = AttackKind.PROJECTILE, missile = 24, missileSpeed = 20,
+            flying = true, sprite = "GHUL")
+        monster(36865, "Banshee", 100, 10, 20, setOf(CombatRole.AREA_DENIAL, CombatRole.RUSHER), 40,
+            chapter = 10, pain = 160, attack = AttackKind.EXPLODE, melee = 64,
+            sprite = "BSHE", explodes = true, explosionD = 64, explosionR = 96)
+        monster(36866, "Mindweaver", 500, 8, 40, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 150,
+            chapter = 10, pain = 100, attack = AttackKind.HITSCAN, missile = 15, reaction = 6,
+            sprite = "CSPI", pellets = 4)
+        monster(36867, "Shocktrooper", 100, 8, 20, setOf(CombatRole.GUNNER), 55, chapter = 10,
+            pain = 170, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25,
+            sprite = "PPOS", burst = 3)
+        monster(36868, "Vassago", 1000, 8, 32, setOf(CombatRole.AREA_DENIAL, CombatRole.BOSS), 240,
             chapter = 10, pain = 50, attack = AttackKind.PROJECTILE, melee = 64, missile = 64,
-            missileSpeed = 15, flying = true)
-        monster(3012, "Tyrant", 1000, 8, 32, setOf(CombatRole.TANK, CombatRole.BOSS), 240,
-            chapter = 10, pain = 40, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20)
+            missileSpeed = 15, flying = true, sprite = "VASS",
+            splashR = 64, splashD = 48, burn = 70)
+        monster(36869, "Tyrant", 1000, 8, 32, setOf(CombatRole.TANK, CombatRole.BOSS), 240,
+            chapter = 10, pain = 40, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20,
+            sprite = "CYB2", burst = 3, splashR = 128, splashD = 128,
+            bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.BOSS)
+        monster(36870, "Tyrant Boss1", 1000, 8, 32, setOf(CombatRole.TANK, CombatRole.BOSS), 0,
+            chapter = 10, pain = 40, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20,
+            sprite = "CYB2", burst = 3, splashR = 128, splashD = 128,
+            bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.BOSS)
+        monster(36871, "Tyrant Boss2", 1000, 8, 32, setOf(CombatRole.TANK, CombatRole.BOSS), 0,
+            chapter = 10, pain = 40, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20,
+            sprite = "CYB2", burst = 3, splashR = 128, splashD = 128,
+            bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.BOSS)
 
+        registerId24Things(r)
         registerPickups(r)
         registerWeapons(r)
         registerLineSpecials(r)
+        Id24Specials.registerInto(r)
+    }
+
+    /**
+     * ID24 non-monster things as data (M9): obstacles 36872 +
+     * 36896-36906 (solid), decorations 36873-36895 (non-solid),
+     * light sources 36907-36909, ambient sounds 36910-36913,
+     * fuel 36914/36915, weapon pickups 36916/36917. Sprite prefixes
+     * for these are not in the verified table extract; renderer
+     * draws nothing for unknown prefixes (labeled).
+     */
+    private fun registerId24Things(r: EngineRegistries) {
+        fun thing(
+            id: Int, name: String, solid: Boolean = false,
+            pickup: PickupKind = PickupKind.NONE, amount: Int = 0,
+            ammo: AmmoType = AmmoType.NONE, weapon: String? = null,
+            ambient: String = "",
+        ) = r.things.register(
+            ThingDefinition(
+                ThingId(id), name, 1, 0, 16, emptySet(),
+                pickupKind = pickup, pickupAmount = amount,
+                pickupAmmo = ammo, pickupWeapon = weapon,
+                solid = solid, ambientSound = ambient,
+            )
+        )
+        thing(36872, "ID24 Obstacle", solid = true)
+        for (id in 36873..36895) thing(id, "ID24 Decoration $id")
+        for (id in 36896..36906) thing(id, "ID24 Obstacle $id", solid = true)
+        for (id in 36907..36909) thing(id, "ID24 Light Source $id")
+        // Ambient lump names are our convention (labeled): hosts map
+        // them to WAD sound lumps when present.
+        thing(36910, "Ambient Sound", ambient = "DSAMBIENT1")
+        thing(36911, "Ambient Sound 2", ambient = "DSAMBIENT2")
+        thing(36912, "Ambient Sound 3", ambient = "DSAMBIENT3")
+        thing(36913, "Ambient Portal Close", ambient = "DSPRTCLS")
+        thing(36914, "Fuel Can", pickup = PickupKind.AMMO, amount = 25,
+            ammo = AmmoType.FUEL)
+        thing(36915, "Fuel Tank", pickup = PickupKind.AMMO, amount = 100,
+            ammo = AmmoType.FUEL)
+        thing(36916, "Heatwave Generator", pickup = PickupKind.WEAPON,
+            weapon = "calamity-blade")
+        thing(36917, "Incinerator", pickup = PickupKind.WEAPON,
+            amount = 50, ammo = AmmoType.FUEL, weapon = "flamethrower")
     }
 
     /** Pickups/barrel as definitions (documented editor numbers/amounts). */
@@ -189,9 +266,16 @@ object VanillaContent {
         weapon(WeaponDefinition(WeaponId("bfg9000"), "BFG9000", 7, AmmoType.CELLS, 40, 1, 800, 0, 50,
             projectileSpeed = 25, splashRadius = 0, splashDamage = 0, tracers = 40, dehIndex = 6))
         // Legacy of Rust weapons; NG+ carry-back decided 14 Dec 2026.
-        weapon(WeaponDefinition(WeaponId("flamethrower"), "Flamethrower", 6, AmmoType.FUEL, 1, 1, 24, 300, 2,
-            projectileSpeed = 12, splashRadius = 48, splashDamage = 24))
-        weapon(WeaponDefinition(WeaponId("calamity-blade"), "Calamity Blade", 1, damageMax = 80, refireTics = 12, meleeRange = 96))
+        // ID24 slots 8/9 (Incinerator 8, Heatwave/Calamity 9; order
+        // labeled assumed). Flamethrower: short-life burn stream.
+        // Calamity Blade: front-arc sweep + energy wave (M9 shapes,
+        // damage bands labeled approximations).
+        weapon(WeaponDefinition(WeaponId("flamethrower"), "Flamethrower", 8, AmmoType.FUEL, 1, 1, 24, 300, 2,
+            projectileSpeed = 12, splashRadius = 48, splashDamage = 24,
+            burnTics = 70, projectileLifeTics = 18))
+        weapon(WeaponDefinition(WeaponId("calamity-blade"), "Calamity Blade", 9,
+            damageMax = 80, refireTics = 12, meleeRange = 96,
+            meleeArc = true, waveProjectileSpeed = 20, waveDamageMax = 60))
     }
 
     /**

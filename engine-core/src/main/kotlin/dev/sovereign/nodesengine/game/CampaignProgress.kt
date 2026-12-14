@@ -237,3 +237,41 @@ object CampaignAdvance {
         )
     }
 }
+
+
+/**
+ * UMAPINFO episode/map definitions merged into the campaign layer
+ * (M9): episodes become chapter-select entries (max 8 per spec),
+ * map chain follows next/nextsecret. The locked Glenn campaign
+ * order is untouched; this serves Engine-mode WAD sets.
+ */
+object UmapInfoCampaign {
+    data class EpisodeEntry(
+        val patch: String, val name: String, val firstMap: String,
+        val maps: List<String>,
+    )
+
+    fun episodes(info: dev.sovereign.nodesengine.core.UmapInfo): List<EpisodeEntry> {
+        val declared = info.episodes.take(8)
+        return declared.map { episode ->
+            // Walk the next-chain from the episode's first map.
+            val maps = mutableListOf<String>()
+            var current: String? = episode.firstMap
+            val seen = mutableSetOf<String>()
+            while (current != null && current.uppercase() !in seen) {
+                seen += current.uppercase()
+                maps += current.uppercase()
+                val entry = info.mapNamed(current)
+                if (entry?.endGame == true) break
+                current = entry?.next
+            }
+            EpisodeEntry(episode.patch, episode.name, episode.firstMap, maps)
+        }
+    }
+
+    /** Map after [current] per UMAPINFO (secret prefers nextsecret). */
+    fun nextMap(
+        info: dev.sovereign.nodesengine.core.UmapInfo,
+        current: String, secret: Boolean,
+    ): String? = info.nextMap(current, secret)
+}

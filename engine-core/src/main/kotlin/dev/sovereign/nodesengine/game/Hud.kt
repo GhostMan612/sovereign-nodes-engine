@@ -2,6 +2,10 @@ package dev.sovereign.nodesengine.game
 
 import dev.sovereign.nodesengine.core.AmmoType
 import dev.sovereign.nodesengine.core.KeyColor
+import dev.sovereign.nodesengine.core.SbarCondition
+import dev.sovereign.nodesengine.core.SbarDef
+import dev.sovereign.nodesengine.core.SbarElement
+import dev.sovereign.nodesengine.core.SbarElementType
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.Graphics
@@ -138,11 +142,16 @@ object Hud {
     }
 
     private val WEAPON_SLOTS = mapOf(
-        1 to setOf("fist", "chainsaw", "calamity-blade"),
+        1 to setOf("fist", "chainsaw"),
         2 to setOf("pistol"), 3 to setOf("shotgun", "super-shotgun"),
         4 to setOf("chaingun"), 5 to setOf("rocket-launcher"),
-        6 to setOf("plasma-rifle", "flamethrower"), 7 to setOf("bfg9000"),
+        6 to setOf("plasma-rifle", "plasma-gun"), 7 to setOf("bfg9000"),
+        // ID24 weapons (M9).
+        8 to setOf("flamethrower"), 9 to setOf("calamity-blade"),
     )
+
+    fun weaponSlotOf(weapon: String): Int =
+        WEAPON_SLOTS.entries.firstOrNull { weapon in it.value }?.key ?: 0
 
     fun blit(fb: FrameBuffer, surface: Surface, dx: Int, dy: Int) {
         for (y in 0 until surface.height) for (x in 0 until surface.width) {
@@ -168,6 +177,203 @@ object Hud {
     }
 
     fun textWidth(text: String, scale: Int = 1): Int = text.length * 4 * scale
+}
+
+/**
+ * SBARDEF HUD rendering (M9): real element tree from the ID24 lump —
+ * canvas/graphic/animation/face/facebg/number/percentage, conditions
+ * 0-18, virtual 320x200 coordinates. Font glyphs come from WAD
+ * patches (stem + digit) when present, else our 3x5 font. Cosmetic
+ * only; never read by playsim.
+ */
+object SbarRenderer {
+    fun draw(
+        fb: FrameBuffer, sim: Simulator, graphics: Graphics?,
+        sbarDef: SbarDef, screenblocks: Int = 10, hudMode: Int = 0,
+    ) {
+        val bar = sbarDef.barForScreenblocks(screenblocks) ?: return
+        drawElement(fb, sim, graphics, bar, 0, 0, hudMode)
+    }
+
+    private fun drawElement(
+        fb: FrameBuffer, sim: Simulator, graphics: Graphics?,
+        element: SbarElement, parentX: Int, parentY: Int, hudMode: Int,
+    ) {
+        if (!conditionsMet(sim, element.conditions, hudMode)) return
+        val x = parentX + element.x
+        val y = parentY + element.y
+        when (element.type) {
+            SbarElementType.CANVAS -> Unit
+            SbarElementType.GRAPHIC -> element.graphic?.let { name ->
+                graphics?.picture(name)?.let { surface ->
+                    Hud.blit(fb, surface, alignedX(x, surface.width, element.alignment), y)
+                }
+            }
+            SbarElementType.ANIMATION -> {
+                if (element.frames.isNotEmpty()) {
+                    val frame = element.frames[
+                        (sim.tic / element.frameTics) % element.frames.size]
+                    graphics?.picture(frame)?.let { Hud.blit(fb, it, x, y) }
+                }
+            }
+            SbarElementType.FACE -> {
+                val face = graphics?.picture(FaceSelector.patchName(sim))
+                if (face != null) Hud.blit(fb, face, x, y)
+                else Hud.fillRect(fb, x, y, 24, 29, Hud.YELLOW)
+            }
+            SbarElementType.FACEBG -> {
+                val bg = element.graphic?.let { graphics?.picture(it) }
+                    ?: graphics?.picture("STFBG")
+                if (bg != null) Hud.blit(fb, bg, x, y)
+            }
+            SbarElementType.NUMBER, SbarElementType.PERCENTAGE -> {
+                val value = numberValue(sim, element)
+                var text = value.toString()
+                if (element.maxDigits > 0) {
+                    text = text.takeLast(element.maxDigits)
+                }
+                if (element.type == SbarElementType.PERCENTAGE) text += "%"
+                drawNumberText(fb, graphics, element, x, y, text)
+            }
+        }
+        for (child in element.children) {
+            drawElement(fb, sim, graphics, child, x, y, hudMode)
+        }
+    }
+
+    private fun alignedX(x: Int, width: Int, alignment: Int): Int = when (alignment) {
+        1 -> x - width / 2
+        2 -> x - width
+        else -> x
+    }
+
+    private fun drawNumberText(
+        fb: FrameBuffer, graphics: Graphics?, element: SbarElement,
+        x: Int, y: Int, text: String,
+    ) {
+        val stem = element.fontStem
+        if (graphics != null && stem != null) {
+            // Glyph lumps: stem+digit; minus/percent optional per spec.
+            var cx = x
+            var drewAny = false
+            for (ch in text) {
+                val glyphName = when {
+                    ch.isDigit() -> stem + ch
+                    ch == '-' -> stem + "MINUS"
+                    ch == '%' -> stem + "PRCNT"
+                    else -> null
+                }
+                val glyph = glyphName?.let { graphics.picture(it) }
+                if (glyph != null) {
+                    Hud.blit(fb, glyph, cx, y)
+                    cx += when (element.fontType) {
+                        0 -> glyph.width - glyph.leftOffset // zero-width-ish mono
+                        else -> glyph.width
+                    }
+                    drewAny = true
+                } else {
+                    cx += 8
+                }
+            }
+            if (drewAny) return
+        }
+        Hud.drawText(fb, x, y, text, Hud.INK, scale = 2)
+    }
+
+    /** Number sources 0-7 (documented). Ammo param order labeled:
+     *  0 bullets, 1 shells, 2 cells, 3 rockets, 4 fuel. Weapon param
+     *  is a weapon slot. */
+    fun numberValue(sim: Simulator, element: SbarElement): Int {
+        fun ammoOf(param: Int): AmmoType = when (param) {
+            0 -> AmmoType.BULLETS; 1 -> AmmoType.SHELLS
+            2 -> AmmoType.CELLS; 3 -> AmmoType.ROCKETS
+            4 -> AmmoType.FUEL; else -> AmmoType.NONE
+        }
+        fun weaponAmmo(slot: Int): Pair<Int, Int> {
+            val weapon = Hud.weaponSlotOf(sim.currentWeapon)
+            val type = when (slot) {
+                2, 4 -> AmmoType.BULLETS
+                3 -> AmmoType.SHELLS
+                5 -> AmmoType.ROCKETS
+                6, 7 -> AmmoType.CELLS
+                8 -> AmmoType.FUEL
+                else -> AmmoType.NONE
+            }
+            return (sim.ammo[type] ?: 0) to Hud.ammoCap(type, sim.backpack)
+        }
+        return when (element.numberType) {
+            0 -> sim.health
+            1 -> sim.armor
+            2 -> 0 // frags: single-player
+            3 -> sim.ammo[ammoOf(element.numberParam)] ?: 0
+            4 -> Hud.currentAmmo(sim)
+            5 -> Hud.ammoCap(ammoOf(element.numberParam), sim.backpack)
+            6 -> weaponAmmo(element.numberParam).first
+            7 -> weaponAmmo(element.numberParam).second
+            else -> 0
+        }
+    }
+
+    /**
+     * Conditions 0-18 (documented): weapon owned/selected/not/has-ammo,
+     * selected has ammo, ammo-type match, slot owned/not/selected/not,
+     * item owned/not (param = pickup item type; -1/0/8-13 always
+     * false), game version >=/< param, session type =/!= (0 SP),
+     * game mode =/!=, HUD mode =. Item ownership maps pickup item
+     * types onto keys/powerups we track (labeled subset).
+     */
+    fun conditionsMet(
+        sim: Simulator, conditions: List<SbarCondition>?, hudMode: Int = 0,
+    ): Boolean {
+        if (conditions == null) return true
+        return conditions.all { cond ->
+            val slotWeapons = mapOf(
+                1 to setOf("fist", "chainsaw"), 2 to setOf("pistol"),
+                3 to setOf("shotgun", "super-shotgun"),
+                4 to setOf("chaingun"), 5 to setOf("rocket-launcher"),
+                6 to setOf("plasma-rifle", "plasma-gun"),
+                7 to setOf("bfg9000"), 8 to setOf("flamethrower"),
+                9 to setOf("calamity-blade"),
+            )
+            fun slotOwned(slot: Int): Boolean =
+                slotWeapons[slot]?.any { it in sim.ownedWeapons } == true
+            fun slotSelected(slot: Int): Boolean =
+                slotWeapons[slot]?.contains(sim.currentWeapon) == true
+            fun itemOwned(param: Int): Boolean = when (param) {
+                -1, 0, in 8..13 -> false // documented always-false
+                1 -> KeyColor.BLUE in sim.keysHeld
+                2 -> KeyColor.YELLOW in sim.keysHeld
+                3 -> KeyColor.RED in sim.keysHeld
+                4 -> sim.backpack
+                5 -> sim.powerupTics.containsKey("berserk")
+                6 -> sim.powerupTics.containsKey("invulnerability")
+                7 -> sim.powerupTics.containsKey("radsuit")
+                else -> false
+            }
+            when (cond.type) {
+                0 -> slotOwned(cond.param)
+                1 -> slotSelected(cond.param)
+                2 -> !slotSelected(cond.param)
+                3 -> slotOwned(cond.param) && Hud.currentAmmo(sim) > 0
+                4 -> Hud.currentAmmo(sim) > 0
+                5 -> Hud.weaponSlotOf(sim.currentWeapon) == cond.param
+                6 -> slotOwned(cond.param)
+                7 -> !slotOwned(cond.param)
+                8 -> slotSelected(cond.param)
+                9 -> !slotSelected(cond.param)
+                10 -> itemOwned(cond.param)
+                11 -> !itemOwned(cond.param)
+                12 -> sim.compatLevel.ordinal >= cond.param
+                13 -> sim.compatLevel.ordinal < cond.param
+                14 -> cond.param == 0 // session: single-player
+                15 -> cond.param != 0
+                16 -> cond.param == 0 // game mode: campaign/coop shape
+                17 -> cond.param != 0
+                18 -> hudMode == cond.param
+                else -> false
+            }
+        }
+    }
 }
 
 /** Original 3x5 bitmap font (drawn for this engine). */

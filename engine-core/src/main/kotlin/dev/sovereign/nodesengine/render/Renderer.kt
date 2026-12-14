@@ -1,5 +1,7 @@
 package dev.sovereign.nodesengine.render
 
+import dev.sovereign.nodesengine.core.FireSky
+import dev.sovereign.nodesengine.core.SkyDefs
 import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.MapData
 import dev.sovereign.nodesengine.wad.Node
@@ -59,6 +61,11 @@ private class Visplane(
     val skyTexture: String? = null, val skyFlipped: Boolean = false,
     /** Floor/ceiling scroll offset, map units (M8-7). */
     val scrollX: Double = 0.0, val scrollY: Double = 0.0,
+    /** ID24 transform (M9): offset map units + rotation degrees. */
+    val offsetX: Double = 0.0, val offsetY: Double = 0.0,
+    val rotationDeg: Double = 0.0,
+    /** ID24 sector tint colormap lump name (M9). */
+    val colormapName: String? = null,
 ) {
     val top = IntArray(320) { 200 }
     val bottom = IntArray(320) { -1 }
@@ -70,6 +77,7 @@ private class MaskedColumn(
     val top: Int, val bottom: Int, val spanTop: Int, val vTop: Double,
     val texture: Surface, val shade: Int, val xOffset: Int, val yOffset: Int,
     val translucent: Boolean = false,
+    val colormapName: String? = null,
 )
 
 object Renderer {
@@ -99,17 +107,45 @@ object Renderer {
         43 to "TRE1", 44 to "TBLU", 45 to "TGRN", 46 to "TRED", 47 to "SMIT",
         54 to "TRE2", 55 to "SMBT", 56 to "SMGT", 57 to "SMRT",
         5 to "BKEY", 6 to "YKEY", 13 to "RKEY", 38 to "RSKU",
+        // ID24 / Legacy of Rust (documented sprite prefixes, M9).
+        36864 to "GHUL", 36865 to "BSHE", 36866 to "CSPI",
+        36867 to "PPOS", 36868 to "VASS",
+        36869 to "CYB2", 36870 to "CYB2", 36871 to "CYB2",
     )
 
-    fun render(map: MapData, graphics: Graphics, camera: Camera): FrameBuffer {
+    // Cosmetic fire-sky cache (SKYDEFS type 1); keyed by sky name +
+    // palette. Never read by playsim; stepping is tic-driven.
+    private val fireSkies = HashMap<String, Pair<FireSky, Int>>()
+
+    private fun fireSkyFor(name: String, palette: List<Int>, tic: Int): FireSky {
+        val key = name.uppercase() + ":" + palette.hashCode()
+        val existing = fireSkies[key]
+        if (existing == null) {
+            val fire = FireSky(palette = palette)
+            fireSkies[key] = fire to tic
+            return fire
+        }
+        val (fire, lastTic) = existing
+        if (tic > lastTic) {
+            repeat(minOf(tic - lastTic, 35)) { fire.step() }
+            fireSkies[key] = fire to tic
+        }
+        return fire
+    }
+
+    fun render(
+        map: MapData, graphics: Graphics, camera: Camera,
+        skyDefs: SkyDefs? = null, tic: Int = 0,
+    ): FrameBuffer {
         val fb = FrameBuffer()
-        val state = State(map, graphics, camera, fb)
+        val state = State(map, graphics, camera, fb, skyDefs, tic)
         state.run()
         return fb
     }
 
     private class State(
         val map: MapData, val gfx: Graphics, val cam: Camera, val fb: FrameBuffer,
+        val skyDefs: SkyDefs? = null, val tic: Int = 0,
     ) {
         val angleRad = Math.toRadians(cam.angleDegrees)
         val fwdX = cos(angleRad); val fwdY = sin(angleRad)
@@ -284,6 +320,7 @@ object Renderer {
                         drawWallColumn(
                             x, top, bottom, frontCeilY, vTop, scale, u,
                             gfx.texture(texName), shade, sidedef.xOffset, sidedef.yOffset,
+                            colormapName = front.colormapName,
                         )
                         topClipArr[x - x1] = frontCeilY
                         bottomClipArr[x - x1] = frontFloorY - 1
@@ -305,6 +342,7 @@ object Renderer {
                                 x, max(frontCeilY, clipTop), min(backCeilY - 1, clipBottom),
                                 frontCeilY, vTop, scale, u, tex, shade,
                                 sidedef.xOffset, sidedef.yOffset,
+                                colormapName = front.colormapName,
                             )
                         }
                         if (back.floorHeight > front.floorHeight) {
@@ -317,6 +355,7 @@ object Renderer {
                                 x, max(backFloorY, clipTop), min(frontFloorY - 1, clipBottom),
                                 backFloorY, vTopAnchored, scale, u, tex, shade,
                                 sidedef.xOffset, sidedef.yOffset,
+                                colormapName = front.colormapName,
                             )
                         }
                         if (sidedef.middleTexture.isNotEmpty() && sidedef.middleTexture != "-") {
@@ -327,6 +366,7 @@ object Renderer {
                                 x, depth, scale, u,
                                 max(openingTop, clipTop), min(openingBottom - 1, clipBottom),
                                 spanTop, 0.0, tex, shade, sidedef.xOffset, sidedef.yOffset, line.translucent,
+                                front.colormapName,
                             )
                         }
                         if (openingTop - 1 > ceilingClip[x]) ceilingClip[x] = openingTop - 1
@@ -342,8 +382,10 @@ object Renderer {
             x: Int, top: Int, bottom: Int, spanTop: Int, vTop: Double,
             scale: Double, u: Double, tex: Surface, shade: Int,
             xOffset: Int, yOffset: Int, translucent: Boolean = false,
+            solid: Boolean = true, colormapName: String? = null,
         ) {
             if (top > bottom) return
+            val tint = colormapName?.let { gfx.colormapLump(it) }
             val texX = floorMod(floor(u).toInt() + xOffset, tex.width)
             for (y in top..bottom) {
                 val v = vTop + (y - spanTop) / scale + yOffset
@@ -352,8 +394,15 @@ object Renderer {
                     // Boom translucent (260): dither approximation in
                     // indexed space (labeled; no palette blending).
                     if (!translucent || (x + y) % 2 == 0) {
-                        fb[x, y] = gfx.shade(tex.pixel(texX, texY), shade)
+                        val shaded = gfx.shade(tex.pixel(texX, texY), shade)
+                        fb[x, y] = if (tint != null) {
+                            tint[shaded].toInt() and 0xFF
+                        } else shaded
                     }
+                } else if (solid) {
+                    // ID24 interchange: transparent texels on solid
+                    // surfaces render palette index 0.
+                    fb[x, y] = 0
                 }
             }
         }
@@ -371,16 +420,23 @@ object Renderer {
             }
             val scrollX = if (ceiling) sector.scrollCeilX else sector.scrollFloorX
             val scrollY = if (ceiling) sector.scrollCeilY else sector.scrollFloorY
+            val offsetX = if (ceiling) sector.ceilOffsetX else sector.floorOffsetX
+            val offsetY = if (ceiling) sector.ceilOffsetY else sector.floorOffsetY
+            val rotation = if (ceiling) sector.ceilRotationDeg else sector.floorRotationDeg
             var plane = visplanes.firstOrNull { p ->
                 p.height == height && p.flat == flat && p.light == light &&
                     p.ceiling == ceiling && p.sky == sky &&
                     p.skyTexture == sector.skyTexture && p.skyFlipped == sector.skyFlipped &&
                     p.scrollX == scrollX && p.scrollY == scrollY &&
+                    p.offsetX == offsetX && p.offsetY == offsetY &&
+                    p.rotationDeg == rotation &&
+                    p.colormapName == sector.colormapName &&
                     (p.bottom[x] < 0 || (p.top[x] <= bottom + 1 && top <= p.bottom[x] + 1))
             }
             if (plane == null) {
                 plane = Visplane(height, flat, light, ceiling, sky,
-                    sector.skyTexture, sector.skyFlipped, scrollX, scrollY)
+                    sector.skyTexture, sector.skyFlipped, scrollX, scrollY,
+                    offsetX, offsetY, rotation, sector.colormapName)
                 visplanes += plane
             }
             if (top < plane.top[x]) plane.top[x] = top
@@ -397,6 +453,12 @@ object Renderer {
                     continue
                 }
                 val flat = gfx.flat(plane.flat)
+                val tint = plane.colormapName?.let { gfx.colormapLump(it) }
+                // ID24 transform rotation (2048-2056): rotate sampled
+                // coordinates around the origin by -angle after the
+                // offset translation (labeled convention).
+                val rotRad = Math.toRadians(-plane.rotationDeg)
+                val rotCos = cos(rotRad); val rotSin = sin(rotRad)
                 for (x in plane.minX..plane.maxX) {
                     val top = plane.top[x]; val bottom = plane.bottom[x]
                     if (bottom < top) continue
@@ -406,36 +468,92 @@ object Renderer {
                         val depth = FOCAL * (eyeZ - plane.height) / dy
                         if (depth <= 0) continue
                         val lateral = (x - WIDTH / 2) / FOCAL * depth
-                        // Scroll offsets shift the sampled flat (M8-7).
-                        val wx = cam.x + fwdX * depth + rightX * lateral - plane.scrollX
-                        val wy = cam.y + fwdY * depth + rightY * lateral - plane.scrollY
+                        // Scroll offsets shift the sampled flat (M8-7);
+                        // ID24 offset/rotation transform on top (M9).
+                        var wx = cam.x + fwdX * depth + rightX * lateral -
+                            plane.scrollX - plane.offsetX
+                        var wy = cam.y + fwdY * depth + rightY * lateral -
+                            plane.scrollY - plane.offsetY
+                        if (plane.rotationDeg != 0.0) {
+                            val rx = wx * rotCos - wy * rotSin
+                            val ry = wx * rotSin + wy * rotCos
+                            wx = rx; wy = ry
+                        }
                         val shade = shadeIndex(plane.light, depth)
-                        fb[x, y] = gfx.shade(
-                            flat.pixel(floorMod(floor(wx).toInt(), 64), floorMod(floor(wy).toInt(), 64)),
-                            shade,
-                        )
+                        // ID24 interchange: tile at whole surface
+                        // dimensions 1:1, transparent texel = palette 0.
+                        val texX = floorMod(floor(wx).toInt(), flat.width)
+                        val texY = floorMod(floor(wy).toInt(), flat.height)
+                        val shaded = if (flat.isTransparent(texX, texY)) 0
+                            else gfx.shade(flat.pixel(texX, texY), shade)
+                        fb[x, y] = if (tint != null) {
+                            tint[shaded].toInt() and 0xFF
+                        } else shaded
                     }
                 }
             }
         }
 
         private fun drawSky(plane: Visplane) {
+            // SKYDEFS (M9): flatmapping wins, then per-sector sky
+            // texture name, then the reserved F_SKY1 default chain.
+            // No SKYDEFS = exact M1 sky path (golden frames hold).
+            val skyDef = skyDefs?.skyForFlat(plane.flat)
+                ?: plane.skyTexture?.let { skyDefs?.skyNamed(it) }
             val skyTex = plane.skyTexture?.let { gfx.texture(it) }
+                ?: skyDef?.let { gfx.texture(it.name) }
                 ?: listOf("SKY1", "SKY2", "SKY3", "SKY4")
                     .firstOrNull { gfx.wad.has(it) }?.let { gfx.texture(it) }
                 ?: Surface.checker("SKY")
+            val fire = if (skyDef?.type == 1 && skyDef.firePalette.isNotEmpty()) {
+                fireSkyFor(skyDef.name, skyDef.firePalette, tic / skyDef.fireUpdateTics)
+            } else null
+            val fgTex = skyDef?.foreground?.let { gfx.texture(it.name) }
             for (x in plane.minX..plane.maxX) {
                 val top = plane.top[x]; val bottom = plane.bottom[x]
                 if (bottom < top) continue
                 val viewAngle = cam.angleDegrees +
                     Math.toDegrees(atan((x - WIDTH / 2) / FOCAL))
+                // Default sky wraps 360 degrees over 1024 texels
+                // (documented); SKYDEFS scale/scroll adjust from there.
+                val scaleX = skyDef?.scaleX ?: 1.0
+                val scrollX = (skyDef?.scrollX ?: 0.0) * tic
                 var u = floorMod(
-                    floor(viewAngle / 360.0 * skyTex.width * 4).toInt(), skyTex.width
+                    floor(viewAngle / 360.0 * 1024.0 * scaleX + scrollX).toInt(),
+                    skyTex.width
                 )
+                if (skyDef == null) {
+                    u = floorMod(
+                        floor(viewAngle / 360.0 * skyTex.width * 4).toInt(), skyTex.width
+                    )
+                }
                 if (plane.skyFlipped) u = skyTex.width - 1 - u
                 for (y in top..bottom) {
-                    val v = (y * skyTex.height / HEIGHT).coerceIn(0, skyTex.height - 1)
-                    fb[x, y] = skyTex.pixel(u, v)
+                    val v = if (skyDef == null) {
+                        (y * skyTex.height / HEIGHT).coerceIn(0, skyTex.height - 1)
+                    } else {
+                        // Midpoint 100 default; scroll/scale per spec
+                        // shape (units labeled approximation).
+                        val vv = skyDef.mid + (y - HEIGHT / 2) * skyDef.scaleY +
+                            skyDef.scrollY * tic
+                        floorMod(floor(vv).toInt(), skyTex.height)
+                    }
+                    fb[x, y] = if (fire != null) fire.pixel(u, v)
+                        else skyTex.pixel(u, v)
+                    // Foreground layer (type 2): transparent texels
+                    // let the base sky show through.
+                    if (fgTex != null && skyDef?.foreground != null) {
+                        val fg = skyDef.foreground
+                        val fu = floorMod(
+                            floor(viewAngle / 360.0 * 1024.0 * fg.scaleX +
+                                fg.scrollX * tic).toInt(), fgTex.width)
+                        val fv = floorMod(
+                            floor(fg.mid + (y - HEIGHT / 2) * fg.scaleY +
+                                fg.scrollY * tic).toInt(), fgTex.height)
+                        if (!fgTex.isTransparent(fu, fv)) {
+                            fb[x, y] = fgTex.pixel(fu, fv)
+                        }
+                    }
                 }
             }
         }
@@ -450,6 +568,7 @@ object Renderer {
                     drawWallColumn(
                         m.x, m.top, m.bottom, m.spanTop, m.vTop, m.scale, m.u,
                         m.texture, m.shade, m.xOffset, m.yOffset, m.translucent,
+                        solid = false, colormapName = m.colormapName,
                     )
                 }
             }

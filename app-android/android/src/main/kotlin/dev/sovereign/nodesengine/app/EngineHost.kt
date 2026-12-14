@@ -9,6 +9,7 @@ import dev.sovereign.nodesengine.audio.MusicChanger
 import dev.sovereign.nodesengine.core.CompatLevel
 import dev.sovereign.nodesengine.core.DehResult
 import dev.sovereign.nodesengine.core.DehackedParser
+import dev.sovereign.nodesengine.core.Id24Lumps
 import dev.sovereign.nodesengine.core.CampaignSettings
 import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
@@ -19,6 +20,7 @@ import dev.sovereign.nodesengine.game.FrontDoorConfig
 import dev.sovereign.nodesengine.game.GamePhase
 import dev.sovereign.nodesengine.game.GameStateMachine
 import dev.sovereign.nodesengine.game.Hud
+import dev.sovereign.nodesengine.game.SbarRenderer
 import dev.sovereign.nodesengine.game.MenuAction
 import dev.sovereign.nodesengine.game.PaletteShift
 import dev.sovereign.nodesengine.game.SaveCodec
@@ -58,6 +60,7 @@ class EngineHost(
         private set
     var sim: Simulator? = null
         private set
+    private var lastRegistries: EngineRegistries? = null
     private var musicChanger: MusicChanger? = null
     var status: String = "No WAD loaded"
         private set
@@ -79,12 +82,22 @@ class EngineHost(
         BoomContent.registerInto(r)
         if (shell.config.profile == EngineProfile.SOVEREIGN_EXTENDED) {
             SovereignContent.registerInto(r)
-            // M7/M8: DEHACKED lump auto-apply at MBF21 compat
-            // (gated inside applyTo; strict profile never reaches here).
-            wad?.lump("DEHACKED")?.let { lump ->
-                val parsed = DehackedParser.parse(lump.data)
-                if (parsed is DehResult.Ok) {
-                    parsed.patch.applyTo(r, shell.config.profile, CompatLevel.MBF21)
+            // M9: ID24 JSON/UMAPINFO lumps into registries; shell
+            // attract/campaign overrides follow DEMOLOOP/UMAPINFO.
+            wad?.let { currentWad ->
+                Id24Lumps.loadInto(currentWad, r)
+                shell.demoLoop = r.id24.demoLoop
+                shell.umapInfo = r.id24.umapInfo
+            }
+            // M7/M8/M9: DEHACKED + ID24HACKED lump auto-apply at
+            // ID24 compat (gated inside applyTo; strict never here).
+            for (lumpName in listOf("DEHACKED", "ID24HACKED")) {
+                wad?.lump(lumpName)?.let { lump ->
+                    val parsed = DehackedParser.parse(lump.data)
+                    if (parsed is DehResult.Ok) {
+                        parsed.patch.applyTo(
+                            r, shell.config.profile, CompatLevel.ID24)
+                    }
                 }
             }
         }
@@ -112,13 +125,18 @@ class EngineHost(
         val currentWad = wad ?: run { status = "No WAD loaded"; return false }
         return when (val result = MapLoader.load(currentWad, mapName)) {
             is MapResult.Ok -> {
+                val regs = registries()
+                lastRegistries = regs
                 val simulator = Simulator(
-                    result.map, registries(), seed,
+                    result.map, regs, seed,
                     skill = shell.config.skill,
                     profile = shell.config.profile,
                     settings = shell.config.settings,
                     chapterIndex = shell.position.chapterIndex,
-                    compatLevel = CompatLevel.MBF21,
+                    compatLevel = CompatLevel.ID24,
+                    umapInfo = regs.id24.umapInfo?.mapNamed(mapName),
+                    defaultMusicLump = MusicCatalog.lumpForMap(mapName),
+                    musicLumpExists = { name -> currentWad.has(name) },
                 )
                 val carry = shell.carryover
                 simulator.applyCarryover(
@@ -241,8 +259,18 @@ class EngineHost(
                         Hud.drawStatusBar(frame, simulator, gfx)
                     }
                 } else {
-                    Renderer.render(simulator.toMapData(), gfx, simulator.camera()).also { frame ->
-                        Hud.drawStatusBar(frame, simulator, gfx)
+                    Renderer.render(
+                        simulator.toMapData(), gfx, simulator.camera(),
+                        skyDefs = lastRegistries?.id24?.skyDefs,
+                        tic = simulator.tic,
+                    ).also { frame ->
+                        // SBARDEF HUD when the WAD provides one (M9).
+                        val sbarDef = lastRegistries?.id24?.sbarDef
+                        if (sbarDef != null && simulator.id24Active) {
+                            SbarRenderer.draw(frame, simulator, gfx, sbarDef)
+                        } else {
+                            Hud.drawStatusBar(frame, simulator, gfx)
+                        }
                         if (shell.phase == GamePhase.PAUSED) {
                             Hud.drawText(frame, 140, 90, "PAUSED", Hud.YELLOW, scale = 2)
                         }

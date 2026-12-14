@@ -810,7 +810,9 @@ class Mbf21Test {
         val shell = GameStateMachine(FrontDoorConfig(
             profile = EngineProfile.SOVEREIGN_EXTENDED, settings = classic))
         val bytes = SaveCodec.encode(SaveCodec.capture(a, shell))
-        assertEquals(3, bytes[4].toInt(), "SNSV v3")
+        // M9 bumped SNSV to v4 (ID24 snapshot fields); v1-v3 decode
+        // with defaults, covered by Id24SimTest save roundtrip.
+        assertEquals(4, bytes[4].toInt(), "SNSV v4")
         val decoded = (SaveCodec.decode(bytes) as SaveResult.Ok).save
         val rr = registries()
         applyDeh(rr, spawnerDeh)

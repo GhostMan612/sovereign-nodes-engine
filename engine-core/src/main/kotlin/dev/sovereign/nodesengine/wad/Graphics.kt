@@ -72,6 +72,24 @@ class Graphics(val wad: WadFile) {
         return map[index and 0xFF].toInt() and 0xFF
     }
 
+    private val colormapLumpCache = HashMap<String, ByteArray?>()
+
+    /**
+     * ID24 sector tint (2075-2081): a named 256-byte colormap lump.
+     * Returns the first 256 bytes, or null when absent/short (spec:
+     * missing lump clears tint to default).
+     */
+    fun colormapLump(name: String): ByteArray? {
+        val key = name.uppercase()
+        if (key in colormapLumpCache) return colormapLumpCache[key]
+        val lump = wad.lump(key)
+        val map = if (lump != null && lump.data.size >= 256) {
+            lump.data.copyOf(256)
+        } else null
+        colormapLumpCache[key] = map
+        return map
+    }
+
     private val patchNames: List<String> = run {
         val data = wad.lump("PNAMES")?.data ?: return@run emptyList()
         if (data.size < 4) return@run emptyList()
@@ -93,11 +111,17 @@ class Graphics(val wad: WadFile) {
         return surface
     }
 
-    /** 64x64 flat by name; checker fallback. ID24: textures also resolve here. */
+    /**
+     * Flat by name; checker fallback. ID24 texture/flat interchange:
+     * any TEXTURE1/2 texture resolves here at its whole dimensions
+     * (tiled 1:1 texel:unit by the renderer, no power-of-2 clamp),
+     * and picture-format lumps resolve as surfaces too.
+     */
     fun flat(name: String): Surface {
         val key = name.uppercase()
         flatCache[key]?.let { return it }
-        val surface = flatOrNull(key) ?: decodeTexture(key) ?: Surface.checker(key)
+        val surface = flatOrNull(key) ?: decodeTexture(key)
+            ?: picture(key) ?: Surface.checker(key)
         flatCache[key] = surface
         return surface
     }
@@ -106,8 +130,19 @@ class Graphics(val wad: WadFile) {
         val lump = wad.lumps.lastOrNull {
             it.name.equals(name, ignoreCase = true) && it.namespace == "flats"
         } ?: wad.lump(name)?.takeIf { it.data.size == 4096 } ?: return null
-        if (lump.data.size < 4096) return null
-        return Surface(name, 64, 64, lump.data.copyOf(4096), BooleanArray(4096))
+        if (lump.data.size == 4096) {
+            return Surface(name, 64, 64, lump.data.copyOf(4096), BooleanArray(4096))
+        }
+        // Non-64x64 flat lump: square raw surfaces keep their size
+        // (ID24 interchange); anything else is not a raw flat.
+        val side = kotlin.math.sqrt(lump.data.size.toDouble()).toInt()
+        if (side > 0 && side * side == lump.data.size) {
+            return Surface(
+                name, side, side, lump.data.copyOf(),
+                BooleanArray(lump.data.size),
+            )
+        }
+        return null
     }
 
     private fun decodeTexture(name: String): Surface? {
