@@ -3244,6 +3244,13 @@ class Simulator(
             if (thing.eliteGraft == "Frenzied") step = step * 3 / 2
             // Desired 8-way direction (diagonal unless one axis
             // dominates 2:1; threshold labeled approximation).
+            // D5 round 9 experiments, both reverted: nearest-
+            // direction quantization (22.5-degree half-sector)
+            // regressed FULL 3603 -> 3127 (E4M6 554 -> 339), and
+            // diagonal components scaled by 1/sqrt(2) regressed
+            // FULL 3603 -> 2968; see docs/phase01/D5-ROUND9.md.
+            // Full-component diagonal steps and the 2:1 threshold
+            // stand until documented evidence says otherwise.
             val adx = kotlin.math.abs(dx); val ady = kotlin.math.abs(dy)
             val wantX = when {
                 adx * 2 < ady -> 0
@@ -3330,11 +3337,17 @@ class Simulator(
         // quirk, labeled unmodeled).
         if (!moved && def.chaseFrameTics > 0) tryMonsterDoor(thing)
         // Vertical: flying things drift toward target height; others floor.
+        // D5 round 9: documented flying restriction — elevation
+        // change no faster than base movement speed (DoomWiki
+        // monster behavior, flying movement), replacing the
+        // invented 4-units-per-step cap. Highest-altitude ceiling
+        // and climb-to-gain rules remain unmodeled, labeled.
         val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
         if (sector != null) {
             if (def.flying) {
                 val want = (gz + (24 shl 16)).coerceIn(sector.floorRaw, sector.ceilRaw - (def.height shl 16))
-                thing.zRaw += (want - thing.zRaw).coerceIn(-(4 shl 16), 4 shl 16)
+                val rate = def.speed shl 16
+                thing.zRaw += (want - thing.zRaw).coerceIn(-rate, rate)
             } else {
                 thing.zRaw = sector.floorRaw
             }

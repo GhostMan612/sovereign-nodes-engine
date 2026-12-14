@@ -470,6 +470,24 @@ class CombatTest {
     }
 
     @Test
+    fun `D5r9 flying elevation change capped at base speed`() {
+        val s = sim(roomWith(intArrayOf(256, 0, 180, 3006, 7)))
+        val soul = s.things.single { it.type == 3006 }
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        assertEquals(Simulator.ThingPhase.CHASE, soul.phase)
+        // Park it far above the target height: one chase step may
+        // change elevation by at most its base speed (8 units,
+        // documented flying restriction), and must actually use
+        // more than the old invented 4-unit cap.
+        soul.zRaw = 100 shl 16
+        soul.stepTics = 0
+        val zBefore = soul.zRaw
+        s.tick(TicCmd.EMPTY)
+        val drop = (zBefore - soul.zRaw) shr 16
+        assertTrue(drop in 5..8, "elevation drop=$drop, want 5..8")
+    }
+
+    @Test
     fun `D5r8 move count survives snapshot restore`() {
         val s = sim(roomWith(intArrayOf(96, 0, 180, 3002, 7)))
         val demon = s.things.single { it.type == 3002 }
