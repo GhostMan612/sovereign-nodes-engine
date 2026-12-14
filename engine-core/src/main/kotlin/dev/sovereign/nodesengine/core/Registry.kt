@@ -92,7 +92,53 @@ enum class SpecialTrigger { USE, WALK, SHOOT, PUSH }
 enum class SpecialKind {
     DOOR, LIFT, FLOOR_MOVE, CEILING_MOVE, STAIRS, CRUSHER, TELEPORT,
     EXIT_NORMAL, EXIT_SECRET, LIGHT_SET, SCROLL, NONE,
+    // M7 Boom kinds (profile+compat gated in the simulator).
+    ELEVATOR, DONUT, TEXTURE_CHANGE, TOGGLE_FLOOR, LIFT_STOP,
+    TELEPORT_SILENT, TELEPORT_LINE, STATIC_TRANSFER, STATIC_SCROLL,
+    STATIC_PUSHER, SKY_TRANSFER, TRANSLUCENT,
 }
+
+/** Boom generalized/extended parameters as registry data (M7).
+ *  Decoded from documented bitfields / extended type table; behavior
+ *  lives in the simulator. All defaults = inert vanilla shape. */
+data class BoomParams(
+    /** Generalized/extended type came from Boom (or MBF sky) range. */
+    val boom: Boolean = true,
+    /** Monsters may activate (generalized monster bit / extended). */
+    val monsterActivate: Boolean = false,
+    /** Mover crushes occupants (generalized crush bit). */
+    val crush: Boolean = false,
+    /** Silent crusher / silent teleport (no fog/sound event shape). */
+    val silent: Boolean = false,
+    /** Texture/type change mode: 0 none, 1 zero type, 2 texture only,
+     *  3 texture+type (documented generalized change field). */
+    val changeMode: Int = 0,
+    /** Model sector: false = trigger front sector, true = numeric. */
+    val numericModel: Boolean = false,
+    /** Door kind: 0 open-delay-close, 1 open stay, 2 close-delay-open,
+     *  3 close stay (documented generalized door kind). */
+    val doorKind: Int = 0,
+    /** Locked-door lock: 0 any, 1 red card, 2 blue card, 3 yellow card,
+     *  4 red skull, 5 blue skull, 6 yellow skull, 7 all keys. */
+    val lockKind: Int = -1,
+    /** Skull keys count as cards (generalized sk=ck bit). */
+    val skullEqualsCard: Boolean = true,
+    /** Motion opposite the normal direction is instant (generalized
+     *  floor/ceiling direction rule; direction encoded in target). */
+    val instantIfOpposite: Boolean = false,
+    /** Normal direction is up (generalized direct bit). */
+    val directionUp: Boolean = false,
+    /** Stairs ignore texture change when building. */
+    val ignoreTexture: Boolean = false,
+    /** Static transfer/scroll/pusher sub-kind name (see BoomContent). */
+    val staticKind: String = "",
+    /** Teleport preserves angle/momentum (silent/line teleports). */
+    val preserve: Boolean = false,
+    /** Line teleport reversed orientation. */
+    val reversed: Boolean = false,
+    /** Elevator target: 0 higher, 1 lower, 2 current floor. */
+    val elevatorTarget: Int = 0,
+)
 
 enum class KeyColor { BLUE, YELLOW, RED }
 
@@ -123,8 +169,33 @@ data class LinedefSpecial(
      *  sector behind the line (manual doors). */
     val tagged: Boolean = true,
     val monstersOnly: Boolean = false,
+    /** M7 Boom parameters; null = vanilla special. */
+    val boom: BoomParams? = null,
 )
 data class SectorSpecial(val number: Int, val name: String)
+
+/** Boom generalized sector special decode (documented bitfields):
+ *  bits 0-4 lighting code, bits 5-6 damage (5/10/20), bit 7 secret,
+ *  bit 8 friction enable, bit 9 pusher/puller enable. Values below 32
+ *  are the vanilla sector types and decode to lighting-only here;
+ *  callers keep vanilla handling for those. */
+data class BoomSectorSpecial(
+    val lighting: Int, val damagePercent: Int, val secret: Boolean,
+    val friction: Boolean, val pusher: Boolean,
+) {
+    companion object {
+        fun decode(special: Int): BoomSectorSpecial = BoomSectorSpecial(
+            lighting = special and 0x1F,
+            damagePercent = when ((special shr 5) and 0x3) {
+                1 -> 5; 2 -> 10; 3 -> 20; else -> 0
+            },
+            secret = special and 0x80 != 0,
+            friction = special and 0x100 != 0,
+            pusher = special and 0x200 != 0,
+        )
+        fun isGeneralized(special: Int): Boolean = special >= 32
+    }
+}
 
 class Registry<T, K>(private val key: (T) -> K) {
     private val entries = LinkedHashMap<K, T>()
@@ -136,6 +207,40 @@ class Registry<T, K>(private val key: (T) -> K) {
     operator fun get(k: K): T? = entries[k]
     fun all(): List<T> = entries.values.toList()
     val size: Int get() = entries.size
+    /** Replace an existing definition in place (DEHACKED application,
+     *  M7). Returns false when the key was not registered. */
+    fun replace(definition: T): Boolean {
+        val k = key(definition)
+        if (k !in entries) return false
+        entries[k] = definition
+        return true
+    }
+    fun remove(k: K): Boolean = entries.remove(k) != null
+}
+
+/** DEHACKED/BEX patch data applied into registries (M7). Thing/weapon
+ *  numeric edits land directly on definitions via [Registry.replace];
+ *  the rest is stored here as data for HUD/audio/intermission layers.
+ *  Frame/sound/sprite tables are overrides keyed by documented
+ *  DeHackEd numbers; full frame-state machine is M8 territory. */
+class DehackedData {
+    val strings = LinkedHashMap<String, String>()
+    /** Par seconds by map name (E1M1 / MAP01 shape). */
+    val pars = LinkedHashMap<String, Int>()
+    val misc = LinkedHashMap<String, Int>()
+    val cheats = LinkedHashMap<String, String>()
+    /** Frame number -> field map (sprite, subnumber, duration, next...). */
+    val frames = LinkedHashMap<Int, MutableMap<String, Int>>()
+    /** Frame number -> codepointer mnemonic ([CODEPTR] / Pointer). */
+    val codePointers = LinkedHashMap<Int, String>()
+    val sounds = LinkedHashMap<Int, MutableMap<String, Int>>()
+    val sprites = LinkedHashMap<Int, String>()
+    val soundNames = LinkedHashMap<Int, String>()
+    val musicNames = LinkedHashMap<Int, String>()
+    /** Ammo index (0 bullets,1 shells,2 cells,3 rockets) -> max/per. */
+    val ammoMax = LinkedHashMap<Int, Int>()
+    val ammoPer = LinkedHashMap<Int, Int>()
+    var appliedPatches: Int = 0
 }
 
 class EngineRegistries {
@@ -143,4 +248,5 @@ class EngineRegistries {
     val weapons = Registry<WeaponDefinition, WeaponId> { it.id }
     val linedefSpecials = Registry<LinedefSpecial, Int> { it.number }
     val sectorSpecials = Registry<SectorSpecial, Int> { it.number }
+    val dehacked = DehackedData()
 }

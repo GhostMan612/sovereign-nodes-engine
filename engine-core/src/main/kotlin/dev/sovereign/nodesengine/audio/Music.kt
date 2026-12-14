@@ -506,3 +506,145 @@ object MusicCatalog {
         return null
     }
 }
+
+// ---------------------------------------------------------------- MUSINFO
+
+/**
+ * MUSINFO control lump (M7 full): map sections associating numbers
+ * 1-64 with music lumps; music-changer things 14100+number placed in
+ * a sector switch music when the player enters that sector, after a
+ * documented 30-tic delay; 14100 returns to the map default.
+ * Format from DoomWiki MUSINFO article (prose). Typed errors, fuzz-safe.
+ */
+sealed interface MusInfoError {
+    data class Malformed(val line: Int, val text: String, val why: String) : MusInfoError
+    data class TooLarge(val size: Int) : MusInfoError
+}
+
+sealed interface MusInfoResult {
+    data class Ok(val info: MusInfo) : MusInfoResult
+    data class Err(val error: MusInfoError) : MusInfoResult
+}
+
+class MusInfo(val byMap: Map<String, Map<Int, String>>) {
+    fun lumpFor(mapName: String, number: Int): String? =
+        byMap[mapName.uppercase()]?.get(number)
+    val mapCount: Int get() = byMap.size
+    val entryCount: Int get() = byMap.values.sumOf { it.size }
+
+    companion object {
+        const val CHANGER_BASE = 14100
+        const val MAX_NUMBER = 64
+        const val DELAY_TICS = 30
+
+        fun parse(bytes: ByteArray): MusInfoResult {
+            if (bytes.size > 1024 * 1024) {
+                return MusInfoResult.Err(MusInfoError.TooLarge(bytes.size))
+            }
+            return parse(String(bytes, Charsets.ISO_8859_1))
+        }
+
+        fun parse(text: String): MusInfoResult {
+            val byMap = LinkedHashMap<String, MutableMap<Int, String>>()
+            var current: MutableMap<Int, String>? = null
+            val lines = text.split('\n')
+            for ((index, rawLine) in lines.withIndex()) {
+                val line = rawLine.trim().trimEnd('\r')
+                if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue
+                val parts = line.split(Regex("\\s+"))
+                val number = parts[0].toIntOrNull()
+                if (number == null) {
+                    if (parts.size != 1) {
+                        return MusInfoResult.Err(
+                            MusInfoError.Malformed(index + 1, line, "expected map name or number lump")
+                        )
+                    }
+                    current = byMap.getOrPut(parts[0].uppercase()) { LinkedHashMap() }
+                } else {
+                    val map = current ?: return MusInfoResult.Err(
+                        MusInfoError.Malformed(index + 1, line, "entry before any map section")
+                    )
+                    if (parts.size != 2) {
+                        return MusInfoResult.Err(
+                            MusInfoError.Malformed(index + 1, line, "expected '<number> <lump>'")
+                        )
+                    }
+                    if (number !in 0..MAX_NUMBER) {
+                        return MusInfoResult.Err(
+                            MusInfoError.Malformed(index + 1, line, "number out of 0..64")
+                        )
+                    }
+                    map[number] = parts[1].uppercase()
+                }
+            }
+            return MusInfoResult.Ok(MusInfo(byMap))
+        }
+
+        fun fromWad(wad: WadFile?): MusInfoResult? {
+            val lump = wad?.lump("MUSINFO") ?: return null
+            return parse(lump.data)
+        }
+    }
+}
+
+/**
+ * Music-changer state machine (cosmetic; never touches playsim).
+ * Host feeds the player's current sector each tic plus the changer
+ * things per sector; a pending change fires after [MusInfo.DELAY_TICS]
+ * tics in the sector, per documented behavior.
+ */
+class MusicChanger(
+    val info: MusInfo?,
+    val mapName: String,
+    val defaultLump: String?,
+    /** sector index -> changer number (thing type - 14100). */
+    val changersBySector: Map<Int, Int>,
+) {
+    var currentLump: String? = defaultLump; private set
+    private var pendingLump: String? = null
+    private var pendingSinceTic: Int = -1
+    private var lastSector: Int = Int.MIN_VALUE
+
+    /** Returns the lump to start now, or null when no change fires. */
+    fun onTic(tic: Int, playerSector: Int): String? {
+        if (playerSector != lastSector) {
+            lastSector = playerSector
+            val number = changersBySector[playerSector]
+            if (number != null) {
+                val target = if (number == 0) defaultLump
+                    else info?.lumpFor(mapName, number)
+                if (target != null && target != currentLump) {
+                    pendingLump = target
+                    pendingSinceTic = tic
+                } else {
+                    pendingLump = null
+                }
+            }
+        }
+        val pending = pendingLump
+        if (pending != null && tic - pendingSinceTic >= MusInfo.DELAY_TICS) {
+            pendingLump = null
+            currentLump = pending
+            return pending
+        }
+        return null
+    }
+
+    companion object {
+        /** Build from map things: types 14100..14164 in sectors. */
+        fun fromThings(
+            info: MusInfo?, mapName: String, defaultLump: String?,
+            things: List<Pair<Int, Int>>, // thing type to sector index
+        ): MusicChanger {
+            val bySector = LinkedHashMap<Int, Int>()
+            for ((type, sector) in things) {
+                if (type in MusInfo.CHANGER_BASE..MusInfo.CHANGER_BASE + MusInfo.MAX_NUMBER &&
+                    sector >= 0
+                ) {
+                    bySector[sector] = type - MusInfo.CHANGER_BASE
+                }
+            }
+            return MusicChanger(info, mapName, defaultLump, bySector)
+        }
+    }
+}

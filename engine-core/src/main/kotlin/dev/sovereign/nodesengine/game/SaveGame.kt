@@ -15,7 +15,8 @@ import java.io.File
 import java.util.zip.CRC32
 
 /**
- * M4-5 save/load. Own versioned format "SNSV" v1 (original to this
+ * M4-5 save/load. Own versioned format "SNSV" v2 (M7 Boom snapshot
+ * fields; v1 saves still decode with Boom defaults) (original to this
  * engine): header (profile, mode, campaign position, map, skill, seed),
  * full playsim snapshot, director decisions, extension blobs keyed by
  * registry namespace, CRC32 trailer. Corruption is a typed error,
@@ -63,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 1
+    const val VERSION = 2
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -110,7 +111,7 @@ object SaveCodec {
         val r = Reader(body, 4)
         return try {
             val version = r.u8("version")
-            if (version != VERSION) return SaveResult.Err(SaveError.UnsupportedVersion(version))
+            if (version !in 1..VERSION) return SaveResult.Err(SaveError.UnsupportedVersion(version))
             val profile = enum<EngineProfile>(r.str("profile"), "profile")
             val door = enum<FrontDoor>(r.str("door"), "door")
             val flavor = enum<BuildFlavor>(r.str("flavor"), "flavor")
@@ -129,7 +130,7 @@ object SaveCodec {
                 r.bool("newGamePlus"),
             )
             val mapName = r.str("mapName"); val skill = r.i32("skill"); val seed = r.i32("seed")
-            val snapshot = decodeSnapshot(r)
+            val snapshot = decodeSnapshot(r, version)
             val blobCount = r.count("extensionBlobs")
             val blobs = LinkedHashMap<String, ByteArray>()
             repeat(blobCount) {
@@ -221,9 +222,13 @@ object SaveCodec {
         w.i32(s.nextThingId)
         w.i32(s.deadTics); w.bool(s.prevUse); w.i32(s.noiseSector); w.i32(s.noiseTic)
         w.i32(s.muzzleFlashTics); w.bool(s.onGround)
+        // v2 Boom fields (M7).
+        w.intList(s.sectorSpecial); w.intList(s.boomScroll); w.intList(s.voodoo)
+        w.i32(s.stairsDirection.size)
+        for ((k, v) in s.stairsDirection.toSortedMap()) { w.i32(k); w.i32(v) }
     }
 
-    private fun decodeSnapshot(r: Reader): Simulator.Snapshot {
+    private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
         val tic = r.i32("tic"); val rngState = r.i32("rngState")
         val xRaw = r.i32("x"); val yRaw = r.i32("y"); val zRaw = r.i32("z")
         val momX = r.i32("momX"); val momY = r.i32("momY"); val momZ = r.i32("momZ")
@@ -272,16 +277,36 @@ object SaveCodec {
                 r.str("elite").ifEmpty { null },
             )
         }
+        val triggersFired = r.strSet("triggersFired")
+        val secretsFound = r.intList("secretsFound").toSet()
+        val explored = r.intList("explored").toSet()
+        val nextThingId = r.i32("nextThingId")
+        val deadTics = r.i32("deadTics"); val prevUse = r.bool("prevUse")
+        val noiseSector = r.i32("noiseSector"); val noiseTic = r.i32("noiseTic")
+        val muzzleFlash = r.i32("muzzleFlash"); val onGround = r.bool("onGround")
+        var sectorSpecial = emptyList<Int>()
+        var boomScroll = emptyList<Int>()
+        var voodoo = emptyList<Int>()
+        var stairsDirection = emptyMap<Int, Int>()
+        if (version >= 2) {
+            sectorSpecial = r.intList("sectorSpecial")
+            boomScroll = r.intList("boomScroll")
+            voodoo = r.intList("voodoo")
+            val stairs = LinkedHashMap<Int, Int>()
+            repeat(r.count("stairsDirection")) {
+                stairs[r.i32("stairsLine")] = r.i32("stairsDir")
+            }
+            stairsDirection = stairs
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
             weaponCooldown, weaponRaise, keys, powerups, kills, items, secrets,
             dead, complete, secretExit, floorRaw, ceilRaw, light, floorFlat, ceilFlat,
             sideX, sideY, upper, lower, middle, lineSpecials, things, movers,
-            decisions, r.strSet("triggersFired"), r.intList("secretsFound").toSet(),
-            r.intList("explored").toSet(), r.i32("nextThingId"),
-            r.i32("deadTics"), r.bool("prevUse"), r.i32("noiseSector"), r.i32("noiseTic"),
-            r.i32("muzzleFlash"), r.bool("onGround"),
+            decisions, triggersFired, secretsFound, explored, nextThingId,
+            deadTics, prevUse, noiseSector, noiseTic, muzzleFlash, onGround,
+            sectorSpecial, boomScroll, voodoo, stairsDirection,
         )
     }
 

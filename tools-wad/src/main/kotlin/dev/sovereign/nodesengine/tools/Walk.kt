@@ -65,6 +65,7 @@ object Walk {
 
     fun registries(): EngineRegistries = EngineRegistries().also {
         VanillaContent.registerInto(it)
+        dev.sovereign.nodesengine.vanilla.BoomContent.registerInto(it)
         SovereignContent.registerInto(it)
     }
 

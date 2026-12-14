@@ -3,6 +3,12 @@ package dev.sovereign.nodesengine.app
 import dev.sovereign.nodesengine.audio.AudioEngine
 import dev.sovereign.nodesengine.audio.AudioSettings
 import dev.sovereign.nodesengine.audio.MusicCatalog
+import dev.sovereign.nodesengine.audio.MusInfo
+import dev.sovereign.nodesengine.audio.MusInfoResult
+import dev.sovereign.nodesengine.audio.MusicChanger
+import dev.sovereign.nodesengine.core.CompatLevel
+import dev.sovereign.nodesengine.core.DehResult
+import dev.sovereign.nodesengine.core.DehackedParser
 import dev.sovereign.nodesengine.core.CampaignSettings
 import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
@@ -22,6 +28,7 @@ import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
+import dev.sovereign.nodesengine.vanilla.BoomContent
 import dev.sovereign.nodesengine.vanilla.VanillaContent
 import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.MapLoader
@@ -51,6 +58,7 @@ class EngineHost(
         private set
     var sim: Simulator? = null
         private set
+    private var musicChanger: MusicChanger? = null
     var status: String = "No WAD loaded"
         private set
 
@@ -68,8 +76,16 @@ class EngineHost(
     fun registries(): EngineRegistries {
         val r = EngineRegistries()
         VanillaContent.registerInto(r)
+        BoomContent.registerInto(r)
         if (shell.config.profile == EngineProfile.SOVEREIGN_EXTENDED) {
             SovereignContent.registerInto(r)
+            // M7: DEHACKED lump auto-apply (gated inside applyTo).
+            wad?.lump("DEHACKED")?.let { lump ->
+                val parsed = DehackedParser.parse(lump.data)
+                if (parsed is DehResult.Ok) {
+                    parsed.patch.applyTo(r, shell.config.profile, CompatLevel.BOOM)
+                }
+            }
         }
         return r
     }
@@ -108,10 +124,14 @@ class EngineHost(
                     carry.ammo, carry.weapons, carry.currentWeapon,
                 )
                 sim = simulator
-                // M5: map music from catalog (MUSINFO-shaped overrides later).
-                MusicCatalog.lumpForMap(mapName)?.let { lump ->
-                    audio?.startMusic(currentWad, lump)
-                }
+                // M5/M7: map music from catalog; MUSINFO changers
+                // (14100+) switch after the documented 30-tic delay.
+                val defaultLump = MusicCatalog.lumpForMap(mapName)
+                val musInfo = (MusInfo.fromWad(currentWad) as? MusInfoResult.Ok)?.info
+                musicChanger = MusicChanger(
+                    musInfo, mapName, defaultLump, simulator.musicChangersBySector,
+                )
+                defaultLump?.let { lump -> audio?.startMusic(currentWad, lump) }
                 status = "Playing $mapName"
                 true
             }
@@ -144,6 +164,8 @@ class EngineHost(
                 GamePhase.PLAYING, GamePhase.AUTOMAP -> {
                     val simulator = sim ?: break
                     simulator.tick(input())
+                    musicChanger?.onTic(simulator.tic, simulator.playerSector)
+                        ?.let { lump -> wad?.let { w -> audio?.startMusic(w, lump) } }
                     // M5 cosmetic drain + one tic of audio to the sink
                     // (queue drops rather than stalling pacing).
                     audio?.let { engine ->

@@ -84,3 +84,24 @@ Audio is cosmetic: playsim hashes identical with audio on/off,
 proven in tests and the Freedoom E1M1 audio run. Every render
 passes a soft limiter at the fleet -1.5 dBTP ceiling. Verification:
 `docs/phase01/M5-VERIFICATION.md`.
+
+## Phase 01 — M6 (OPL voices)
+M6 adds the clean-room OPL voice bank behind the M5 interface:
+GENMIDI parser, FM operator synth (waveforms/envelopes from math,
+double-voice + fixed-pitch percussion, 4-op/rhythm basics), B/OPL
+setting with fallback, door/platform/pain/active cosmetic events.
+B renders bit-identical to M5; playsim hashes unchanged.
+Verification: `docs/phase01/M6-VERIFICATION.md`.
+
+## Phase 01 — M7 (Boom)
+M7 adds Boom compatibility, gated by profile + compat level
+(VANILLA_STRICT inert, strict hashes unchanged): generalized
+linedef specials (20,608 decodes: floors/ceilings/doors/locked
+doors/lifts/stairs/crushers), generalized sector specials,
+extended types 142-269 (scrollers/conveyors, friction/wind/
+current/point pushers, transfer heights/lights, elevators,
+donuts, silent + line teleports, translucent, texture change)
+plus MBF sky transfer 271/272, DEHACKED/BEX parser applied into
+registries, MUSINFO with music-changer things, voodoo doll
+basics, SNSV save v2. Approximations labeled in code and
+`docs/phase01/M7-VERIFICATION.md`.

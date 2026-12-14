@@ -1,6 +1,10 @@
 package dev.sovereign.nodesengine.sim
 
 import dev.sovereign.nodesengine.core.AmmoType
+import dev.sovereign.nodesengine.core.BoomGeneralized
+import dev.sovereign.nodesengine.core.BoomSectorSpecial
+import dev.sovereign.nodesengine.core.CompatLevel
+import dev.sovereign.nodesengine.core.boomFeaturesActive
 import dev.sovereign.nodesengine.core.AttackKind
 import dev.sovereign.nodesengine.core.CampaignSettings
 import dev.sovereign.nodesengine.core.DirectorDecision
@@ -56,7 +60,27 @@ class Simulator(
     val profile: EngineProfile = EngineProfile.VANILLA_STRICT,
     val settings: CampaignSettings = CampaignSettings(),
     val chapterIndex: Int = 0,
+    /** M7 compat plumbing: Boom features need profile+compat gates. */
+    val compatLevel: CompatLevel = CompatLevel.BOOM,
 ) {
+    /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
+     *  VANILLA_STRICT is inert regardless of map content. */
+    val boomActive: Boolean get() = boomFeaturesActive(profile, compatLevel)
+
+    /** Resolve a linedef special: registry first, then generalized
+     *  decode; Boom defs are inert unless [boomActive]. */
+    /** DEHACKED [PARS] seconds for a map, when a patch applied. */
+    fun dehackedParSeconds(mapName: String): Int? =
+        registries.dehacked.pars[mapName.uppercase()]
+
+    fun resolveSpecial(number: Int): LinedefSpecial? {
+        val def = registries.linedefSpecials[number]
+            ?: (if (boomActive) BoomGeneralized.decode(number) else null)
+            ?: return null
+        if (def.boom?.boom == true && !boomActive) return null
+        return def
+    }
+
     companion object {
         const val TICS_PER_SECOND = 35
         const val PLAYER_RADIUS = 16
@@ -98,8 +122,33 @@ class Simulator(
         var floorRaw: Int, var ceilRaw: Int,
         var floorFlat: String, var ceilFlat: String,
         var light: Int, val baseLight: Int,
-        val special: Int, val tag: Int,
+        var special: Int, val tag: Int,
+    ) {
+        // ---- M7 Boom static state (defaults = inert) ----
+        var frictionRaw: Int = -1 // -1 = default friction
+        var windXRaw: Int = 0; var windYRaw: Int = 0
+        var currentXRaw: Int = 0; var currentYRaw: Int = 0
+        var fakeFloorRaw: Int? = null; var fakeCeilRaw: Int? = null
+        var fakeFloorFlat: String? = null; var fakeCeilFlat: String? = null
+        var floorLight: Int = -1; var ceilLight: Int = -1
+        var skyTexture: String? = null; var skyFlipped: Boolean = false
+        var scrollFloorXRaw: Int = 0; var scrollFloorYRaw: Int = 0
+        var scrollCeilXRaw: Int = 0; var scrollCeilYRaw: Int = 0
+    }
+
+    /** Boom static scroller/conveyor (M7). Vector = control linedef
+     *  vector / 32 per tic (documented proportionality, labeled). */
+    class Scroller(
+        val sector: Int, val dxRaw: Int, val dyRaw: Int,
+        val scrollFloor: Boolean, val scrollCeiling: Boolean,
+        val carry: Boolean, val wallLine: Int, val accel: Boolean,
     )
+    class PointPusher(
+        val sector: Int, val xRaw: Int, val yRaw: Int,
+        val strengthRaw: Int, val pull: Boolean,
+    )
+    /** Voodoo doll: extra player-start thing (Boom scripting basics). */
+    class VoodooDoll(var xRaw: Int, var yRaw: Int)
 
     class SideState(
         var xOffset: Int, var yOffset: Int,
@@ -145,6 +194,10 @@ class Simulator(
         val repeat: Boolean = false,
         var waiting: Int = 0,
         val isDoor: Boolean = false,
+        val crush: Boolean = false,
+        val silent: Boolean = false,
+        /** Elevator pairing: other mover moves by same delta. */
+        var pairedSector: Int = -1,
     )
 
     val sectors: List<SectorState> = map.sectors.map {
@@ -165,9 +218,44 @@ class Simulator(
     private val directorAnchors = mutableListOf<SpawnAnchor>()
     private var placedMonsterCosts: List<Int> = emptyList()
 
+    private val pendingPushers = mutableListOf<Thing>()
+    val scrollers = mutableListOf<Scroller>()
+    val pointPushers = mutableListOf<PointPusher>()
+    val voodooDolls = mutableListOf<VoodooDoll>()
+    val translucentLines = mutableSetOf<Int>()
+    /** sector -> MUSINFO changer number (14100-based things). */
+    val musicChangersBySector = LinkedHashMap<Int, Int>()
+    private val stairsDirection = mutableMapOf<Int, Int>()
+    /** True when the map actually uses Boom features; gates the Boom
+     *  section of the state hash so vanilla hashes never move. */
+    var boomStatePresent: Boolean = false
+        private set
+
     init {
+        var playerStartsSeen = 0
         for (thing in map.things) {
-            if (thing.type in setOf(1, 2, 3, 4, 11)) continue
+            if (thing.type == 1) {
+                playerStartsSeen++
+                if (boomActive && playerStartsSeen > 1) {
+                    voodooDolls += VoodooDoll(thing.x shl 16, thing.y shl 16)
+                    boomStatePresent = true
+                }
+                continue
+            }
+            if (thing.type in setOf(2, 3, 4, 11)) continue
+            if (boomActive && thing.type in 14100..14164) {
+                val sector = sectorIndexAt(thing.x shl 16, thing.y shl 16)
+                if (sector >= 0) musicChangersBySector[sector] = thing.type - 14100
+                boomStatePresent = true
+                continue
+            }
+            if (boomActive && thing.type in setOf(5001, 5002)) {
+                // Point pusher/puller; strength from matching 226 line
+                // tag, applied in applyBoomStatics via pending list.
+                pendingPushers += thing
+                boomStatePresent = true
+                continue
+            }
             if (thing.flags and 0x10 != 0) continue // not in single player
             val skillBit = when (skill) { 1, 2 -> 0x01; 3 -> 0x02; else -> 0x04 }
             if (!(thing.flags and skillBit != 0 || thing.flags and 0x07 == 0)) continue
@@ -220,7 +308,11 @@ class Simulator(
     var secretCount: Int = 0; private set
     val totalMonsters: Int get() = things.count { it.isMonster && it.eliteGraft == null && it.id < initialThingCount }
     val totalItems: Int get() = initialItemCount
-    val totalSecrets: Int get() = sectors.count { it.special == 9 }
+    val totalSecrets: Int get() = sectors.count {
+        it.special == 9 || (boomActive &&
+            BoomSectorSpecial.isGeneralized(it.special) &&
+            BoomSectorSpecial.decode(it.special).secret)
+    }
     private var initialThingCount: Int = 0
     private var initialItemCount: Int = 0
     val directorDecisions = mutableListOf<DirectorDecision>()
@@ -265,6 +357,119 @@ class Simulator(
         initialThingCount = things.size
         initialItemCount = things.count { it.definition?.pickupKind?.let { k -> k != PickupKind.NONE } == true }
         lastPlayerSector = sector
+        if (boomActive) {
+            applyBoomStatics()
+            // DEHACKED Misc initial values (only when a patch applied).
+            registries.dehacked.misc["Initial Health"]?.let { health = it.coerceAtLeast(1) }
+            registries.dehacked.misc["Initial Bullets"]?.let {
+                ammo[AmmoType.BULLETS] = it.coerceAtLeast(0)
+            }
+            if (registries.dehacked.appliedPatches > 0) boomStatePresent = true
+        }
+    }
+
+    /** Apply Boom static linedef properties by tag (M7): transfer
+     *  heights/lights, sky, friction/wind/current, point pushers,
+     *  scrollers/conveyors, translucent. Control sector = front side. */
+    private fun applyBoomStatics() {
+        for ((lineIndex, line) in map.linedefs.withIndex()) {
+            val def = resolveSpecial(line.special) ?: continue
+            if (def.boom?.boom == true) boomStatePresent = true
+            val staticKind = def.boom?.staticKind ?: ""
+            val isStatic = staticKind.isNotEmpty() && def.kind in setOf(
+                SpecialKind.STATIC_TRANSFER, SpecialKind.STATIC_SCROLL,
+                SpecialKind.STATIC_PUSHER, SpecialKind.SKY_TRANSFER,
+                SpecialKind.TRANSLUCENT,
+            )
+            if (!isStatic) continue
+            boomStatePresent = true
+            val control = sides.getOrNull(line.side0)?.sector ?: continue
+            val controlState = sectors.getOrNull(control) ?: continue
+            val v1 = map.vertexes.getOrNull(line.v1) ?: continue
+            val v2 = map.vertexes.getOrNull(line.v2) ?: continue
+            val dxRaw = ((v2.x - v1.x) shl 16) / 32
+            val dyRaw = ((v2.y - v1.y) shl 16) / 32
+            val lineLength = isqrt(
+                ((v2.x - v1.x).toLong() * (v2.x - v1.x) +
+                    (v2.y - v1.y).toLong() * (v2.y - v1.y)) shl 16
+            ).toInt() shr 16
+            if (def.kind == SpecialKind.TRANSLUCENT) {
+                translucentLines += lineIndex
+                continue
+            }
+            val targets = sectors.indices.filter { sectors[it].tag == line.tag && line.tag != 0 }
+            for (target in targets) {
+                val state = sectors[target]
+                when (staticKind) {
+                    "transferHeights" -> {
+                        state.fakeFloorRaw = controlState.floorRaw
+                        state.fakeCeilRaw = controlState.ceilRaw
+                        state.fakeFloorFlat = controlState.floorFlat
+                        state.fakeCeilFlat = controlState.ceilFlat
+                    }
+                    "transferFloorLight" -> state.floorLight = controlState.light
+                    "transferCeilingLight" -> state.ceilLight = controlState.light
+                    "sky", "skyFlipped" -> {
+                        state.skyTexture = sides.getOrNull(line.side0)?.upper
+                            ?.takeIf { it.isNotEmpty() && it != "-" }
+                        state.skyFlipped = staticKind == "skyFlipped"
+                    }
+                    "friction" -> {
+                        // Documented: friction from linedef length;
+                        // mapped to a factor (labeled approximation).
+                        val percent = (50 + lineLength / 4).coerceIn(50, 99)
+                        state.frictionRaw = percent * 65536 / 100
+                    }
+                    "wind" -> { state.windXRaw = dxRaw; state.windYRaw = dyRaw }
+                    "current" -> { state.currentXRaw = dxRaw; state.currentYRaw = dyRaw }
+                    "pointPusher" -> {
+                        for (thing in pendingPushers) {
+                            val sector = sectorIndexAt(thing.x shl 16, thing.y shl 16)
+                            if (sector == target) {
+                                pointPushers += PointPusher(
+                                    target, thing.x shl 16, thing.y shl 16,
+                                    lineLength shl 10, pull = thing.type == 5002,
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        val scrollFloor = staticKind in setOf(
+                            "scrollFloor", "scrollFloorWrt", "scrollFloorCarry",
+                            "pushFloorWrt", "accelFloor", "accelObjectsFloor",
+                        )
+                        val scrollCeiling = staticKind in setOf(
+                            "scrollCeiling", "scrollCeilingWrt", "accelCeiling",
+                        )
+                        val carry = staticKind in setOf(
+                            "carryObjects", "scrollFloorCarry", "pushObjectsWrt",
+                            "pushFloorWrt", "accelObjects", "accelObjectsFloor",
+                        )
+                        val wall = staticKind in setOf(
+                            "scrollWallWrt", "scrollWallSame", "scrollWallOffsets",
+                            "accelWall",
+                        )
+                        scrollers += Scroller(
+                            target, dxRaw, dyRaw, scrollFloor, scrollCeiling,
+                            carry, if (wall) lineIndex else -1,
+                            accel = staticKind.startsWith("accel"),
+                        )
+                    }
+                }
+            }
+        }
+        if (sectors.any { BoomSectorSpecial.isGeneralized(it.special) }) {
+            boomStatePresent = true
+        }
+    }
+
+    /** Generalized sector decode when Boom active (else null). */
+    fun boomSectorSpecial(sector: Int): BoomSectorSpecial? {
+        if (!boomActive) return null
+        val special = sectors.getOrNull(sector)?.special ?: return null
+        return if (BoomSectorSpecial.isGeneralized(special)) {
+            BoomSectorSpecial.decode(special)
+        } else null
     }
 
     val xUnits: Double get() = xRaw / 65536.0
@@ -275,8 +480,14 @@ class Simulator(
 
     /** Documented damaging-floor percentages; damage itself is M3. */
     val playerSectorDamagePercent: Int
-        get() = when (sectors.getOrNull(playerSector)?.special) {
-            5 -> 10; 7 -> 5; 4, 11, 16 -> 20; else -> 0
+        get() {
+            val special = sectors.getOrNull(playerSector)?.special ?: return 0
+            if (boomActive && BoomSectorSpecial.isGeneralized(special)) {
+                return BoomSectorSpecial.decode(special).damagePercent
+            }
+            return when (special) {
+                5 -> 10; 7 -> 5; 4, 11, 16 -> 20; else -> 0
+            }
         }
 
     fun viewZRaw(): Int {
@@ -314,13 +525,23 @@ class Simulator(
         momXRaw += ((fwdThrust * cos + sideThrust * sin) shr 16).toInt()
         momYRaw += ((fwdThrust * sin - sideThrust * cos) shr 16).toInt()
         if (onGround) {
-            momXRaw = (momXRaw.toLong() * FRICTION_RAW shr 16).toInt()
-            momYRaw = (momYRaw.toLong() * FRICTION_RAW shr 16).toInt()
+            var friction = FRICTION_RAW
+            if (boomActive) {
+                val sector = playerSector
+                val decoded = boomSectorSpecial(sector)
+                if (decoded?.friction == true && sector >= 0 &&
+                    sectors[sector].frictionRaw >= 0
+                ) friction = sectors[sector].frictionRaw
+            }
+            momXRaw = (momXRaw.toLong() * friction shr 16).toInt()
+            momYRaw = (momYRaw.toLong() * friction shr 16).toInt()
         }
+        if (boomActive) applyBoomForces()
         momXRaw = momXRaw.coerceIn(-MAX_MOM_RAW, MAX_MOM_RAW)
         momYRaw = momYRaw.coerceIn(-MAX_MOM_RAW, MAX_MOM_RAW)
 
         movePlayer()
+        updateBoomStatics()
         bobPhaseRaw += (kotlin.math.abs(momXRaw) + kotlin.math.abs(momYRaw)) / 16
 
         if (cmd.use && !prevUse) tryUse()
@@ -342,6 +563,106 @@ class Simulator(
         if (here >= 0) exploredSectors += here
     }
 
+    /** Wind/current/point-pusher forces on the player (M7 basics;
+     *  sector pusher bit gates wind/current/pusher per documented
+     *  generalized sector types). */
+    private fun applyBoomForces() {
+        val sector = playerSector
+        if (sector < 0) return
+        val decoded = boomSectorSpecial(sector)
+        val state = sectors[sector]
+        if (decoded?.pusher == true) {
+            momXRaw += state.windXRaw / 16
+            momYRaw += state.windYRaw / 16
+            if (onGround) {
+                momXRaw += state.currentXRaw / 16
+                momYRaw += state.currentYRaw / 16
+            }
+            for (pusher in pointPushers) {
+                if (pusher.sector != sector) continue
+                val dx = (xRaw - pusher.xRaw).toLong()
+                val dy = (yRaw - pusher.yRaw).toLong()
+                val dist = isqrt((dx * dx + dy * dy) shr 16)
+                if (dist <= 0) continue
+                val sign = if (pusher.pull) -1 else 1
+                val force = pusher.strengthRaw.toLong() * sign
+                momXRaw += (dx * force / dist / 256).toInt()
+                momYRaw += (dy * force / dist / 256).toInt()
+            }
+        }
+    }
+
+    /** Scrollers/conveyors + voodoo doll carry (M7). Runs after
+     *  player movement; carry can cross walk triggers. */
+    private fun updateBoomStatics() {
+        if (!boomActive || scrollers.isEmpty()) return
+        for (scroller in scrollers) {
+            val state = sectors.getOrNull(scroller.sector) ?: continue
+            if (scroller.scrollFloor) {
+                state.scrollFloorXRaw += scroller.dxRaw
+                state.scrollFloorYRaw += scroller.dyRaw
+            }
+            if (scroller.scrollCeiling) {
+                state.scrollCeilXRaw += scroller.dxRaw
+                state.scrollCeilYRaw += scroller.dyRaw
+            }
+            if (scroller.wallLine >= 0) {
+                val line = map.linedefs.getOrNull(scroller.wallLine) ?: continue
+                for (sideIndex in listOf(line.side0, line.side1)) {
+                    if (sideIndex >= 0) {
+                        sides[sideIndex].xOffset += scroller.dxRaw shr 16
+                    }
+                }
+            }
+            if (!scroller.carry) continue
+            // Player conveyor carry.
+            if (playerSector == scroller.sector && onGround) {
+                val oldX = xRaw; val oldY = yRaw
+                val nx = xRaw + scroller.dxRaw; val ny = yRaw + scroller.dyRaw
+                if (tryMove(nx, ny)) { xRaw = nx; yRaw = ny }
+                checkWalkTriggers(oldX, oldY, xRaw, yRaw, monster = false)
+            }
+            // Thing + voodoo carry.
+            for (thing in things) {
+                if (!thing.alive) continue
+                if (sectorIndexAt(thing.xRaw, thing.yRaw) == scroller.sector &&
+                    thing.zRaw <= state.floorRaw + (4 shl 16)
+                ) {
+                    thing.xRaw += scroller.dxRaw
+                    thing.yRaw += scroller.dyRaw
+                }
+            }
+            for (doll in voodooDolls) {
+                if (sectorIndexAt(doll.xRaw, doll.yRaw) == scroller.sector) {
+                    val oldX = doll.xRaw; val oldY = doll.yRaw
+                    doll.xRaw += scroller.dxRaw
+                    doll.yRaw += scroller.dyRaw
+                    checkWalkTriggers(oldX, oldY, doll.xRaw, doll.yRaw, monster = false)
+                }
+            }
+        }
+    }
+
+    /** Walk-trigger crossing check shared by player/monster/voodoo. */
+    private fun checkWalkTriggers(
+        oldX: Int, oldY: Int, newX: Int, newY: Int, monster: Boolean,
+    ) {
+        for (lineIndex in linesNear(oldX, oldY, newX, newY)) {
+            val special = lineSpecials[lineIndex]
+            if (special == 0) continue
+            val def = resolveSpecial(special) ?: continue
+            if (def.trigger != SpecialTrigger.WALK) continue
+            val monstersOnly = def.monstersOnly ||
+                def.boom?.staticKind == "monstersOnly"
+            if (monster) {
+                if (!monstersOnly && def.boom?.monsterActivate != true) continue
+            } else if (monstersOnly) continue
+            if (segmentsCross(oldX, oldY, newX, newY, lineIndex)) {
+                activate(lineIndex, def)
+            }
+        }
+    }
+
     private fun movePlayer() {
         val oldX = xRaw; val oldY = yRaw
         val nx = xRaw + momXRaw; val ny = yRaw + momYRaw
@@ -351,16 +672,7 @@ class Simulator(
             tryMove(xRaw, ny) -> { yRaw = ny; momXRaw = 0 }
             else -> { momXRaw = 0; momYRaw = 0; return }
         }
-        // Walk-over triggers on crossed linedefs.
-        for (lineIndex in linesNear(oldX, oldY, xRaw, yRaw)) {
-            val special = lineSpecials[lineIndex]
-            if (special == 0) continue
-            val def = registries.linedefSpecials[special] ?: continue
-            if (def.trigger != SpecialTrigger.WALK || def.monstersOnly) continue
-            if (segmentsCross(oldX, oldY, xRaw, yRaw, lineIndex)) {
-                activate(lineIndex, def)
-            }
-        }
+        checkWalkTriggers(oldX, oldY, xRaw, yRaw, monster = false)
     }
 
     private fun tryMove(nx: Int, ny: Int): Boolean {
@@ -477,7 +789,7 @@ class Simulator(
         for (lineIndex in linesNear(xRaw - (USE_RANGE shl 16), yRaw - (USE_RANGE shl 16), xRaw + (USE_RANGE shl 16), yRaw + (USE_RANGE shl 16))) {
             val special = lineSpecials[lineIndex]
             if (special == 0) continue
-            val def = registries.linedefSpecials[special] ?: continue
+            val def = resolveSpecial(special) ?: continue
             if (def.trigger != SpecialTrigger.USE && def.trigger != SpecialTrigger.PUSH) continue
             val line = map.linedefs[lineIndex]
             val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
@@ -497,6 +809,23 @@ class Simulator(
             events += Event.LockedDoor(def.key)
             return
         }
+        // Boom generalized locked door (color-level keys; card/skull
+        // distinction is not modeled in M3 pickups — labeled).
+        val lockKind = def.boom?.lockKind ?: -1
+        if (boomActive && lockKind >= 0) {
+            val needed: Set<KeyColor> = when (lockKind) {
+                0 -> emptySet()
+                1, 4 -> setOf(KeyColor.RED)
+                2, 5 -> setOf(KeyColor.BLUE)
+                3, 6 -> setOf(KeyColor.YELLOW)
+                else -> setOf(KeyColor.RED, KeyColor.BLUE, KeyColor.YELLOW)
+            }
+            val anyKeyOk = lockKind == 0 && keysHeld.isNotEmpty()
+            if (!anyKeyOk && !keysHeld.containsAll(needed)) {
+                events += Event.LockedDoor(needed.firstOrNull() ?: KeyColor.BLUE)
+                return
+            }
+        }
         val targets: List<Int> = if (def.tagged) {
             if (line.tag == 0) emptyList()
             else sectors.indices.filter { sectors[it].tag == line.tag }
@@ -510,28 +839,83 @@ class Simulator(
             SpecialKind.LIFT -> for (sector in targets) { startLift(sector, def); acted = true }
             SpecialKind.FLOOR_MOVE -> for (sector in targets) {
                 val target = moveTarget(sector, def, ceiling = false)
-                addMover(Mover(sector, false, target, def.speedRaw, def.waitTics,
-                    if (def.waitTics >= 0) sectors[sector].floorRaw else null,
-                    repeat = def.amount == Markers.PERPETUAL))
+                applyChangeMode(lineIndex, sector, def, ceiling = false)
+                if (instantOpposite(def, sectors[sector].floorRaw, target)) {
+                    sectors[sector].floorRaw = target
+                } else {
+                    addMover(Mover(sector, false, target, def.speedRaw, def.waitTics,
+                        if (def.waitTics >= 0) sectors[sector].floorRaw else null,
+                        repeat = def.amount == Markers.PERPETUAL,
+                        crush = def.boom?.crush == true,
+                        silent = def.boom?.silent == true))
+                }
                 acted = true
             }
             SpecialKind.CEILING_MOVE -> for (sector in targets) {
                 val target = moveTarget(sector, def, ceiling = true)
-                addMover(Mover(sector, true, target, def.speedRaw, def.waitTics,
-                    if (def.waitTics >= 0) sectors[sector].ceilRaw else null))
+                applyChangeMode(lineIndex, sector, def, ceiling = true)
+                if (instantOpposite(def, sectors[sector].ceilRaw, target)) {
+                    sectors[sector].ceilRaw = target
+                } else {
+                    addMover(Mover(sector, true, target, def.speedRaw, def.waitTics,
+                        if (def.waitTics >= 0) sectors[sector].ceilRaw else null,
+                        crush = def.boom?.crush == true,
+                        silent = def.boom?.silent == true))
+                }
                 acted = true
             }
             SpecialKind.STAIRS -> for (sector in targets) {
-                addMover(Mover(sector, false, sectors[sector].floorRaw + (def.amount shl 16),
-                    def.speedRaw, -1, null))
+                startStairs(lineIndex, sector, def)
                 acted = true
             }
+            SpecialKind.ELEVATOR -> for (sector in targets) {
+                startElevator(sector, def)
+                acted = true
+            }
+            SpecialKind.DONUT -> for (sector in targets) {
+                startDonut(sector, def)
+                acted = true
+            }
+            SpecialKind.TEXTURE_CHANGE -> for (sector in targets) {
+                applyChangeMode(lineIndex, sector, def, ceiling = false, force = true)
+                acted = true
+            }
+            SpecialKind.TOGGLE_FLOOR -> for (sector in targets) {
+                val state = sectors[sector]
+                state.floorRaw = if (state.floorRaw < state.ceilRaw) state.ceilRaw
+                    else neighborSectors(sector).minOfOrNull { sectors[it].floorRaw }
+                        ?: state.floorRaw
+                acted = true
+            }
+            SpecialKind.LIFT_STOP -> {
+                movers.removeAll { !it.ceiling && it.sector in targets }
+                acted = true
+            }
+            SpecialKind.TELEPORT_SILENT -> {
+                val dest = map.things.firstOrNull { thing ->
+                    thing.type == 14 &&
+                        (map.sectorIndexAt(thing.x, thing.y)?.let { sectors[it].tag } == line.tag)
+                }
+                if (dest != null) {
+                    xRaw = dest.x shl 16; yRaw = dest.y shl 16
+                    // Preserve angle/momentum; no fog/sound event.
+                    zRaw = sectors.getOrNull(playerSector)?.floorRaw ?: zRaw
+                    acted = true
+                }
+            }
+            SpecialKind.TELEPORT_LINE -> {
+                acted = teleportLine(lineIndex, def)
+            }
+            SpecialKind.STATIC_TRANSFER, SpecialKind.STATIC_SCROLL,
+            SpecialKind.STATIC_PUSHER, SpecialKind.SKY_TRANSFER,
+            SpecialKind.TRANSLUCENT -> Unit // applied at map load
             SpecialKind.CRUSHER -> {
                 if (def.amount == Markers.STOP) {
                     movers.removeAll { it.repeat && it.ceiling && it.sector in targets }
                 } else for (sector in targets) {
                     addMover(Mover(sector, true, sectors[sector].floorRaw + (8 shl 16),
-                        def.speedRaw, 0, sectors[sector].ceilRaw, repeat = true))
+                        def.speedRaw, 0, sectors[sector].ceilRaw, repeat = true,
+                        crush = true, silent = def.boom?.silent == true))
                 }
                 acted = true
             }
@@ -556,10 +940,19 @@ class Simulator(
                 acted = true
             }
             SpecialKind.LIGHT_SET -> for (sector in targets) {
-                sectors[sector].light = when (def.amount) {
-                    -1 -> neighborLights(sector).maxOrNull() ?: sectors[sector].baseLight
-                    -2 -> neighborLights(sector).minOrNull() ?: sectors[sector].baseLight
-                    else -> def.amount
+                if (def.amount == -3) {
+                    // Boom light blink start: set lighting code 17,
+                    // preserving generalized damage/secret/etc bits.
+                    val state = sectors[sector]
+                    state.special = if (boomActive &&
+                        BoomSectorSpecial.isGeneralized(state.special)
+                    ) (state.special and 0x1F.inv()) or 17 else 17
+                } else {
+                    sectors[sector].light = when (def.amount) {
+                        -1 -> neighborLights(sector).maxOrNull() ?: sectors[sector].baseLight
+                        -2 -> neighborLights(sector).minOrNull() ?: sectors[sector].baseLight
+                        else -> def.amount
+                    }
                 }
                 acted = true
             }
@@ -571,11 +964,171 @@ class Simulator(
         }
     }
 
+    private fun instantOpposite(def: LinedefSpecial, current: Int, target: Int): Boolean {
+        val boom = def.boom ?: return false
+        if (!boomActive || !boom.instantIfOpposite) return false
+        return if (boom.directionUp) target < current else target > current
+    }
+
+    /** Texture/type change from model sector (Boom generalized change
+     *  field + texture-change types). Applied at activation (labeled
+     *  approximation of completion-time change). */
+    private fun applyChangeMode(
+        lineIndex: Int, sector: Int, def: LinedefSpecial,
+        ceiling: Boolean, force: Boolean = false,
+    ) {
+        val boom = def.boom ?: return
+        if (!boomActive) return
+        val mode = if (force) maxOf(boom.changeMode, 3) else boom.changeMode
+        if (mode == 0) return
+        val line = map.linedefs[lineIndex]
+        val model = if (boom.numericModel) {
+            // Numeric model: sector across the lowest-numbered
+            // two-sided line around the tagged sector at destination
+            // height; approximated by first neighbor (labeled).
+            neighborSectors(sector).minOrNull()
+        } else {
+            sides.getOrNull(line.side0)?.sector
+        } ?: return
+        val state = sectors[sector]
+        val modelState = sectors[model]
+        if (mode == 2 || mode == 3) {
+            if (ceiling) state.ceilFlat = modelState.ceilFlat
+            else state.floorFlat = modelState.floorFlat
+        }
+        if (mode == 1) state.special = 0
+        if (mode == 3) state.special = modelState.special
+    }
+
+    /** Boom stairs: chain through adjacent sectors sharing the floor
+     *  texture (unless ignore-texture), each step [def.amount];
+     *  repeatable stairs alternate direction (documented). */
+    private fun startStairs(lineIndex: Int, sector: Int, def: LinedefSpecial) {
+        if (!boomActive || def.boom == null) {
+            addMover(Mover(sector, false, sectors[sector].floorRaw + (def.amount shl 16),
+                def.speedRaw, -1, null))
+            return
+        }
+        var amount = def.amount
+        if (def.repeatable) {
+            val dir = stairsDirection[lineIndex] ?: 1
+            amount *= dir
+            stairsDirection[lineIndex] = -dir
+        }
+        val baseFlat = sectors[sector].floorFlat
+        val visited = mutableSetOf(sector)
+        var frontier = listOf(sector)
+        var stepIndex = 0
+        while (frontier.isNotEmpty() && stepIndex < 64) {
+            val next = mutableListOf<Int>()
+            for (current in frontier) {
+                addMover(Mover(current, false,
+                    sectors[current].floorRaw + (amount * (stepIndex + 1) shl 16),
+                    def.speedRaw, -1, null, crush = def.boom.crush))
+                for (neighbor in neighborSectors(current)) {
+                    if (neighbor in visited) continue
+                    if (!def.boom.ignoreTexture &&
+                        sectors[neighbor].floorFlat != baseFlat
+                    ) continue
+                    visited += neighbor
+                    next += neighbor
+                }
+            }
+            frontier = next
+            stepIndex++
+        }
+    }
+
+    /** Boom elevator: floor and ceiling move together to a neighbor
+     *  floor height (higher/lower/current per type). */
+    private fun startElevator(sector: Int, def: LinedefSpecial) {
+        val state = sectors[sector]
+        val neighborFloors = neighborSectors(sector).map { sectors[it].floorRaw }
+        val targetFloor = when (def.boom?.elevatorTarget ?: 0) {
+            0 -> neighborFloors.filter { it > state.floorRaw }.minOrNull()
+            1 -> neighborFloors.filter { it < state.floorRaw }.maxOrNull()
+            else -> neighborFloors.minByOrNull { kotlin.math.abs(it - state.floorRaw) }
+        } ?: return
+        val delta = targetFloor - state.floorRaw
+        if (delta == 0) return
+        addMover(Mover(sector, false, targetFloor, def.speedRaw, -1, null))
+        addMover(Mover(sector, true, state.ceilRaw + delta, def.speedRaw, -1, null))
+        events += Event.PlatformMoving(sector)
+    }
+
+    /** Boom donut raise (approximation): tagged pillar sector floor
+     *  moves to lowest neighbor floor with neighbor texture/type;
+     *  surrounding sectors move to that height too. */
+    private fun startDonut(sector: Int, def: LinedefSpecial) {
+        val neighbors = neighborSectors(sector)
+        val lowest = neighbors.minByOrNull { sectors[it].floorRaw } ?: return
+        val target = sectors[lowest].floorRaw
+        sectors[sector].floorFlat = sectors[lowest].floorFlat
+        sectors[sector].special = sectors[lowest].special
+        addMover(Mover(sector, false, target, def.speedRaw, -1, null))
+        for (neighbor in neighbors) {
+            if (sectors[neighbor].floorRaw != target) {
+                addMover(Mover(neighbor, false, target, def.speedRaw, -1, null))
+            }
+        }
+    }
+
+    /** Boom line teleport: exit at the other same-tag teleport line,
+     *  preserving relative position/orientation/momentum (reversed
+     *  variant flips). Silent: no fog/sound event. */
+    private fun teleportLine(lineIndex: Int, def: LinedefSpecial): Boolean {
+        val line = map.linedefs[lineIndex]
+        val exitIndex = map.linedefs.indices.firstOrNull { other ->
+            other != lineIndex && map.linedefs[other].tag == line.tag &&
+                resolveSpecial(lineSpecials[other])?.kind == SpecialKind.TELEPORT_LINE
+        } ?: return false
+        val exit = map.linedefs[exitIndex]
+        val a1 = map.vertexes[line.v1]; val a2 = map.vertexes[line.v2]
+        val b1 = map.vertexes[exit.v1]; val b2 = map.vertexes[exit.v2]
+        val ax = (a2.x - a1.x).toLong(); val ay = (a2.y - a1.y).toLong()
+        val bx = (b2.x - b1.x).toLong(); val by = (b2.y - b1.y).toLong()
+        val aLen2 = ax * ax + ay * ay
+        if (aLen2 == 0L) return false
+        val relX = (xRaw shr 16) - a1.x.toLong()
+        val relY = (yRaw shr 16) - a1.y.toLong()
+        // Along/perpendicular fractions in fixed point.
+        val along = (relX * ax + relY * ay) * 65536 / aLen2
+        val perp = (relX * -ay + relY * ax) * 65536 / aLen2
+        val sign = if (def.boom?.reversed == true) -1L else 1L
+        val exitX = b1.x + (bx * along / 65536) + (-by * perp * sign / 65536)
+        val exitY = b1.y + (by * along / 65536) + (bx * perp * sign / 65536)
+        // Rotate angle + momentum by exit-entry orientation delta.
+        val entryAngle = Math.atan2(ay.toDouble(), ax.toDouble())
+        val exitAngle = Math.atan2(by.toDouble(), bx.toDouble())
+        val deltaDeg = Math.toDegrees(exitAngle - entryAngle) +
+            if (def.boom?.reversed == true) 180.0 else 0.0
+        angle += Angles.fromDegrees(deltaDeg)
+        val cos = kotlin.math.cos(Math.toRadians(deltaDeg))
+        val sin = kotlin.math.sin(Math.toRadians(deltaDeg))
+        val momX = momXRaw; val momY = momYRaw
+        momXRaw = (momX * cos - momY * sin).toInt()
+        momYRaw = (momX * sin + momY * cos).toInt()
+        xRaw = (exitX shl 16).toInt(); yRaw = (exitY shl 16).toInt()
+        zRaw = sectors.getOrNull(playerSector)?.floorRaw ?: zRaw
+        return true
+    }
+
     private fun startDoor(sector: Int, def: LinedefSpecial) {
         val state = sectors[sector]
         val lowestNeighborCeil = neighborSectors(sector)
             .minOfOrNull { sectors[it].ceilRaw } ?: state.ceilRaw
         val openTarget = lowestNeighborCeil - (4 shl 16)
+        // Boom generalized door kinds: 2 close-delay-open,
+        // 3 close-stay (1 open-stay = waitTics -1 shape below).
+        val doorKind = if (boomActive) def.boom?.doorKind ?: 0 else 0
+        if (doorKind == 2 || doorKind == 3) {
+            addMover(Mover(sector, true, state.floorRaw, def.speedRaw,
+                if (doorKind == 2) def.waitTics else -1,
+                if (doorKind == 2) openTarget else null, isDoor = true))
+            events += Event.DoorMoving(sector, opening = false,
+                blaze = def.speedRaw >= (4 shl 16))
+            return
+        }
         val existing = movers.firstOrNull { it.sector == sector && it.ceiling }
         if (existing != null) {
             // Re-trigger while moving: reopen (documented door behavior).
@@ -595,16 +1148,42 @@ class Simulator(
     private fun startLift(sector: Int, def: LinedefSpecial) {
         val state = sectors[sector]
         if (movers.any { it.sector == sector && !it.ceiling }) return
-        val lowestNeighborFloor = neighborSectors(sector)
-            .minOfOrNull { sectors[it].floorRaw } ?: state.floorRaw
-        addMover(Mover(sector, false, lowestNeighborFloor, def.speedRaw,
-            if (def.waitTics >= 0) def.waitTics else 105, state.floorRaw))
+        val neighbors = neighborSectors(sector).map { sectors[it] }
+        val lowestNeighborFloor = neighbors.minOfOrNull { it.floorRaw } ?: state.floorRaw
+        val highestNeighborFloor = neighbors.maxOfOrNull { it.floorRaw } ?: state.floorRaw
+        val wait = if (def.waitTics >= 0) def.waitTics else 105
+        when (if (boomActive) def.boom?.staticKind else "") {
+            "liftPerpetual" -> addMover(Mover(sector, false, lowestNeighborFloor,
+                def.speedRaw, wait, highestNeighborFloor, repeat = true))
+            "liftNextLower" -> {
+                val nextLower = neighbors.map { it.floorRaw }
+                    .filter { it < state.floorRaw }.maxOrNull() ?: state.floorRaw
+                addMover(Mover(sector, false, nextLower, def.speedRaw, wait, state.floorRaw))
+            }
+            "liftToCeiling" -> {
+                val lowestCeil = neighbors.minOfOrNull { it.ceilRaw } ?: state.ceilRaw
+                addMover(Mover(sector, false, lowestCeil, def.speedRaw, wait, state.floorRaw))
+            }
+            else -> addMover(Mover(sector, false, lowestNeighborFloor, def.speedRaw,
+                wait, state.floorRaw))
+        }
         events += Event.PlatformMoving(sector)
     }
 
     private fun moveTarget(sector: Int, def: LinedefSpecial, ceiling: Boolean): Int {
         val state = sectors[sector]
         val neighbors = neighborSectors(sector).map { sectors[it] }
+        if (boomActive) {
+            when (def.boom?.staticKind) {
+                "floorToOwnCeiling" -> return state.ceilRaw
+                "ceilingToOwnFloor" -> return state.floorRaw
+                "ceilingAboveOwnFloor" -> return state.floorRaw + (def.amount shl 16)
+                "floorNextLower" -> return neighbors.map { it.floorRaw }
+                    .filter { it < state.floorRaw }.maxOrNull() ?: state.floorRaw
+                "ceilingNextNeighbor" -> return neighbors.map { it.ceilRaw }
+                    .filter { it > state.ceilRaw }.minOrNull() ?: state.ceilRaw
+            }
+        }
         return when (def.target) {
             MoveTarget.LOWEST_NEIGHBOR_FLOOR ->
                 (neighbors.minOfOrNull { it.floorRaw } ?: state.floorRaw) + (def.amount shl 16)
@@ -701,6 +1280,18 @@ class Simulator(
                 continue
             }
             if (mover.ceiling) state.ceilRaw = next else state.floorRaw = next
+            // Boom/vanilla crusher damage (basic): occupants under a
+            // crushing ceiling take periodic damage.
+            if (mover.crush && mover.ceiling && tic % 4 == 0 &&
+                state.ceilRaw - state.floorRaw < PLAYER_HEIGHT shl 16
+            ) {
+                if (playerSector == mover.sector) damagePlayer(10, -1)
+                for (thing in things) {
+                    if (thing.isMonster && thing.alive &&
+                        sectorIndexAt(thing.xRaw, thing.yRaw) == mover.sector
+                    ) damageThing(thing, 10, -1)
+                }
+            }
         }
     }
 
@@ -720,8 +1311,11 @@ class Simulator(
     }
 
     private fun updateSectorLights() {
-        for (state in sectors) {
-            state.light = when (state.special) {
+        for ((index, state) in sectors.withIndex()) {
+            val lighting = if (boomActive &&
+                BoomSectorSpecial.isGeneralized(state.special)
+            ) BoomSectorSpecial.decode(state.special).lighting else state.special
+            state.light = when (lighting) {
                 1, 17 -> if (rngPlaysim.nextByte() < 64) state.baseLight / 2 else state.baseLight
                 2, 4, 12 -> if ((tic / 17) % 2 == 0) state.baseLight else state.baseLight / 2
                 3, 13 -> if ((tic / 35) % 2 == 0) state.baseLight else state.baseLight / 2
@@ -763,14 +1357,23 @@ class Simulator(
         map.name,
         things.filter { it.phase != ThingPhase.REMOVED && it.phase != ThingPhase.PROJECTILE }
             .map { Thing(it.xRaw shr 16, it.yRaw shr 16, it.angleDegrees, it.type, it.flags) },
-        map.linedefs,
+        map.linedefs.mapIndexed { index, line ->
+            if (index in translucentLines) line.copy(translucent = true) else line
+        },
         sides.mapIndexed { i, side ->
             Sidedef(side.xOffset, side.yOffset, side.upper, side.lower, side.middle, side.sector)
         },
         map.vertexes, map.segs, map.subsectors, map.nodes,
         sectors.map {
-            Sector(it.floorRaw shr 16, it.ceilRaw shr 16, it.floorFlat, it.ceilFlat,
-                it.light, it.special, it.tag)
+            // Boom transfer heights: fake floor/ceiling render copy
+            // (deep water visual); physics keeps real heights.
+            Sector(
+                (it.fakeFloorRaw ?: it.floorRaw) shr 16,
+                (it.fakeCeilRaw ?: it.ceilRaw) shr 16,
+                it.fakeFloorFlat ?: it.floorFlat,
+                it.fakeCeilFlat ?: it.ceilFlat,
+                it.light, it.special, it.tag, it.skyTexture, it.skyFlipped,
+            )
         },
         map.rejectSize, map.blockmap, map.reject,
     )
@@ -811,6 +1414,11 @@ class Simulator(
         val deadTics: Int = 0, val prevUse: Boolean = false,
         val noiseSector: Int = -1, val noiseTic: Int = -1000,
         val muzzleFlashTics: Int = 0, val onGround: Boolean = true,
+        // M7 Boom state (empty/default on vanilla maps).
+        val sectorSpecial: List<Int> = emptyList(),
+        val boomScroll: List<Int> = emptyList(),
+        val voodoo: List<Int> = emptyList(),
+        val stairsDirection: Map<Int, Int> = emptyMap(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -833,6 +1441,13 @@ class Simulator(
         directorDecisions.toList(), directorTriggersFired.toSet(), secretsFound.toSet(),
         exploredSectors.toSet(), nextThingId,
         deadTics, prevUse, noiseSector, noiseTic, muzzleFlashTics, onGround,
+        sectors.map { it.special },
+        sectors.flatMap {
+            listOf(it.scrollFloorXRaw, it.scrollFloorYRaw,
+                it.scrollCeilXRaw, it.scrollCeilYRaw)
+        },
+        voodooDolls.flatMap { listOf(it.xRaw, it.yRaw) },
+        stairsDirection.toMap(),
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -888,6 +1503,23 @@ class Simulator(
         deadTics = snap.deadTics; prevUse = snap.prevUse
         noiseSector = snap.noiseSector; noiseTic = snap.noiseTic
         muzzleFlashTics = snap.muzzleFlashTics; onGround = snap.onGround
+        if (snap.sectorSpecial.size == sectors.size) {
+            sectors.forEachIndexed { i, st -> st.special = snap.sectorSpecial[i] }
+        }
+        if (snap.boomScroll.size == sectors.size * 4) {
+            sectors.forEachIndexed { i, st ->
+                st.scrollFloorXRaw = snap.boomScroll[i * 4]
+                st.scrollFloorYRaw = snap.boomScroll[i * 4 + 1]
+                st.scrollCeilXRaw = snap.boomScroll[i * 4 + 2]
+                st.scrollCeilYRaw = snap.boomScroll[i * 4 + 3]
+            }
+        }
+        if (snap.voodoo.size == voodooDolls.size * 2) {
+            voodooDolls.forEachIndexed { i, doll ->
+                doll.xRaw = snap.voodoo[i * 2]; doll.yRaw = snap.voodoo[i * 2 + 1]
+            }
+        }
+        stairsDirection.clear(); stairsDirection += snap.stairsDirection
         lastPlayerSector = playerSector
         return true
     }
@@ -932,6 +1564,24 @@ class Simulator(
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
         for (mover in movers) { put(mover.sector); put(mover.targetRaw); put(mover.waiting) }
+        if (boomActive && boomStatePresent) {
+            // Boom section: only present when the map uses Boom
+            // features, so vanilla/strict hashes never move (M7).
+            put(0xB001)
+            for (sector in sectors) {
+                put(sector.special); put(sector.frictionRaw)
+                put(sector.windXRaw); put(sector.windYRaw)
+                put(sector.currentXRaw); put(sector.currentYRaw)
+                put(sector.fakeFloorRaw ?: Int.MIN_VALUE)
+                put(sector.fakeCeilRaw ?: Int.MIN_VALUE)
+                put(sector.floorLight); put(sector.ceilLight)
+                put(sector.skyTexture?.hashCode() ?: 0)
+                put(sector.scrollFloorXRaw); put(sector.scrollFloorYRaw)
+                put(sector.scrollCeilXRaw); put(sector.scrollCeilYRaw)
+            }
+            for (doll in voodooDolls) { put(doll.xRaw); put(doll.yRaw) }
+            for ((line, dir) in stairsDirection.toSortedMap()) { put(line); put(dir) }
+        }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
@@ -1207,6 +1857,7 @@ class Simulator(
         thing.angleDegrees = Math.toDegrees(
             kotlin.math.atan2(dy.toDouble(), dx.toDouble())
         ).toInt().let { if (it < 0) it + 360 else it }
+        val oldX = thing.xRaw; val oldY = thing.yRaw
         val nx = thing.xRaw + stepX; val ny = thing.yRaw + stepY
         when {
             tryMoveEntity(nx, ny, thing) -> { thing.xRaw = nx; thing.yRaw = ny }
@@ -1219,6 +1870,7 @@ class Simulator(
                 if (tryMoveEntity(sx, sy, thing)) { thing.xRaw = sx; thing.yRaw = sy }
             }
         }
+        if (boomActive) checkWalkTriggers(oldX, oldY, thing.xRaw, thing.yRaw, monster = true)
         // Vertical: flying things drift toward target height; others floor.
         val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
         if (sector != null) {
@@ -1797,7 +2449,7 @@ class Simulator(
         for ((index, line) in map.linedefs.withIndex()) {
             val special = lineSpecials[index]
             if (special == 0) continue
-            val def = registries.linedefSpecials[special] ?: continue
+            val def = resolveSpecial(special) ?: continue
             if (def.trigger != SpecialTrigger.SHOOT) continue
             val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
             if (segmentIntersectParam(
@@ -1809,6 +2461,16 @@ class Simulator(
 
     // ---- Pickups / powerups / floor damage ----
     private fun ammoCap(type: AmmoType): Int {
+        if (boomActive) {
+            val index = when (type) {
+                AmmoType.BULLETS -> 0; AmmoType.SHELLS -> 1
+                AmmoType.CELLS -> 2; AmmoType.ROCKETS -> 3
+                else -> -1
+            }
+            registries.dehacked.ammoMax[index]?.let {
+                return if (backpack) it * 2 else it
+            }
+        }
         val base = when (type) {
             AmmoType.BULLETS -> 200; AmmoType.SHELLS -> 50
             AmmoType.ROCKETS -> 50; AmmoType.CELLS -> 300
@@ -1839,7 +2501,9 @@ class Simulator(
         }
         // Secret sectors.
         val sector = playerSector
-        if (sector >= 0 && sectors[sector].special == 9 && secretsFound.add(sector)) {
+        val isSecret = sector >= 0 && (sectors[sector].special == 9 ||
+            boomSectorSpecial(sector)?.secret == true)
+        if (isSecret && secretsFound.add(sector)) {
             secretCount++
             events += Event.SecretFound(sector)
         }

@@ -56,6 +56,7 @@ private class DrawSeg(
 
 private class Visplane(
     val height: Int, val flat: String, val light: Int, val ceiling: Boolean, val sky: Boolean,
+    val skyTexture: String? = null, val skyFlipped: Boolean = false,
 ) {
     val top = IntArray(320) { 200 }
     val bottom = IntArray(320) { -1 }
@@ -66,6 +67,7 @@ private class MaskedColumn(
     val x: Int, val depth: Double, val scale: Double, val u: Double,
     val top: Int, val bottom: Int, val spanTop: Int, val vTop: Double,
     val texture: Surface, val shade: Int, val xOffset: Int, val yOffset: Int,
+    val translucent: Boolean = false,
 )
 
 object Renderer {
@@ -322,7 +324,7 @@ object Renderer {
                             masked += MaskedColumn(
                                 x, depth, scale, u,
                                 max(openingTop, clipTop), min(openingBottom - 1, clipBottom),
-                                spanTop, 0.0, tex, shade, sidedef.xOffset, sidedef.yOffset,
+                                spanTop, 0.0, tex, shade, sidedef.xOffset, sidedef.yOffset, line.translucent,
                             )
                         }
                         if (openingTop - 1 > ceilingClip[x]) ceilingClip[x] = openingTop - 1
@@ -337,7 +339,7 @@ object Renderer {
         private fun drawWallColumn(
             x: Int, top: Int, bottom: Int, spanTop: Int, vTop: Double,
             scale: Double, u: Double, tex: Surface, shade: Int,
-            xOffset: Int, yOffset: Int,
+            xOffset: Int, yOffset: Int, translucent: Boolean = false,
         ) {
             if (top > bottom) return
             val texX = floorMod(floor(u).toInt() + xOffset, tex.width)
@@ -345,7 +347,11 @@ object Renderer {
                 val v = vTop + (y - spanTop) / scale + yOffset
                 val texY = floorMod(floor(v).toInt(), tex.height)
                 if (!tex.isTransparent(texX, texY)) {
-                    fb[x, y] = gfx.shade(tex.pixel(texX, texY), shade)
+                    // Boom translucent (260): dither approximation in
+                    // indexed space (labeled; no palette blending).
+                    if (!translucent || (x + y) % 2 == 0) {
+                        fb[x, y] = gfx.shade(tex.pixel(texX, texY), shade)
+                    }
                 }
             }
         }
@@ -358,10 +364,11 @@ object Renderer {
             var plane = visplanes.firstOrNull { p ->
                 p.height == height && p.flat == flat && p.light == sector.lightLevel &&
                     p.ceiling == ceiling && p.sky == sky &&
+                    p.skyTexture == sector.skyTexture && p.skyFlipped == sector.skyFlipped &&
                     (p.bottom[x] < 0 || (p.top[x] <= bottom + 1 && top <= p.bottom[x] + 1))
             }
             if (plane == null) {
-                plane = Visplane(height, flat, sector.lightLevel, ceiling, sky)
+                plane = Visplane(height, flat, sector.lightLevel, ceiling, sky, sector.skyTexture, sector.skyFlipped)
                 visplanes += plane
             }
             if (top < plane.top[x]) plane.top[x] = top
@@ -400,17 +407,19 @@ object Renderer {
         }
 
         private fun drawSky(plane: Visplane) {
-            val skyTex = listOf("SKY1", "SKY2", "SKY3", "SKY4")
-                .firstOrNull { gfx.wad.has(it) }?.let { gfx.texture(it) }
+            val skyTex = plane.skyTexture?.let { gfx.texture(it) }
+                ?: listOf("SKY1", "SKY2", "SKY3", "SKY4")
+                    .firstOrNull { gfx.wad.has(it) }?.let { gfx.texture(it) }
                 ?: Surface.checker("SKY")
             for (x in plane.minX..plane.maxX) {
                 val top = plane.top[x]; val bottom = plane.bottom[x]
                 if (bottom < top) continue
                 val viewAngle = cam.angleDegrees +
                     Math.toDegrees(atan((x - WIDTH / 2) / FOCAL))
-                val u = floorMod(
+                var u = floorMod(
                     floor(viewAngle / 360.0 * skyTex.width * 4).toInt(), skyTex.width
                 )
+                if (plane.skyFlipped) u = skyTex.width - 1 - u
                 for (y in top..bottom) {
                     val v = (y * skyTex.height / HEIGHT).coerceIn(0, skyTex.height - 1)
                     fb[x, y] = skyTex.pixel(u, v)
@@ -427,7 +436,7 @@ object Renderer {
                 drawables += Drawable(m.depth) {
                     drawWallColumn(
                         m.x, m.top, m.bottom, m.spanTop, m.vTop, m.scale, m.u,
-                        m.texture, m.shade, m.xOffset, m.yOffset,
+                        m.texture, m.shade, m.xOffset, m.yOffset, m.translucent,
                     )
                 }
             }

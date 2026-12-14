@@ -65,3 +65,17 @@
 
 No GPL Doom source was consulted for any M0-M6 code. No existing OPL
 emulator source (Nuked, DBOPL, or any other) was consulted for M6.
+
+| Boom generalized linedef ranges/bitfields (crushers 0x2F80, stairs 0x3000, lifts 0x3400, locked doors 0x3800, doors 0x3C00, ceilings 0x4000, floors 0x6000; trigger/speed/target/change/crush/model fields, delay tables) | DoomWiki "Linedef type" detailed generalized specification (based on the Boom reference document boomref.txt), format tables/prose only |
+| Boom extended linedef types 142-269 (scroll/conveyor/friction/wind/current/point pusher/transfer heights+lights/elevator/donut/teleport line+silent/translucent/texture change/toggle) + Doom II 138-141 | DoomWiki "Linedef type" Boom extended table (prose descriptions) |
+| Sky transfer 271/272 | MBF-origin types per DoomWiki linedef table; included in M7 per Glenn task, labeled MBF |
+| Generalized sector types (lighting bits 0-4, damage bits 5-6, secret 128, friction 256, pusher 512) | DoomWiki sector type article, Boom section |
+| DEHACKED/BEX blocks+fields (Thing/Frame/Pointer/Sound/Ammo/Weapon/Cheat/Misc/Text/Sprite, [STRINGS]/[PARS]/[CODEPTR]/[SPRITES]/[SOUNDS]/[MUSIC]/[HELPER]), thing/weapon/ammo numbering order | Eternity wiki DeHackEd/BEX reference + DoomWiki DeHackEd article (format prose/tables) |
+| MUSINFO syntax, music changer things 14100-14164, 30-tic delay, 14100 = default | DoomWiki MUSINFO article (prose) |
+| Voodoo doll = extra player-start things; point pusher/puller things 5001/5002 | DoomWiki voodoo doll / Boom thing articles (prose) |
+| Scroller rate proportional to control linedef length; friction from linedef length; texture/type change model sector rules; donut/elevator/stairs-chain shapes | DoomWiki linedef type prose; exact rate/friction mapping and donut/numeric-model details are labeled approximations in code |
+| Compat-level gating (VANILLA/BOOM), Boom hash section, snapshot Boom fields | Original to this engine |
+
+No Boom, PrBoom, MBF, or GZDoom source was consulted for M7; only
+the documentation above. No GPL Doom source was consulted for any
+M0-M7 code.

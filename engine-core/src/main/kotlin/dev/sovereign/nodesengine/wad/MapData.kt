@@ -14,6 +14,8 @@ data class Vertex(val x: Int, val y: Int)
 data class Linedef(
     val v1: Int, val v2: Int, val flags: Int, val special: Int, val tag: Int,
     val side0: Int, val side1: Int, // -1 = none (documented 0xFFFF)
+    /** Boom translucent line (260); set by simulator render copy. */
+    val translucent: Boolean = false,
 ) {
     val twoSided: Boolean get() = side1 >= 0
     /** Documented linedef flags (Unofficial Doom Specs). */
@@ -33,6 +35,9 @@ data class Sector(
     val floorHeight: Int, val ceilingHeight: Int,
     val floorFlat: String, val ceilingFlat: String,
     val lightLevel: Int, val special: Int, val tag: Int,
+    /** Boom/MBF sky transfer (271/272); set by simulator render copy. */
+    val skyTexture: String? = null,
+    val skyFlipped: Boolean = false,
 ) {
     val isSkyCeiling: Boolean get() = ceilingFlat.equals("F_SKY1", ignoreCase = true)
 }

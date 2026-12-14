@@ -61,7 +61,12 @@ data class IntermissionStats(
     companion object {
         fun from(sim: Simulator, mapName: String): IntermissionStats = IntermissionStats(
             mapName, sim.killCount, sim.totalMonsters, sim.itemCount, sim.totalItems,
-            sim.secretCount, sim.totalSecrets, sim.tic, ParTimes.parTics(mapName),
+            sim.secretCount, sim.totalSecrets, sim.tic,
+            // M7: DEHACKED [PARS] override when Boom active.
+            if (sim.boomActive) {
+                sim.dehackedParSeconds(mapName)?.let { it * Simulator.TICS_PER_SECOND }
+                    ?: ParTimes.parTics(mapName)
+            } else ParTimes.parTics(mapName),
         )
     }
 }
