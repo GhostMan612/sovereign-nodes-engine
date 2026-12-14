@@ -3,6 +3,7 @@ package dev.sovereign.nodesengine.tools
 import dev.sovereign.nodesengine.render.Camera
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
+import dev.sovereign.nodesengine.render.Viewport
 import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.MapLoader
 import dev.sovereign.nodesengine.wad.MapResult
@@ -24,7 +25,7 @@ object FrameExport {
         data class Err(val message: String) : Result
     }
 
-    fun render(wadBytes: ByteArray, mapName: String, camera: Camera, format: String): Result {
+    fun render(wadBytes: ByteArray, mapName: String, camera: Camera, format: String, viewport: Viewport = Viewport.RETRO): Result {
         val wad = when (val r = WadParser.parse(wadBytes)) {
             is WadResult.Err -> return Result.Err("WAD parse error: ${r.error}")
             is WadResult.Ok -> r.wad
@@ -34,7 +35,7 @@ object FrameExport {
             is MapResult.Ok -> r.map
         }
         val graphics = Graphics(wad)
-        val frame = Renderer.render(map, graphics, camera)
+        val frame = Renderer.render(map, graphics, camera, viewport = viewport)
         val bytes = when (format.lowercase()) {
             "ppm" -> toPpm(frame, graphics)
             else -> toPng(frame, graphics)
@@ -68,14 +69,19 @@ object FrameExport {
 
 fun renderMain(args: Array<String>) {
     if (args.size < 7) {
-        println("usage: tools-wad render <file.wad> <map> <x> <y> <angleDegrees> <out.png|out.ppm>")
+        println("usage: tools-wad render <file.wad> <map> <x> <y> <angleDegrees> <out.png|out.ppm> [WxH]")
         return
     }
     val wadPath = args[1]; val mapName = args[2]
     val camera = Camera(args[3].toDouble(), args[4].toDouble(), args[5].toDouble())
     val outPath = args[6]
     val format = if (outPath.lowercase().endsWith(".ppm")) "ppm" else "png"
-    when (val result = FrameExport.render(File(wadPath).readBytes(), mapName, camera, format)) {
+    // M11 optional viewport, e.g. 960x600 or 1333x600 (widescreen).
+    val viewport = args.getOrNull(7)?.let { spec ->
+        val parts = spec.lowercase().split("x")
+        if (parts.size == 2) Viewport(parts[0].toInt(), parts[1].toInt()) else Viewport.RETRO
+    } ?: Viewport.RETRO
+    when (val result = FrameExport.render(File(wadPath).readBytes(), mapName, camera, format, viewport)) {
         is FrameExport.Result.Err -> println("ERROR: ${result.message}")
         is FrameExport.Result.Ok -> {
             File(outPath).writeBytes(result.bytes)

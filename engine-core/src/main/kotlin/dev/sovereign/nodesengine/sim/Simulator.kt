@@ -24,6 +24,9 @@ import dev.sovereign.nodesengine.core.mbf21FeaturesActive
 import dev.sovereign.nodesengine.core.UmapInfoMap
 import dev.sovereign.nodesengine.core.id24FeaturesActive
 import dev.sovereign.nodesengine.core.PickupKind
+import dev.sovereign.nodesengine.core.GenealogyDirector
+import dev.sovereign.nodesengine.core.GenealogyGap
+import dev.sovereign.nodesengine.core.GenealogyState
 import dev.sovereign.nodesengine.core.PrototypeDirector
 import dev.sovereign.nodesengine.core.SovereignBehavior
 import dev.sovereign.nodesengine.core.SpawnAnchor
@@ -84,6 +87,10 @@ class Simulator(
     /** Host lump-existence check for music-change specials: a
      *  missing lump means no change (reset classes revert). */
     val musicLumpExists: (String) -> Boolean = { true },
+    /** M11: genealogy state wired into director triggers. Null (the
+     *  default) = campaign director only, bit-identical to M10.
+     *  Synthetic/operator-supplied only; sealed counted, never named. */
+    val genealogyState: GenealogyState? = null,
 ) {
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -3706,8 +3713,48 @@ class Simulator(
     val directorActive: Boolean
         get() = profile == EngineProfile.SOVEREIGN_EXTENDED && settings.mode.directorEnabled
 
+    /** Deterministic genealogy plan (M11 wiring of M10 planner):
+     *  planned once from seed+state+anchors, partitioned across
+     *  trigger types; Wardens guard on chapter entry. */
+    private val genealogyPlan: List<DirectorDecision> by lazy {
+        val state = genealogyState
+        if (state == null || !sovereignActive) emptyList()
+        else GenealogyDirector.plan(
+            seed.toLong(), state, directorAnchors, registries.things.all())
+    }
+
+    private fun genealogyPartition(trigger: DirectorTrigger): List<DirectorDecision> {
+        val order = listOf(
+            DirectorTrigger.AREA_ENTERED,
+            DirectorTrigger.KEY_ACQUIRED,
+            DirectorTrigger.KILL_FRACTION,
+        )
+        return genealogyPlan.filterIndexed { index, decision ->
+            if (decision.thing.editorNumber == GenealogyGap.SEALED_LIVING.editorNumber) {
+                trigger == DirectorTrigger.AREA_ENTERED
+            } else order[index % order.size] == trigger
+        }
+    }
+
+    private fun spawnDecision(decision: DirectorDecision): Boolean {
+        val thing = spawnMonster(
+            decision.thing.editorNumber,
+            decision.anchor.x shl 16, decision.anchor.y shl 16,
+            elite = decision.eliteGraft, split = false,
+        ) ?: return false
+        thing.targetId = -2
+        thing.phase = ThingPhase.CHASE
+        directorDecisions += decision
+        return true
+    }
+
     private fun checkDirectorTriggers() {
         if (!directorActive) return
+        // M11: chapter entry fires the genealogy area partition once.
+        if (genealogyState != null &&
+            "genealogy-${DirectorTrigger.AREA_ENTERED}" !in directorTriggersFired) {
+            checkDirectorTrigger(DirectorTrigger.AREA_ENTERED, "genealogy-area-entry")
+        }
         val total = totalMonsters
         if (total > 0) {
             for (fraction in listOf(25, 50, 75)) {
@@ -3729,6 +3776,20 @@ class Simulator(
     private fun checkDirectorTrigger(trigger: DirectorTrigger, key: String) {
         if (!directorActive) return
         if (!directorTriggersFired.add(key)) return
+        // M11 genealogy wiring: first firing of each trigger type
+        // spends its genealogy partition instead of the campaign
+        // prototype wave. Recorded in directorDecisions, so saves
+        // and replays reproduce exactly; strict/Classic never here
+        // (directorActive gate).
+        if (genealogyState != null &&
+            directorTriggersFired.add("genealogy-$trigger")) {
+            var spawned = 0
+            for (decision in genealogyPartition(trigger)) {
+                if (spawnDecision(decision.copy(trigger = trigger))) spawned++
+            }
+            if (spawned > 0) events += Event.DirectorWave(trigger, spawned)
+            return
+        }
         val power = DirectorMath.powerScore(health, armor, ownedWeapons.size, ammo, backpack)
         val baseline = DirectorMath.baselineThreat(placedMonsterCosts)
         val budget = dev.sovereign.nodesengine.core.DirectorBudget.compute(power, baseline)
@@ -3744,15 +3805,7 @@ class Simulator(
         ).map { it.copy(trigger = trigger) }
         var spawned = 0
         for (decision in decisions) {
-            val thing = spawnMonster(
-                decision.thing.editorNumber,
-                decision.anchor.x shl 16, decision.anchor.y shl 16,
-                elite = decision.eliteGraft, split = false,
-            ) ?: continue
-            thing.targetId = -2
-            thing.phase = ThingPhase.CHASE
-            directorDecisions += decision
-            spawned++
+            if (spawnDecision(decision)) spawned++
         }
         if (spawned > 0) events += Event.DirectorWave(trigger, spawned)
     }

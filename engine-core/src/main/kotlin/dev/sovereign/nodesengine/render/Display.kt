@@ -1,0 +1,263 @@
+package dev.sovereign.nodesengine.render
+
+import dev.sovereign.nodesengine.core.CampaignMode
+import dev.sovereign.nodesengine.core.EngineProfile
+import kotlin.math.atan
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * M11 modern display modes (Glenn spec 14 Dec 2026): 320x200 is the
+ * vanilla verification reference, not a display law. VANILLA_STRICT
+ * stays 320x200 so golden hashes keep meaning; modern modes are
+ * SOVEREIGN_EXTENDED display options. Everything here is cosmetic:
+ * playsim/determinism never read display state (hash-proven in tests).
+ */
+
+/** Internal render resolution modes. NATIVE is capped by pixel budget. */
+enum class DisplayMode(val width: Int, val height: Int) {
+    RETRO(320, 200),
+    HD640(640, 400),
+    HD960(960, 600),
+    NATIVE(1280, 800),
+}
+
+/** A concrete render viewport. Focal length scales with height so the
+ *  vertical FOV matches the 320x200 reference (focal 160 at h=200);
+ *  extra width is Hor+ widescreen, never vert- cropping. */
+data class Viewport(val width: Int, val height: Int) {
+    val focal: Double get() = 0.8 * height
+    val horizon: Double get() = height / 2.0
+    val horizontalFovDegrees: Double
+        get() = Math.toDegrees(2.0 * atan((width / 2.0) / focal))
+    val pixels: Int get() = width * height
+
+    companion object {
+        val RETRO = Viewport(320, 200)
+        /** Software-raster pixel cap for NATIVE (device budget decides
+         *  lower via [FrameBudget]; measured on Moto G/BLU, laptop leg). */
+        const val MAX_NATIVE_PIXELS = 1280 * 800
+    }
+}
+
+data class DisplaySettings(
+    val mode: DisplayMode = DisplayMode.HD960,
+    /** True when the user explicitly picked a mode; Classic's retro
+     *  default yields only to an explicit override. */
+    val userOverride: Boolean = false,
+    val integerScale: Boolean = true,
+    val aspectCorrection: Boolean = true,
+    val smoothing: Boolean = false,
+    val widescreen: Boolean = true,
+    val interpolation: Boolean = true,
+) {
+    /** Effective settings under profile + campaign mode gates. */
+    fun effective(profile: EngineProfile, campaign: CampaignMode): DisplaySettings = when {
+        profile == EngineProfile.VANILLA_STRICT -> copy(
+            mode = DisplayMode.RETRO, widescreen = false, interpolation = false,
+        )
+        campaign == CampaignMode.CLASSIC && !userOverride -> copy(
+            mode = DisplayMode.RETRO, widescreen = false, interpolation = false,
+        )
+        else -> this
+    }
+
+    /** Viewport for a surface of [surfaceW]x[surfaceH]. Widescreen
+     *  widens Hor+ to the surface aspect at the mode's height. */
+    fun viewportFor(
+        surfaceW: Int, surfaceH: Int,
+        profile: EngineProfile, campaign: CampaignMode,
+    ): Viewport {
+        val eff = effective(profile, campaign)
+        if (eff.mode == DisplayMode.NATIVE) {
+            return nativeViewport(surfaceW, surfaceH, eff.widescreen)
+        }
+        var w = eff.mode.width
+        val h = eff.mode.height
+        if (eff.widescreen && surfaceW > 0 && surfaceH > 0) {
+            val aspect = surfaceW.toDouble() / surfaceH
+            if (aspect > w.toDouble() / h) {
+                w = (h * aspect).roundToInt()
+                // Pixel cap still applies to widened modes.
+                if (w * h > Viewport.MAX_NATIVE_PIXELS) {
+                    w = Viewport.MAX_NATIVE_PIXELS / h
+                }
+            }
+        }
+        return Viewport(w, h)
+    }
+
+    private fun nativeViewport(surfaceW: Int, surfaceH: Int, wide: Boolean): Viewport {
+        if (surfaceW <= 0 || surfaceH <= 0) return Viewport(1280, 800)
+        var w = surfaceW
+        var h = surfaceH
+        if (!wide) {
+            // 8:5 letterbox inside the surface, capped.
+            h = minOf(h, (w / 1.6).roundToInt())
+            w = (h * 1.6).roundToInt()
+        }
+        val pixels = w.toLong() * h
+        if (pixels > Viewport.MAX_NATIVE_PIXELS) {
+            val scale = sqrt(Viewport.MAX_NATIVE_PIXELS.toDouble() / pixels)
+            w = (w * scale).roundToInt().coerceAtLeast(320)
+            h = (h * scale).roundToInt().coerceAtLeast(200)
+        }
+        return Viewport(w, h)
+    }
+
+    companion object {
+        /** Mode defaults (spec layer 5): Classic retro, Continuous /
+         *  Power Fantasy modern. All user-overridable. */
+        fun defaultFor(campaign: CampaignMode): DisplaySettings =
+            if (campaign == CampaignMode.CLASSIC) {
+                DisplaySettings(mode = DisplayMode.RETRO, widescreen = false, interpolation = false)
+            } else DisplaySettings()
+    }
+}
+
+/** Destination rectangle for presenting a framebuffer on a surface. */
+data class PresentationRect(val left: Int, val top: Int, val width: Int, val height: Int)
+
+object Presentation {
+    /**
+     * Layout [fbW]x[fbH] onto [destW]x[destH]. Aspect correction: the
+     * 320x200 reference was authored for 4:3 with tall pixels (pixel
+     * height factor 1.2); modern framebuffers are square-pixel.
+     * Integer scaling keeps pixels sharp when it fits at least 1x.
+     */
+    fun layout(
+        destW: Int, destH: Int, fbW: Int, fbH: Int,
+        settings: DisplaySettings,
+    ): PresentationRect {
+        val pixelHeightFactor =
+            if (settings.aspectCorrection && fbW == 320 && fbH == 200) 1.2 else 1.0
+        val displayW: Int
+        val displayH: Int
+        if (settings.integerScale) {
+            val kx = destW / fbW
+            val ky = (destH / (fbH * pixelHeightFactor)).toInt()
+            val k = minOf(kx, ky)
+            if (k >= 1) {
+                displayW = fbW * k
+                displayH = (fbH * pixelHeightFactor * k).roundToInt()
+            } else {
+                // Surface smaller than framebuffer: fit, no integer.
+                val scale = minOf(
+                    destW.toDouble() / fbW,
+                    destH / (fbH * pixelHeightFactor),
+                )
+                displayW = (fbW * scale).roundToInt().coerceAtLeast(1)
+                displayH = (fbH * pixelHeightFactor * scale).roundToInt().coerceAtLeast(1)
+            }
+        } else {
+            val scale = minOf(
+                destW.toDouble() / fbW,
+                destH / (fbH * pixelHeightFactor),
+            )
+            displayW = (fbW * scale).roundToInt().coerceAtLeast(1)
+            displayH = (fbH * pixelHeightFactor * scale).roundToInt().coerceAtLeast(1)
+        }
+        return PresentationRect(
+            left = (destW - displayW) / 2,
+            top = (destH - displayH) / 2,
+            width = displayW, height = displayH,
+        )
+    }
+}
+
+/**
+ * Frame-budget auto-fallback: if measured render time busts the
+ * budget, step the mode down (never up automatically mid-session).
+ * Pure decision function; hosts measure on device (Moto G/BLU leg).
+ */
+object FrameBudget {
+    const val DEFAULT_BUDGET_MS = 16.7 // 60 Hz presentation
+
+    fun downgrade(mode: DisplayMode, measuredMs: Double, budgetMs: Double = DEFAULT_BUDGET_MS): DisplayMode {
+        if (measuredMs <= budgetMs) return mode
+        return when (mode) {
+            DisplayMode.NATIVE -> DisplayMode.HD960
+            DisplayMode.HD960 -> DisplayMode.HD640
+            DisplayMode.HD640 -> DisplayMode.RETRO
+            DisplayMode.RETRO -> DisplayMode.RETRO
+        }
+    }
+}
+
+/**
+ * Render interpolation between 35 Hz tics (spec layer 4). Cosmetic
+ * only: the sim state and hash are untouched; alpha comes from the
+ * host accumulator. Off in VANILLA_STRICT via [DisplaySettings.effective].
+ */
+object CameraInterpolation {
+    fun alpha(accumulatorNanos: Long, ticNanos: Long): Double =
+        if (ticNanos <= 0) 0.0
+        else (accumulatorNanos.toDouble() / ticNanos).coerceIn(0.0, 1.0)
+
+    fun between(prev: Camera, curr: Camera, alpha: Double): Camera {
+        val a = alpha.coerceIn(0.0, 1.0)
+        // Shortest-path angle interpolation across the 0/360 seam.
+        var delta = (curr.angleDegrees - prev.angleDegrees) % 360.0
+        if (delta > 180.0) delta -= 360.0
+        if (delta < -180.0) delta += 360.0
+        val eyeZ = if (prev.eyeZ != null && curr.eyeZ != null) {
+            prev.eyeZ + (curr.eyeZ - prev.eyeZ) * a
+        } else curr.eyeZ
+        return Camera(
+            x = prev.x + (curr.x - prev.x) * a,
+            y = prev.y + (curr.y - prev.y) * a,
+            angleDegrees = prev.angleDegrees + delta * a,
+            eyeZ = eyeZ,
+        )
+    }
+}
+
+/** Nearest-neighbor overlay scaling for HUD/menus/automap surfaces
+ *  authored at 320x200 into a modern viewport (anchored, HUD-aware). */
+object OverlayScaler {
+    /** Scale whole [src] into [dst] rect (letterboxed by caller). */
+    fun scaleInto(src: FrameBuffer, dst: FrameBuffer, rect: PresentationRect) {
+        for (dy in 0 until rect.height) {
+            val sy = dy * src.height / rect.height
+            for (dx in 0 until rect.width) {
+                val sx = dx * src.width / rect.width
+                dst[rect.left + dx, rect.top + dy] = src[sx, sy]
+            }
+        }
+    }
+
+    /**
+     * Anchor a 320x200-authored status bar to the bottom of a modern
+     * viewport: bar strip scales with viewport height, centered
+     * horizontally (SBARDEF-aware anchoring; side areas keep the
+     * 3D view — widescreen HUD, no vert- crop).
+     */
+    fun anchorStatusBar(src: FrameBuffer, dst: FrameBuffer, barY: Int = 168) {
+        if (dst.width == src.width && dst.height == src.height) {
+            src.pixels.copyInto(dst.pixels)
+            return
+        }
+        val scale = dst.height.toDouble() / src.height
+        val barH = ((src.height - barY) * scale).roundToInt()
+        val barW = (src.width * scale).roundToInt()
+        val left = (dst.width - barW) / 2
+        val top = dst.height - barH
+        for (dy in 0 until barH) {
+            val sy = barY + dy * (src.height - barY) / barH
+            for (dx in 0 until barW) {
+                val sx = dx * src.width / barW
+                dst[left + dx, top + dy] = src[sx, sy]
+            }
+        }
+        // Message line (top strip) anchored top-left at same scale.
+        val msgH = (16 * scale).roundToInt()
+        for (dy in 0 until msgH) {
+            val sy = dy * 16 / msgH
+            for (dx in 0 until barW) {
+                val sx = dx * src.width / barW
+                val px = src[sx, sy]
+                if (px != 0) dst[left + dx, dy] = px
+            }
+        }
+    }
+}

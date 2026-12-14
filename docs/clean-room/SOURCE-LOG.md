@@ -111,3 +111,7 @@ consulted for any M0-M9 code.
 | Genealogy director, chapter fixture, trophy case, SNSV v5 | Original to this engine |
 
 No Doom source consulted for M10.
+
+| Modern display modes (parameterized viewport, Hor+ widescreen, integer upscale + 4:3 aspect correction, tic interpolation), gesture pads, SAF import wizard, genealogy trigger wiring, trophy screen | Glenn display spec 14 Dec 2026; standard perspective/presentation math, original to this engine |
+
+No Doom source consulted for M11.

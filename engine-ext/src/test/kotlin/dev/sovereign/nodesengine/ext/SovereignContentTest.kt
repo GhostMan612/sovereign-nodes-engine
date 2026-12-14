@@ -130,4 +130,38 @@ class SovereignContentTest {
         assertTrue(c.restore(snap))
         assertEquals(a.stateHash(), c.stateHash())
     }
+
+    @Test fun genealogyDirectorWiredIntoTriggers() {
+        // M11: genealogy state spends through sim triggers (Continuous).
+        fun run(profile: EngineProfile, mode: CampaignMode): Simulator {
+            val state = SovereignChapterFixture.syntheticState()
+            val s = Simulator(
+                SovereignChapterFixture.generate(state, 7L), registries(),
+                seed = 42, profile = profile,
+                settings = CampaignSettings(mode),
+                genealogyState = state,
+            )
+            repeat(70) { s.tick(TicCmd.EMPTY) }
+            return s
+        }
+        val a = run(EngineProfile.SOVEREIGN_EXTENDED, CampaignMode.CONTINUOUS)
+        // Chapter-entry area partition spawned genealogy demons + Warden.
+        assertTrue(a.directorDecisions.isNotEmpty(), "no genealogy wave")
+        assertTrue(a.directorDecisions.all { it.thing.editorNumber in 3101..3108 })
+        assertTrue(a.events.any { it is Simulator.Event.DirectorWave })
+        // Deterministic: identical run, identical decisions + hash.
+        val b = run(EngineProfile.SOVEREIGN_EXTENDED, CampaignMode.CONTINUOUS)
+        assertEquals(a.directorDecisions, b.directorDecisions)
+        assertEquals(a.stateHash(), b.stateHash())
+        // Strict and Classic: director inert, no genealogy spawns.
+        val strict = run(EngineProfile.VANILLA_STRICT, CampaignMode.CONTINUOUS)
+        assertTrue(strict.directorDecisions.isEmpty())
+        val classic = run(EngineProfile.SOVEREIGN_EXTENDED, CampaignMode.CLASSIC)
+        assertTrue(classic.directorDecisions.isEmpty())
+        // No genealogy state: bit-identical to M10 behavior (no wave
+        // on chapter entry without tagged sectors/kills/keys).
+        val plain = sim(SovereignChapterFixture.syntheticState())
+        repeat(70) { plain.tick(TicCmd.EMPTY) }
+        assertTrue(plain.directorDecisions.isEmpty())
+    }
 }

@@ -16,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,15 +30,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.sovereign.nodesengine.core.LookPad
+import dev.sovereign.nodesengine.core.PadButton
+import dev.sovereign.nodesengine.core.VirtualStick
 import dev.sovereign.nodesengine.game.MenuAction
+import dev.sovereign.nodesengine.render.DisplayMode
+import dev.sovereign.nodesengine.render.DisplaySettings
+import dev.sovereign.nodesengine.render.FrameBudget
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Palette
@@ -107,15 +116,14 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** SAF import: copy picked WAD into app-private filesDir/wads/. */
+    /** SAF import wizard (M11): pick -> core validate/classify/plan
+     *  -> install into app-private filesDir/wads/. */
     private fun importWad(uri: Uri): String {
         return try {
-            val dir = File(filesDir, "wads").apply { mkdirs() }
             val bytes = contentResolver.openInputStream(uri)?.readBytes()
                 ?: return "Could not open picked file"
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported.wad"
-            File(dir, name).writeBytes(bytes)
-            if (host.loadWad(bytes)) "Imported $name" else host.status
+            val name = uri.lastPathSegment?.substringAfterLast('/')
+            host.importWadWizard(bytes, name)
         } catch (e: Exception) {
             "Import failed: ${e.message}"
         }
@@ -142,6 +150,13 @@ class MainActivity : ComponentActivity() {
 
 /** Normalized input: every device lands in the same TicCmd. */
 class InputState {
+    /** M11 gesture pads (core logic): left stick, right look drag,
+     *  press/release fire/use. Keyboard/gamepad write the same fields. */
+    val stick = VirtualStick()
+    val lookPad = LookPad()
+    val fireButton = PadButton()
+    val useButton = PadButton()
+
     @Volatile var forward: Int = 0
     @Volatile var side: Int = 0
     @Volatile var turn: Int = 0
@@ -151,9 +166,15 @@ class InputState {
     private val keys = mutableSetOf<Int>()
 
     fun ticCmd(): TicCmd {
+        // Gesture pads feed the same normalized stream.
+        if (stick.active) {
+            forward = stick.forwardUnits()
+            side = stick.sideUnits()
+        }
+        turn += lookPad.consumeTurn()
         var buttons = 0
-        if (use) buttons = buttons or TicCmd.BUTTON_USE
-        if (fire) buttons = buttons or TicCmd.BUTTON_FIRE
+        if (use || useButton.held) buttons = buttons or TicCmd.BUTTON_USE
+        if (fire || fireButton.held) buttons = buttons or TicCmd.BUTTON_FIRE
         if (weaponSlot in 1..7) buttons = buttons or TicCmd.weaponButton(weaponSlot)
         val cmd = TicCmd(forward, side, turn, buttons)
         turn = 0 // look delta consumed per tic
@@ -233,6 +254,13 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
             Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import WAD (SAF)") }
             Button(onClick = { status = host.quickSave() }) { Text("Quicksave") }
             Button(onClick = { status = host.quickLoad() }) { Text("Quickload") }
+            Button(onClick = {
+                val modes = DisplayMode.entries
+                val next = modes[(host.displaySettings.mode.ordinal + 1) % modes.size]
+                host.displaySettings = host.displaySettings.copy(
+                    mode = next, userOverride = true)
+                status = "Display: $next"
+            }) { Text("Display: ${host.displaySettings.mode}") }
         }
     }
     DisposableEffect(Unit) {
@@ -254,6 +282,18 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
                         prefs[stringPreferencesKey("musicBank")] ?: "SIMPLE_FM")
                 }.getOrDefault(dev.sovereign.nodesengine.audio.MusicBankKind.SIMPLE_FM),
             )
+            // M11 display settings persisted alongside skill/door.
+            host.displaySettings = DisplaySettings(
+                mode = runCatching {
+                    DisplayMode.valueOf(prefs[stringPreferencesKey("displayMode")] ?: "HD960")
+                }.getOrDefault(DisplayMode.HD960),
+                userOverride = prefs[booleanPreferencesKey("displayOverride")] ?: false,
+                integerScale = prefs[booleanPreferencesKey("integerScale")] ?: true,
+                aspectCorrection = prefs[booleanPreferencesKey("aspectCorrection")] ?: true,
+                smoothing = prefs[booleanPreferencesKey("smoothing")] ?: false,
+                widescreen = prefs[booleanPreferencesKey("widescreen")] ?: true,
+                interpolation = prefs[booleanPreferencesKey("interpolation")] ?: true,
+            )
             host.shell.config = host.shell.config.copy(
                 skill = skill,
                 door = runCatching {
@@ -268,16 +308,27 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
 suspend fun saveSettings(
     context: android.content.Context, skill: Int, door: String,
     musicVolume: Float = 0.8f, sfxVolume: Float = 0.9f,
+    display: DisplaySettings = DisplaySettings(),
 ) {
     context.dataStore.edit { prefs ->
         prefs[intPreferencesKey("skill")] = skill
         prefs[stringPreferencesKey("door")] = door
         prefs[floatPreferencesKey("musicVolume")] = musicVolume
         prefs[floatPreferencesKey("sfxVolume")] = sfxVolume
+        prefs[stringPreferencesKey("displayMode")] = display.mode.name
+        prefs[booleanPreferencesKey("displayOverride")] = display.userOverride
+        prefs[booleanPreferencesKey("integerScale")] = display.integerScale
+        prefs[booleanPreferencesKey("aspectCorrection")] = display.aspectCorrection
+        prefs[booleanPreferencesKey("smoothing")] = display.smoothing
+        prefs[booleanPreferencesKey("widescreen")] = display.widescreen
+        prefs[booleanPreferencesKey("interpolation")] = display.interpolation
     }
 }
 
-/** SurfaceView blit: indexed framebuffer + PLAYPAL shift -> ARGB bitmap, letterboxed. */
+/** SurfaceView blit (M11): indexed framebuffer at the modern
+ *  viewport + PLAYPAL shift -> ARGB bitmap, presented with integer
+ *  scaling / aspect correction from core Presentation math. Render
+ *  time measured; FrameBudget downgrades the mode if busting. */
 class EngineSurfaceView(
     context: android.content.Context,
     private val host: EngineHost,
@@ -285,37 +336,65 @@ class EngineSurfaceView(
 ) : SurfaceView(context), SurfaceHolder.Callback {
     @Volatile private var running = false
     private var thread: Thread? = null
-    private val bitmap = Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888)
-    private val argb = IntArray(320 * 200)
-    private val paint = Paint().apply { isFilterBitmap = false }
+    private var bitmap: Bitmap? = null
+    private var argb = IntArray(0)
+    private val paint = Paint()
 
     init { holder.addCallback(this) }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         running = true
         thread = thread(name = "engine-render") {
+            var slowFrames = 0
             while (running) {
-                host.advance(System.nanoTime()) { input.ticCmd() }
+                val frameStart = System.nanoTime()
+                host.advance(frameStart) { input.ticCmd() }
                 val (fb, paletteIndex) = host.renderFrame()
                 blit(fb, paletteIndex)
                 val canvas: Canvas? = holder.lockCanvas()
                 if (canvas != null) {
                     try {
-                        val scale = minOf(canvas.width / 320f, canvas.height / 200f)
-                        val w = (320 * scale).toInt(); val h = (200 * scale).toInt()
-                        val left = (canvas.width - w) / 2; val top = (canvas.height - h) / 2
+                        host.surfaceWidth = canvas.width
+                        host.surfaceHeight = canvas.height
+                        paint.isFilterBitmap = host.displaySettings.smoothing
+                        val rect = host.presentationRect(canvas.width, canvas.height, fb)
                         canvas.drawColor(android.graphics.Color.BLACK)
-                        canvas.drawBitmap(bitmap, null, Rect(left, top, left + w, top + h), paint)
+                        bitmap?.let {
+                            canvas.drawBitmap(
+                                it, null,
+                                Rect(rect.left, rect.top,
+                                    rect.left + rect.width, rect.top + rect.height),
+                                paint)
+                        }
                     } finally {
                         holder.unlockCanvasAndPost(canvas)
                     }
                 }
+                // Frame-budget auto-fallback: sustained slow frames
+                // step the internal mode down (never up mid-session).
+                val frameMs = (System.nanoTime() - frameStart) / 1_000_000.0
+                if (frameMs > FrameBudget.DEFAULT_BUDGET_MS) {
+                    if (++slowFrames >= 60) {
+                        val downgraded = FrameBudget.downgrade(
+                            host.displaySettings.mode, frameMs)
+                        if (downgraded != host.displaySettings.mode) {
+                            host.displaySettings =
+                                host.displaySettings.copy(mode = downgraded)
+                        }
+                        slowFrames = 0
+                    }
+                } else slowFrames = 0
                 Thread.sleep(8)
             }
         }
     }
 
     private fun blit(fb: FrameBuffer, paletteIndex: Int) {
+        val current = bitmap
+        if (current == null || current.width != fb.width || current.height != fb.height) {
+            bitmap = Bitmap.createBitmap(fb.width, fb.height, Bitmap.Config.ARGB_8888)
+            argb = IntArray(fb.width * fb.height)
+        }
         val palettes = host.graphics?.palettes
         val palette: Palette? = palettes?.getOrNull(paletteIndex) ?: palettes?.firstOrNull()
         for (i in fb.pixels.indices) {
@@ -326,10 +405,13 @@ class EngineSurfaceView(
                 android.graphics.Color.rgb(palette.red(index), palette.green(index), palette.blue(index))
             }
         }
-        bitmap.setPixels(argb, 0, 320, 0, 0, 320, 200)
+        bitmap?.setPixels(argb, 0, fb.width, 0, 0, fb.width, fb.height)
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        host.surfaceWidth = width
+        host.surfaceHeight = height
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         running = false
@@ -338,20 +420,87 @@ class EngineSurfaceView(
     }
 }
 
+/** M11 gesture pads view: left half virtual stick, right half look
+ *  drag, multi-pointer tracked by pointer id. Buttons are Compose
+ *  press/release overlays in TouchOverlay. */
+class GesturePadView(
+    context: android.content.Context,
+    private val input: InputState,
+) : android.view.View(context) {
+    private var stickPointer = -1
+    private var lookPointer = -1
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = event.actionIndex
+                val x = event.getX(i); val y = event.getY(i)
+                if (x < width * 0.45f && stickPointer < 0) {
+                    stickPointer = event.getPointerId(i)
+                    input.stick.onDown(x, y)
+                } else if (lookPointer < 0) {
+                    lookPointer = event.getPointerId(i)
+                    input.lookPad.onDown(x)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    when (event.getPointerId(i)) {
+                        stickPointer -> input.stick.onMove(event.getX(i), event.getY(i))
+                        lookPointer -> input.lookPad.onMove(event.getX(i))
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                val id = event.getPointerId(event.actionIndex)
+                if (id == stickPointer) { stickPointer = -1; input.stick.onUp() }
+                if (id == lookPointer) { lookPointer = -1; input.lookPad.onUp() }
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    stickPointer = -1; lookPointer = -1
+                    input.stick.onUp(); input.lookPad.onUp()
+                    input.fireButton.releaseAll(); input.useButton.releaseAll()
+                }
+            }
+        }
+        return true
+    }
+}
+
 @Composable
 fun TouchOverlay(input: InputState, host: EngineHost) {
-    // Compose overlay zones are implemented as transparent buttons in
-    // the full shell; gestures normalize into InputState exactly like
-    // gamepad/keyboard. Left 45% = move pad, right = look drag,
-    // buttons = fire/use/weapon wheel (Codex Brain fps-input node).
+    // M11 gesture pads: full-screen stick/look view under
+    // press/release buttons (held state, never toggle-latched).
     Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { ctx -> GesturePadView(ctx, input) },
+            modifier = Modifier.fillMaxSize(),
+        )
         Column(Modifier.padding(16.dp)) {
-            Button(onClick = { input.fire = !input.fire }) { Text("FIRE") }
-            Button(onClick = { input.use = true }) { Text("USE") }
-            Button(onClick = { input.weaponSlot = (input.weaponSlot % 7) + 1 }) { Text("WEAPON") }
-            Button(onClick = { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }) { Text("MAP") }
+            PressButton("FIRE", input.fireButton)
+            PressButton("USE", input.useButton)
+            Button(onClick = { input.weaponSlot = (input.weaponSlot % 9) + 1 }) {
+                Text("WEAPON")
+            }
+            Button(onClick = { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }) {
+                Text("MAP")
+            }
         }
     }
+}
+
+@Composable
+fun PressButton(label: String, button: PadButton) {
+    Button(
+        onClick = {},
+        modifier = Modifier.pointerInput(button) {
+            detectTapGestures(onPress = {
+                button.onDown()
+                tryAwaitRelease()
+                button.onUp()
+            })
+        },
+    ) { Text(label) }
 }
 
 // Keep Intent import referenced for SAF result plumbing on older APIs.

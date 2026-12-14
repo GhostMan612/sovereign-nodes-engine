@@ -16,10 +16,28 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.4.0-m4"
+        versionName = "0.11.0-m11"
     }
     buildTypes {
-        release { isMinifyEnabled = true }
+        release {
+            // M11 R8 release: minify + shrink resources. Engine is
+            // pure Kotlin (no NDK/JNI, no .so), so 16 KB ELF page
+            // alignment is vacuous for native libs; verify APK zip
+            // alignment on laptop leg (zipalign -c -P 16 -v 4).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "android/proguard-rules.pro",
+            )
+        }
+    }
+    packaging {
+        jniLibs {
+            // No native libraries ship; keep legacy packaging off so
+            // any future .so is stored uncompressed + 16 KB aligned.
+            useLegacyPackaging = false
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

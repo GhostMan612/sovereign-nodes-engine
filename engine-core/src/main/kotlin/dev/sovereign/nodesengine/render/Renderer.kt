@@ -22,7 +22,10 @@ import kotlin.math.sqrt
  * Clean-room static software renderer (M1-4/5/6): BSP front-to-back
  * traversal, solid-segment column clipping, drawsegs, visplane
  * floors/ceilings/sky, masked mid-textures, static thing sprites.
- * Output is a 320x200 indexed framebuffer only.
+ * Output is an indexed framebuffer at a parameterized [Viewport]
+ * (M11): 320x200 retro reference by default — golden hashes hold —
+ * up to widescreen/native-capped modern modes. Focal scales with
+ * viewport height (vertical FOV constant); extra width is Hor+.
  *
  * Source log: docs/clean-room/SOURCE-LOG.md. Geometry, pegging flags,
  * F_SKY1 sky semantics, sprite naming/rotation, and light diminishing
@@ -66,10 +69,12 @@ private class Visplane(
     val rotationDeg: Double = 0.0,
     /** ID24 sector tint colormap lump name (M9). */
     val colormapName: String? = null,
+    val viewWidth: Int = 320,
+    val viewHeight: Int = 200,
 ) {
-    val top = IntArray(320) { 200 }
-    val bottom = IntArray(320) { -1 }
-    var minX = 320; var maxX = -1
+    val top = IntArray(viewWidth) { viewHeight }
+    val bottom = IntArray(viewWidth) { -1 }
+    var minX = viewWidth; var maxX = -1
 }
 
 private class MaskedColumn(
@@ -83,8 +88,6 @@ private class MaskedColumn(
 object Renderer {
     const val WIDTH = 320
     const val HEIGHT = 200
-    private const val FOCAL = 160.0
-    private const val HORIZON = 100.0
     private const val VIEW_HEIGHT = 41.0 // documented eye height above floor
 
     // Documented sprite prefixes for common thing types (subset; full
@@ -136,9 +139,10 @@ object Renderer {
     fun render(
         map: MapData, graphics: Graphics, camera: Camera,
         skyDefs: SkyDefs? = null, tic: Int = 0,
+        viewport: Viewport = Viewport.RETRO,
     ): FrameBuffer {
-        val fb = FrameBuffer()
-        val state = State(map, graphics, camera, fb, skyDefs, tic)
+        val fb = FrameBuffer(viewport.width, viewport.height)
+        val state = State(map, graphics, camera, fb, skyDefs, tic, viewport)
         state.run()
         return fb
     }
@@ -146,14 +150,21 @@ object Renderer {
     private class State(
         val map: MapData, val gfx: Graphics, val cam: Camera, val fb: FrameBuffer,
         val skyDefs: SkyDefs? = null, val tic: Int = 0,
+        val viewport: Viewport = Viewport.RETRO,
     ) {
+        // M11 parameterized geometry; at 320x200 these are exactly the
+        // M1 constants (focal 160, horizon 100), so goldens hold.
+        val width: Int get() = viewport.width
+        val height: Int get() = viewport.height
+        val focal: Double get() = viewport.focal
+        val horizon: Double get() = viewport.horizon
         val angleRad = Math.toRadians(cam.angleDegrees)
         val fwdX = cos(angleRad); val fwdY = sin(angleRad)
         val rightX = sin(angleRad); val rightY = -cos(angleRad)
         val eyeZ: Double = cam.eyeZ
             ?: ((map.sectorAt(cam.x.roundToInt(), cam.y.roundToInt())?.floorHeight ?: 0) + VIEW_HEIGHT)
-        val ceilingClip = IntArray(WIDTH) { -1 }
-        val floorClip = IntArray(WIDTH) { HEIGHT }
+        val ceilingClip = IntArray(width) { -1 }
+        val floorClip = IntArray(width) { height }
         val solidRanges = mutableListOf<IntRange>()
         val drawSegs = mutableListOf<DrawSeg>()
         val visplanes = mutableListOf<Visplane>()
@@ -172,7 +183,7 @@ object Renderer {
         }
 
         private fun fullySolid(): Boolean =
-            solidRanges.any { it.first <= 0 && it.last >= WIDTH - 1 }
+            solidRanges.any { it.first <= 0 && it.last >= width - 1 }
 
         private fun visitNode(index: Int) {
             if (fullySolid()) return
@@ -200,7 +211,7 @@ object Renderer {
 
         /** Screen y for a world height at a column scale. */
         private fun screenY(z: Double, scale: Double): Int =
-            (HORIZON - (z - eyeZ) * scale).roundToInt()
+            (horizon - (z - eyeZ) * scale).roundToInt()
 
         private fun shadeIndex(lightLevel: Int, depth: Double): Int {
             val base = (255 - lightLevel.coerceIn(0, 255)) / 16
@@ -266,10 +277,10 @@ object Renderer {
                 val clippedU = uA + t * (uB - uA)
                 if (a[0] < 1.0) { a = clipped; uA = clippedU } else { b = clipped; uB = clippedU }
             }
-            val sx1 = (WIDTH / 2 + FOCAL * a[1] / a[0]).roundToInt()
-            val sx2 = (WIDTH / 2 + FOCAL * b[1] / b[0]).roundToInt()
+            val sx1 = (width / 2 + focal * a[1] / a[0]).roundToInt()
+            val sx2 = (width / 2 + focal * b[1] / b[0]).roundToInt()
             if (sx1 >= sx2) return // back-facing or degenerate
-            val x1 = max(sx1, 0); val x2 = min(sx2 - 1, WIDTH - 1)
+            val x1 = max(sx1, 0); val x2 = min(sx2 - 1, width - 1)
             if (x1 > x2) return
 
             val closed = back == null ||
@@ -287,7 +298,7 @@ object Renderer {
                     val t = (x - sx1).toDouble() / (sx2 - sx1).toDouble()
                     val invDepth = (1.0 / a[0]) + t * (1.0 / b[0] - 1.0 / a[0])
                     val depth = 1.0 / invDepth
-                    val scale = FOCAL / depth
+                    val scale = focal / depth
                     val u = ((uA / a[0]) + t * (uB / b[0] - uA / a[0])) * depth
                     scales[x - x1] = scale
                     val clipTop = ceilingClip[x] + 1
@@ -324,7 +335,7 @@ object Renderer {
                         )
                         topClipArr[x - x1] = frontCeilY
                         bottomClipArr[x - x1] = frontFloorY - 1
-                        ceilingClip[x] = HEIGHT - 1
+                        ceilingClip[x] = height - 1
                         floorClip[x] = 0
                     } else {
                         val backCeilY = screenY(back.ceilingHeight.toDouble(), scale)
@@ -436,7 +447,8 @@ object Renderer {
             if (plane == null) {
                 plane = Visplane(height, flat, light, ceiling, sky,
                     sector.skyTexture, sector.skyFlipped, scrollX, scrollY,
-                    offsetX, offsetY, rotation, sector.colormapName)
+                    offsetX, offsetY, rotation, sector.colormapName,
+                    viewWidth = width, viewHeight = this.height)
                 visplanes += plane
             }
             if (top < plane.top[x]) plane.top[x] = top
@@ -463,11 +475,11 @@ object Renderer {
                     val top = plane.top[x]; val bottom = plane.bottom[x]
                     if (bottom < top) continue
                     for (y in top..bottom) {
-                        val dy = y - HORIZON
+                        val dy = y - horizon
                         if (dy == 0.0) continue
-                        val depth = FOCAL * (eyeZ - plane.height) / dy
+                        val depth = focal * (eyeZ - plane.height) / dy
                         if (depth <= 0) continue
-                        val lateral = (x - WIDTH / 2) / FOCAL * depth
+                        val lateral = (x - width / 2) / focal * depth
                         // Scroll offsets shift the sampled flat (M8-7);
                         // ID24 offset/rotation transform on top (M9).
                         var wx = cam.x + fwdX * depth + rightX * lateral -
@@ -513,7 +525,7 @@ object Renderer {
                 val top = plane.top[x]; val bottom = plane.bottom[x]
                 if (bottom < top) continue
                 val viewAngle = cam.angleDegrees +
-                    Math.toDegrees(atan((x - WIDTH / 2) / FOCAL))
+                    Math.toDegrees(atan((x - width / 2) / focal))
                 // Default sky wraps 360 degrees over 1024 texels
                 // (documented); SKYDEFS scale/scroll adjust from there.
                 val scaleX = skyDef?.scaleX ?: 1.0
@@ -530,11 +542,11 @@ object Renderer {
                 if (plane.skyFlipped) u = skyTex.width - 1 - u
                 for (y in top..bottom) {
                     val v = if (skyDef == null) {
-                        (y * skyTex.height / HEIGHT).coerceIn(0, skyTex.height - 1)
+                        (y * skyTex.height / height).coerceIn(0, skyTex.height - 1)
                     } else {
                         // Midpoint 100 default; scroll/scale per spec
                         // shape (units labeled approximation).
-                        val vv = skyDef.mid + (y - HEIGHT / 2) * skyDef.scaleY +
+                        val vv = skyDef.mid + (y - height / 2) * skyDef.scaleY * 200.0 / height +
                             skyDef.scrollY * tic
                         floorMod(floor(vv).toInt(), skyTex.height)
                     }
@@ -548,7 +560,7 @@ object Renderer {
                             floor(viewAngle / 360.0 * 1024.0 * fg.scaleX +
                                 fg.scrollX * tic).toInt(), fgTex.width)
                         val fv = floorMod(
-                            floor(fg.mid + (y - HEIGHT / 2) * fg.scaleY +
+                            floor(fg.mid + (y - height / 2) * fg.scaleY * 200.0 / height +
                                 fg.scrollY * tic).toInt(), fgTex.height)
                         if (!fgTex.isTransparent(fu, fv)) {
                             fb[x, y] = fgTex.pixel(fu, fv)
@@ -597,15 +609,15 @@ object Renderer {
             surface: Surface, mirrored: Boolean, depth: Double,
             lateral: Double, floorZ: Double, light: Int,
         ) {
-            val scale = FOCAL / depth
-            val centerX = WIDTH / 2 + FOCAL * lateral / depth
+            val scale = focal / depth
+            val centerX = width / 2 + focal * lateral / depth
             val leftX = centerX - surface.leftOffset * scale
-            val topY = HORIZON - (floorZ + surface.topOffset - eyeZ) * scale
+            val topY = horizon - (floorZ + surface.topOffset - eyeZ) * scale
             val shade = shadeIndex(light, depth)
             val xStart = max(floor(leftX).toInt(), 0)
-            val xEnd = min((leftX + surface.width * scale).roundToInt() - 1, WIDTH - 1)
+            val xEnd = min((leftX + surface.width * scale).roundToInt() - 1, width - 1)
             for (x in xStart..xEnd) {
-                var clipTop = 0; var clipBottom = HEIGHT - 1
+                var clipTop = 0; var clipBottom = height - 1
                 for (ds in drawSegs) {
                     if (x !in ds.x1..ds.x2) continue
                     val dsScale = ds.scales[x - ds.x1]

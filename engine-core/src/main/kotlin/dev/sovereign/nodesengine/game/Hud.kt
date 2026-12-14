@@ -7,6 +7,7 @@ import dev.sovereign.nodesengine.core.SbarDef
 import dev.sovereign.nodesengine.core.SbarElement
 import dev.sovereign.nodesengine.core.SbarElementType
 import dev.sovereign.nodesengine.render.FrameBuffer
+import dev.sovereign.nodesengine.render.OverlayScaler
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.Surface
@@ -122,6 +123,17 @@ object Hud {
         if (sim.hudMessageTics > 0 && sim.hudMessage.isNotEmpty()) {
             drawText(fb, 4, 4, sim.hudMessage.take(60), YELLOW)
         }
+    }
+
+    /** M11: status bar anchored into a modern viewport (bar strip
+     *  scaled by height, centered; widescreen sides stay 3D view). */
+    fun drawStatusBarAnchored(fb: FrameBuffer, sim: Simulator, graphics: Graphics?) {
+        if (fb.width == 320 && fb.height == 200) {
+            drawStatusBar(fb, sim, graphics); return
+        }
+        val overlay = FrameBuffer()
+        drawStatusBar(overlay, sim, graphics)
+        OverlayScaler.anchorStatusBar(overlay, fb, SbarLayout.BAR_Y)
     }
 
     fun currentAmmo(sim: Simulator): Int = when (sim.currentWeapon) {
@@ -458,6 +470,25 @@ class AutomapState(
 }
 
 object Automap {
+    /** M11: automap full-bleed into a modern viewport. */
+    fun drawScaled(fb: FrameBuffer, sim: Simulator, state: AutomapState) {
+        if (fb.width == 320 && fb.height == 200) { draw(fb, sim, state); return }
+        val overlay = FrameBuffer()
+        draw(overlay, sim, state)
+        // Bar strip is drawn separately anchored by the host; scale
+        // only the map area (0..BAR_Y) to the full viewport height
+        // above the anchored bar.
+        val barH = (32.0 * fb.height / 200).toInt()
+        val mapH = fb.height - barH
+        for (dy in 0 until mapH) {
+            val sy = dy * SbarLayout.BAR_Y / mapH
+            for (dx in 0 until fb.width) {
+                val sx = dx * 320 / fb.width
+                fb[dx, dy] = overlay[sx, sy]
+            }
+        }
+    }
+
     fun draw(fb: FrameBuffer, sim: Simulator, state: AutomapState) {
         Hud.fillRect(fb, 0, 0, 320, SbarLayout.BAR_Y, 0)
         val revealAll = sim.automapRevealAll || sim.powerupTics.containsKey("automap")
@@ -572,6 +603,29 @@ object Screens {
         centered(fb, 40, "CAST OF CHARACTERS", Hud.RED, scale = 2)
         val name = FinaleText.CAST.getOrElse(index) { "" }
         centered(fb, 100, name.uppercase(), Hud.YELLOW, scale = 2)
+    }
+
+    /** M11 trophy surface: named-elite case (11 champions + 21
+     *  branch wardens), claimed marked, never hidden. Two columns,
+     *  paged by [page] (16 rows/page). */
+    fun drawTrophyCase(fb: FrameBuffer, position: CampaignPosition, page: Int = 0) {
+        Hud.fillRect(fb, 0, 0, 320, 200, 0)
+        centered(fb, 10, "TROPHY CASE", Hud.RED, scale = 2)
+        val case = position.trophyCase()
+        val claimed = case.count { it.second }
+        centered(fb, 26, "$claimed / ${case.size} CLAIMED", Hud.YELLOW)
+        val perPage = 32
+        val pages = maxOf(1, (case.size + perPage - 1) / perPage)
+        val slice = case.drop((page % pages) * perPage).take(perPage)
+        slice.forEachIndexed { i, (name, got) ->
+            val col = i / 16
+            val row = i % 16
+            val x = 8 + col * 160
+            val y = 40 + row * 9
+            Hud.drawText(fb, x, y, if (got) "*" else "-", if (got) Hud.YELLOW else Hud.DIM)
+            Hud.drawText(fb, x + 8, y, name.uppercase().take(36), if (got) Hud.INK else Hud.DIM)
+        }
+        centered(fb, 188, "PAGE ${page % pages + 1}/$pages", Hud.DIM)
     }
 
     private fun centered(fb: FrameBuffer, y: Int, text: String, color: Int, scale: Int = 1) {

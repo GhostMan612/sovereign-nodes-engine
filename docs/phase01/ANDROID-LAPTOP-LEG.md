@@ -1,12 +1,13 @@
-# Android Laptop/Device Leg (M4-8)
+# Android Laptop/Device Leg (M4-8, updated M11)
 
 Honest state: the Android shell in `app-android/android/` is
-code-complete (Compose menus, SurfaceView indexed-framebuffer blit
-with PLAYPAL palette shifts, SAF WAD import to `filesDir/wads/`,
-touch overlay, gamepad/keyboard/mouse to TicCmd, DataStore settings,
-lifecycle pause with accumulator reset) but **not compiled**: the
-build VM has no Android SDK and no APK was produced. Nothing here is
-claimed verified until these steps run on Glenn's Latitude / devices.
+code-complete (Compose menus incl. trophy case, SurfaceView indexed
+blit at modern display viewports with integer upscale/aspect
+correction, SAF import wizard, gesture pads, gamepad/keyboard/mouse
+to TicCmd, DataStore settings incl. display, lifecycle pause,
+audio focus) but **not compiled**: the build VM has no Android SDK
+and no APK was produced. Nothing here is claimed verified until
+these steps run on Glenn's Latitude / devices.
 
 ## Build (Latitude, Windows 11 + WSL2 Ubuntu 24.04 or Android Studio)
 
@@ -20,11 +21,18 @@ cd ~/workspace/repos/sovereign-nodes-engine   # or laptop clone
 git checkout feat/phase01-m0-kotlin-doom-scaffold
 cp app-android/android/build.gradle.kts.template app-android/build.gradle.kts
 
-# 3. Build public flavor debug APK (Freedoom + import wizard):
+# 3. Unit tests + public flavor debug APK (Freedoom + import wizard):
+./gradlew test
 ./gradlew :app-android:assemblePublicDebug
 
 # 4. Personal flavor (owner's own WADs only, never committed/shared):
 ./gradlew :app-android:assemblePersonalDebug
+
+# 5. M11 R8 release + 16 KB alignment check (pure Kotlin, no .so;
+#    zip alignment must still verify):
+./gradlew :app-android:assemblePublicRelease
+zipalign -c -P 16 -v 4 \
+  app-android/build/outputs/apk/public/release/app-public-release-unsigned.apk
 ```
 
 Notes: root `build.gradle.kts` declares only the Kotlin JVM plugin;
@@ -33,6 +41,8 @@ the Android module template declares AGP 8.7.3 + Kotlin Android
 AGP/Kotlin-Android plugins in the version catalog instead, move the
 versions there — do not change engine modules. minSdk 26,
 targetSdk/compileSdk 36, applicationId `dev.sovereign.nodesengine`.
+Release build type: R8 minify + shrinkResources +
+`android/proguard-rules.pro`; legacy JNI packaging off.
 
 ## Device acceptance (Moto G 5G 2025 Android 16, BLU View 5)
 
@@ -42,13 +52,15 @@ adb shell am start -n dev.sovereign.nodesengine/dev.sovereign.nodesengine.app.Ma
 ```
 
 Checklist:
-- [ ] Title -> menu -> chapter -> skill -> E1M1 plays (import freedoom1.wad via SAF first)
-- [ ] Touch move/look/fire/use/weapon; gamepad sticks + triggers; keyboard WASD
-- [ ] Status bar + face + palette flash on damage; Tab/button automap
-- [ ] Pause/resume (home button) with no sim jump; rotation keeps state
-- [ ] Quicksave/quickload buttons restore exact position/health
+- [ ] Title -> menu -> chapter -> skill -> E1M1 plays (import freedoom1.wad via SAF wizard first; classification line shows kind/game/maps)
+- [ ] Gesture pads: left stick move/strafe, right drag look, FIRE/USE held (not toggled), weapon/map buttons; gamepad sticks + triggers; keyboard WASD
+- [ ] Display modes cycle RETRO/HD640/HD960/NATIVE; widescreen Hor+ (no vert crop); Classic retro default, Continuous modern; strict 320x200; settings persist across restart (DataStore)
+- [ ] Frame budget per mode on Moto G + BLU (record ms/frame; auto-downgrade after sustained >16.7 ms); interpolation smoothness + input latency feel
+- [ ] Status bar anchored in widescreen; automap full-bleed; trophy case from main menu
+- [ ] Pause/resume (home button) with no sim jump; rotation keeps state; audio focus loss/gain
+- [ ] Quicksave/quickload restore exact position/health
 - [ ] E1M1 exit -> intermission -> E1M2 with shotgun carried
 - [ ] Frame rate: 35 tics/sec sustained, no catch-up spiral after pause
 
 Report results back for the QA D15 record; failures are bugs against
-M4-8, not silently waived.
+M11, not silently waived.

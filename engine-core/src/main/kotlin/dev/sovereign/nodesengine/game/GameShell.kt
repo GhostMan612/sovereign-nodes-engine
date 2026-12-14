@@ -38,7 +38,7 @@ data class FrontDoorConfig(
 
 enum class GamePhase {
     TITLE, MAIN_MENU, CHAPTER_SELECT, SKILL_SELECT, PLAYING, PAUSED,
-    AUTOMAP, INTERMISSION, FINALE, CAST, QUIT_CONFIRM, ATTRACT,
+    AUTOMAP, INTERMISSION, FINALE, CAST, QUIT_CONFIRM, ATTRACT, TROPHIES,
 }
 
 enum class MenuAction {
@@ -142,7 +142,7 @@ class GameStateMachine(
 
     val mainMenuItems: List<String>
         get() = when (config.door) {
-            FrontDoor.CAMPAIGN -> listOf("NEW GAME", "CHAPTER SELECT", "LOAD GAME", "OPTIONS", "QUIT")
+            FrontDoor.CAMPAIGN -> listOf("NEW GAME", "CHAPTER SELECT", "TROPHIES", "LOAD GAME", "OPTIONS", "QUIT")
             FrontDoor.ENGINE -> listOf("LOAD WAD", "PROFILE", "LOAD GAME", "OPTIONS", "QUIT")
         }
 
@@ -156,6 +156,7 @@ class GameStateMachine(
                 when (mainMenuItems[menuCursor]) {
                     "NEW GAME", "LOAD WAD" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
                     "CHAPTER SELECT" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    "TROPHIES" -> phase = GamePhase.TROPHIES
                     "QUIT" -> phase = GamePhase.QUIT_CONFIRM
                     else -> Unit // LOAD GAME / OPTIONS / PROFILE: host panels
                 }
@@ -198,6 +199,9 @@ class GameStateMachine(
             }
             GamePhase.CAST -> if (action == MenuAction.CONFIRM || action == MenuAction.BACK) {
                 phase = GamePhase.TITLE
+            }
+            GamePhase.TROPHIES -> if (action == MenuAction.CONFIRM || action == MenuAction.BACK) {
+                phase = GamePhase.MAIN_MENU
             }
             GamePhase.QUIT_CONFIRM -> when (action) {
                 MenuAction.CONFIRM -> phase = GamePhase.TITLE
