@@ -90,6 +90,9 @@ object SyntheticMapWad {
             "SKYP" to picture(256, 128, 0, 0) { x, y -> (x / 4 + y / 2) % 256 },
             "F_START" to ByteArray(0),
             "FLOOR1" to flat { x, y -> if (((x shr 3) + (y shr 3)) % 2 == 0) 40 else 50 },
+            "NUKAGE1" to flat { _, _ -> 100 },
+            "NUKAGE2" to flat { _, _ -> 110 },
+            "NUKAGE3" to flat { _, _ -> 120 },
             "CEIL1" to flat { _, _ -> 60 },
             "F_SKY1" to flat { _, _ -> 0 },
             "F_END" to ByteArray(0),
@@ -105,6 +108,7 @@ object SyntheticMapWad {
     private data class Line(
         val v1: Int, val v2: Int, val flags: Int = 0,
         val side0: Int, val side1: Int = -1,
+        val special: Int = 0, val tag: Int = 0,
     )
     private data class Side(
         val upper: String = "-", val lower: String = "-",
@@ -113,6 +117,7 @@ object SyntheticMapWad {
     private data class Sect(
         val floor: Int, val ceil: Int, val floorFlat: String = "FLOOR1",
         val ceilFlat: String = "CEIL1", val light: Int = 255,
+        val special: Int = 0, val tag: Int = 0,
     )
 
     private fun mapLumps(
@@ -130,7 +135,7 @@ object SyntheticMapWad {
         "LINEDEFS" to lump {
             lines.forEach { l ->
                 le16(this, l.v1); le16(this, l.v2); le16(this, l.flags)
-                le16(this, 0); le16(this, 0); le16(this, l.side0)
+                le16(this, l.special); le16(this, l.tag); le16(this, l.side0)
                 le16(this, if (l.side1 < 0) 0xFFFF else l.side1)
             }
         },
@@ -149,7 +154,7 @@ object SyntheticMapWad {
             sectors.forEach { s ->
                 le16(this, s.floor); le16(this, s.ceil)
                 name8(this, s.floorFlat); name8(this, s.ceilFlat)
-                le16(this, s.light); le16(this, 0); le16(this, 0)
+                le16(this, s.light); le16(this, s.special); le16(this, s.tag)
             }
         },
         "REJECT" to ByteArray(1),
@@ -157,7 +162,7 @@ object SyntheticMapWad {
     )
 
     /** Square room, walls wound so side0 faces the interior. */
-    fun room(ceiling: Int = 128, eastFlags: Int = 0): ByteArray {
+    fun room(ceiling: Int = 128, eastFlags: Int = 0, floorFlat: String = "FLOOR1", sectorSpecial: Int = 0): ByteArray {
         // v0 NW(-128,128) v1 NE(128,128) v2 SE(128,-128) v3 SW(-128,-128)
         val vertexes = listOf(-128 to 128, 128 to 128, 128 to -128, -128 to -128)
         val lines = listOf(
@@ -170,7 +175,7 @@ object SyntheticMapWad {
         val segs = lines.mapIndexed { i, l -> intArrayOf(l.v1, l.v2, 0, i, 0, 0) }
         return SyntheticWad.build(
             lumps = graphicsLumps() + mapLumps(
-                vertexes, lines, sides, listOf(Sect(0, ceiling)),
+                vertexes, lines, sides, listOf(Sect(0, ceiling, floorFlat = floorFlat, special = sectorSpecial)),
                 segs, listOf(4 to 0), emptyList(),
                 listOf(intArrayOf(0, 0, 0, 1, 7)),
             )
@@ -257,4 +262,85 @@ object SyntheticMapWad {
             )
         )
     }
+
+    /**
+     * Three rooms west->east: west x[-128,128], middle x[128,160],
+     * east x[160,384]. Middle sector parameterized for door/lift/
+     * teleport fixtures. Player starts at origin facing east.
+     */
+    fun threeRoom(
+        midFloor: Int = 0, midCeil: Int = 0, midTag: Int = 0,
+        dividerSpecial: Int = 1, dividerTag: Int = 0,
+        eastDividerSpecial: Int = 0, eastDividerTag: Int = 0,
+        eastTag: Int = 0, eastWallSpecial: Int = 0,
+        extraThings: List<IntArray> = emptyList(),
+    ): ByteArray {
+        val vertexes = listOf(
+            -128 to 128, 128 to 128, 160 to 128, 384 to 128,
+            384 to -128, 160 to -128, 128 to -128, -128 to -128,
+        )
+        val lines = listOf(
+            Line(1, 6, 4, side0 = 0, side1 = 1, special = dividerSpecial, tag = dividerTag),
+            Line(6, 7, 0, side0 = 2),
+            Line(7, 0, 0, side0 = 3),
+            Line(0, 1, 0, side0 = 4),
+            Line(2, 5, 4, side0 = 5, side1 = 6, special = eastDividerSpecial, tag = eastDividerTag),
+            Line(5, 6, 0, side0 = 7),
+            Line(4, 5, 0, side0 = 8),
+            Line(3, 4, 0, side0 = 9, special = eastWallSpecial),
+            Line(2, 3, 0, side0 = 10),
+            Line(1, 2, 0, side0 = 11),
+        )
+        val sides = listOf(
+            Side(sector = 0), Side(sector = 1), Side(sector = 0), Side(sector = 0),
+            Side(sector = 0), Side(sector = 1), Side(sector = 2), Side(sector = 1),
+            Side(sector = 2), Side(sector = 2), Side(sector = 2), Side(sector = 1),
+        )
+        val sectors = listOf(
+            Sect(0, 128),
+            Sect(midFloor, midCeil, tag = midTag),
+            Sect(0, 128, tag = eastTag),
+        )
+        val segs = listOf(
+            intArrayOf(1, 6, 0, 0, 0, 0), intArrayOf(6, 7, 0, 1, 0, 0),
+            intArrayOf(7, 0, 0, 2, 0, 0), intArrayOf(0, 1, 0, 3, 0, 0),
+            intArrayOf(6, 1, 0, 0, 1, 0), intArrayOf(2, 5, 0, 4, 0, 0),
+            intArrayOf(5, 6, 0, 5, 0, 0), intArrayOf(1, 2, 0, 9, 0, 0),
+            intArrayOf(5, 2, 0, 4, 1, 0), intArrayOf(4, 5, 0, 6, 0, 0),
+            intArrayOf(3, 4, 0, 7, 0, 0), intArrayOf(2, 3, 0, 8, 0, 0),
+        )
+        // Node0 partition x=128 (left=west ss0, right=door ss1);
+        // Node1 (root) partition x=160 (left=node0, right=east ss2).
+        val nodes = listOf(
+            intArrayOf(128, -128, 0, 256, 128, -128, 128, 160, 128, -128, -128, 128, 0x8001, 0x8000),
+            intArrayOf(160, -128, 0, 256, 128, -128, 160, 384, 128, -128, -128, 160, 0x8002, 0),
+        )
+        return SyntheticWad.build(
+            lumps = graphicsLumps() + mapLumps(
+                vertexes, lines, sides, sectors, segs,
+                listOf(4 to 0, 4 to 4, 4 to 8), nodes,
+                listOf(intArrayOf(0, 0, 0, 1, 7)) + extraThings,
+            )
+        )
+    }
+
+    /** Manual door (special 1) between west and east rooms. */
+    fun door(): ByteArray = threeRoom(midCeil = 0, dividerSpecial = 1)
+
+    /** Key door (special 26, blue) between west and east rooms. */
+    fun keyDoor(): ByteArray = threeRoom(midCeil = 0, dividerSpecial = 26)
+
+    /** Lift sector floor 64, SR lift (62) on divider, tag 1. */
+    fun lift(): ByteArray = threeRoom(
+        midFloor = 64, midCeil = 128, midTag = 1,
+        dividerSpecial = 62, dividerTag = 1,
+    )
+
+    /** Walk-over teleport (39, tag 7) to dest thing in east sector;
+     *  exit switch (11) on east wall. */
+    fun teleportExit(): ByteArray = threeRoom(
+        midCeil = 128, dividerSpecial = 39, dividerTag = 7,
+        eastTag = 7, eastWallSpecial = 11,
+        extraThings = listOf(intArrayOf(256, 0, 0, 14, 7)),
+    )
 }

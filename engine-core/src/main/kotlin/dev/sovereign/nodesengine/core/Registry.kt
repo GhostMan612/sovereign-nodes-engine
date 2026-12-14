@@ -26,7 +26,46 @@ data class ThingDefinition(
 
 data class WeaponDefinition(val id: WeaponId, val name: String, val slot: Int)
 
-data class LinedefSpecial(val number: Int, val name: String, val id24: Boolean = false)
+/** How a linedef special is triggered (documented W/S/D/G prefixes). */
+enum class SpecialTrigger { USE, WALK, SHOOT, PUSH }
+
+/** What a linedef special does; behavior lives in the simulator, the
+ *  number->behavior mapping is registry data (vanilla or Sovereign). */
+enum class SpecialKind {
+    DOOR, LIFT, FLOOR_MOVE, CEILING_MOVE, STAIRS, CRUSHER, TELEPORT,
+    EXIT_NORMAL, EXIT_SECRET, LIGHT_SET, SCROLL, NONE,
+}
+
+enum class KeyColor { BLUE, YELLOW, RED }
+
+/** Target-height rule for floor/ceiling movers (documented descriptions). */
+enum class MoveTarget {
+    LOWEST_NEIGHBOR_FLOOR, HIGHEST_NEIGHBOR_FLOOR, NEXT_HIGHER_FLOOR,
+    LOWEST_NEIGHBOR_CEILING, HIGHEST_NEIGHBOR_CEILING,
+    FLOOR_PLUS, CEILING_MINUS, ABOVE_HIGHEST_FLOOR, BELOW_LOWEST_CEILING,
+    SHORTEST_LOWER_TEXTURE,
+}
+
+data class LinedefSpecial(
+    val number: Int,
+    val name: String,
+    val id24: Boolean = false,
+    val trigger: SpecialTrigger = SpecialTrigger.USE,
+    val kind: SpecialKind = SpecialKind.NONE,
+    val repeatable: Boolean = true,
+    val key: KeyColor? = null,
+    /** Mover speed, map units per tic (fixed-point raw). */
+    val speedRaw: Int = 2 shl 16,
+    /** Wait at destination before returning; -1 = stay. */
+    val waitTics: Int = -1,
+    val target: MoveTarget = MoveTarget.LOWEST_NEIGHBOR_FLOOR,
+    /** Height delta for FLOOR_PLUS / CEILING_MINUS / offsets, map units. */
+    val amount: Int = 0,
+    /** True: target sectors are those with the line's tag; false: the
+     *  sector behind the line (manual doors). */
+    val tagged: Boolean = true,
+    val monstersOnly: Boolean = false,
+)
 data class SectorSpecial(val number: Int, val name: String)
 
 class Registry<T, K>(private val key: (T) -> K) {

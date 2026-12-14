@@ -20,4 +20,17 @@
 | Light diminishing | COLORMAP ramp documented; exact index formula is our approximation, labeled in code |
 | Fixed-point/trig tables | Generated from kotlin.math formulas at init; no copied tables |
 
-No GPL Doom source was consulted for any M0 or M1 code.
+| Ticcmd fields/ranges (walk 25/run 50, strafe 24/40), 35 tics/sec | DoomWiki demo format + gameplay articles |
+| Player radius 16, height 56, view height 41, step height 24 | DoomWiki player/gameplay tables |
+| Terminal speeds ~8.3 walk / ~16.7 run units/tic | DoomWiki movement article; thrust/friction tuned to match, labeled approximation in code |
+| Linedef flags (impassable 0x0001, block-monsters 0x0002, two-sided 0x0004) | Unofficial Doom Specs linedef section |
+| Linedef special numbers 1-137, triggers W/S/D/G, once/repeatable, described effects | DoomWiki linedef type tables (prose) |
+| Door wait ~150 tics, lift wait ~105 tics, mover speeds | Documented approximations in code; exact constants are D5 territory |
+| Sector special types (blink/flicker/oscillate/damage percents) | DoomWiki sector type tables |
+| Animated flat/texture sequences, ~8 tics/frame | DoomWiki animation tables (subset) |
+| BLOCKMAP cell format (128-unit cells, offset table, 0xFFFF terminator, dummy 0) | Unofficial Doom Specs BLOCKMAP section |
+| Teleport destination thing type 14, player start type 1, skill flag bits | Unofficial Doom Specs THINGS section |
+| Closed-door face on upper texture | Observed from Freedoom sidedef data + documented door construction |
+| RNG, tic-stream format, goto controller | Original to this engine |
+
+No GPL Doom source was consulted for any M0, M1, or M2 code.

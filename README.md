@@ -25,3 +25,18 @@ golden-frame fixtures and Freedoom 0.13.0 start views (E1M1/MAP01;
 Freedoom data not committed). No movement/playsim yet (M2/M3);
 app-android remains a placeholder. Verification:
 `docs/phase01/M1-VERIFICATION.md`.
+
+## Phase 01 — M2 (walkable engine)
+M2 adds the deterministic playsim on the M0/M1 branch: 35-tic fixed-step
+simulation with ticcmd record/replay (bit-exact state hash), fixed-point
+player physics, BLOCKMAP-accelerated collision, registry-driven vanilla
+linedef specials (doors/lifts/floors/ceilings/teleports/exits, table
+1-137 as data in `engine-vanilla`), sector light specials, animated
+flats/textures, scrolling walls, `tools-wad walk <wad> <map> <script>
+<outdir>` headless walkthroughs, and a desktop dev viewer
+(`tools-wad view <wad> <map>`, WASD/QE/F/Shift; laptop leg unverified on
+the build VM). Verified on synthetic fixtures (48/48 tests) and a
+scripted Freedoom 0.13.0 E1M1 walkthrough through a manual door
+(Freedoom data not committed). No combat/monster AI yet (M3);
+app-android remains a placeholder. Verification:
+`docs/phase01/M2-VERIFICATION.md`.

@@ -10,6 +10,7 @@ kotlin {
 }
 dependencies {
     implementation(project(":engine-core"))
+    implementation(project(":engine-vanilla"))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

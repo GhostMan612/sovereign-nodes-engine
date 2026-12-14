@@ -1,0 +1,229 @@
+package dev.sovereign.nodesengine.sim
+
+import dev.sovereign.nodesengine.core.EngineRegistries
+import dev.sovereign.nodesengine.core.KeyColor
+import dev.sovereign.nodesengine.core.LinedefSpecial
+import dev.sovereign.nodesengine.core.SpecialKind
+import dev.sovereign.nodesengine.core.SpecialTrigger
+import dev.sovereign.nodesengine.render.Renderer
+import dev.sovereign.nodesengine.render.SyntheticMapWad
+import dev.sovereign.nodesengine.wad.Graphics
+import dev.sovereign.nodesengine.wad.MapLoader
+import dev.sovereign.nodesengine.wad.MapResult
+import dev.sovereign.nodesengine.wad.WadParser
+import dev.sovereign.nodesengine.wad.WadResult
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import kotlin.math.abs
+
+/**
+ * M2 acceptance tests. Vanilla specials are registered here as a small
+ * subset through the same registry API engine-vanilla uses (full table
+ * verified in engine-vanilla tests).
+ */
+class SimulatorTest {
+    private fun registries(): EngineRegistries {
+        val r = EngineRegistries()
+        fun reg(
+            n: Int, trigger: SpecialTrigger, kind: SpecialKind, repeatable: Boolean,
+            speed: Int = 2 shl 16, wait: Int = -1, tagged: Boolean = true,
+            key: KeyColor? = null,
+        ) = r.linedefSpecials.register(
+            LinedefSpecial(n, "test$n", false, trigger, kind, repeatable, key,
+                speed, wait, tagged = tagged)
+        )
+        reg(1, SpecialTrigger.USE, SpecialKind.DOOR, true, wait = 150, tagged = false)
+        reg(26, SpecialTrigger.USE, SpecialKind.DOOR, true, wait = 150, tagged = false, key = KeyColor.BLUE)
+        reg(62, SpecialTrigger.USE, SpecialKind.LIFT, true, speed = 4 shl 16, wait = 105)
+        reg(39, SpecialTrigger.WALK, SpecialKind.TELEPORT, false)
+        reg(11, SpecialTrigger.USE, SpecialKind.EXIT_NORMAL, false)
+        return r
+    }
+
+    private fun sim(wadBytes: ByteArray, seed: Int = 42): Simulator {
+        val wad = (WadParser.parse(wadBytes) as WadResult.Ok).wad
+        val map = (MapLoader.load(wad, "E1M1") as MapResult.Ok).map
+        return Simulator(map, registries(), seed)
+    }
+
+    private fun run(sim: Simulator, tics: Int, cmd: TicCmd) = repeat(tics) { sim.tick(cmd) }
+
+    @Test
+    fun `M2-1 replay is bit-exact over 10k tics and stream round-trips`() {
+        val rng = DeterministicRng(7)
+        val cmds = List(10_000) {
+            TicCmd(
+                forward = rng.nextInt(101) - 50,
+                side = rng.nextInt(81) - 40,
+                turn = rng.nextInt(601) - 300,
+                buttons = if (rng.nextInt(50) == 0) TicCmd.BUTTON_USE else 0,
+            )
+        }
+        val encoded = TicStream.encode(42, cmds)
+        val decoded = TicStream.decode(encoded) as TicStream.Result.Ok
+        assertEquals(42, decoded.seed)
+        assertEquals(cmds.map { it.clamped() }, decoded.cmds)
+
+        val a = sim(SyntheticMapWad.door(), decoded.seed)
+        val b = sim(SyntheticMapWad.door(), decoded.seed)
+        decoded.cmds.forEach { a.tick(it); b.tick(it) }
+        assertEquals(a.stateHash(), b.stateHash())
+        assertEquals(10_000, a.tic)
+    }
+
+    @Test
+    fun `M2-2 run reaches documented top speed band, walk slower`() {
+        val runSim = sim(SyntheticMapWad.corridor())
+        run(runSim, 35, TicCmd(forward = 50))
+        val runSpeed = runSim.momXRaw / 65536.0
+        assertTrue(runSpeed in 14.0..18.0, "run speed $runSpeed")
+        assertTrue(runSim.xUnits > 250.0, "x ${runSim.xUnits}")
+
+        val walkSim = sim(SyntheticMapWad.corridor())
+        run(walkSim, 35, TicCmd(forward = 25))
+        val walkSpeed = walkSim.momXRaw / 65536.0
+        assertTrue(walkSpeed in 6.5..10.0, "walk speed $walkSpeed")
+    }
+
+    @Test
+    fun `M2-2 turning and head bob are deterministic`() {
+        val a = sim(SyntheticMapWad.room())
+        val b = sim(SyntheticMapWad.room())
+        repeat(35) { a.tick(TicCmd(forward = 50, turn = 100)); b.tick(TicCmd(forward = 50, turn = 100)) }
+        assertEquals(a.stateHash(), b.stateHash())
+        assertEquals(a.viewZRaw(), b.viewZRaw())
+        assertTrue(abs(a.angleDegrees - 35.0) < 0.5, "angle ${a.angleDegrees}")
+    }
+
+    @Test
+    fun `M2-3 walls block and slide, player stays in room under fuzz`() {
+        val s = sim(SyntheticMapWad.room())
+        run(s, 200, TicCmd(forward = 50))
+        assertTrue(s.xUnits <= 128.0 - Simulator.PLAYER_RADIUS + 1.0, "x ${s.xUnits}")
+        assertTrue(s.xUnits > 100.0)
+
+        val rng = DeterministicRng(99)
+        val fuzz = sim(SyntheticMapWad.step())
+        repeat(10_000) {
+            fuzz.tick(
+                TicCmd(
+                    forward = rng.nextInt(101) - 50,
+                    side = rng.nextInt(81) - 40,
+                    turn = rng.nextInt(1201) - 600,
+                )
+            )
+            assertTrue(fuzz.xUnits in -128.0..384.0, "x escaped: ${fuzz.xUnits}")
+            assertTrue(fuzz.yUnits in -128.0..128.0, "y escaped: ${fuzz.yUnits}")
+        }
+    }
+
+    @Test
+    fun `M2-3 step up 32 is blocked, step fixture floor is higher`() {
+        // Step fixture east floor is 32 > STEP_HEIGHT 24: divider blocks.
+        val s = sim(SyntheticMapWad.step())
+        run(s, 200, TicCmd(forward = 50))
+        assertTrue(s.xUnits < 128.0, "climbed 32 step: x=${s.xUnits}")
+    }
+
+    @Test
+    fun `M2-4 manual door opens on use, player walks through, door closes`() {
+        val s = sim(SyntheticMapWad.door())
+        run(s, 60, TicCmd(forward = 50)) // up against the closed door
+        assertTrue(s.xUnits < 128.0, "through closed door: ${s.xUnits}")
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        run(s, 80, TicCmd.EMPTY) // door rises 2 u/tic to 124
+        assertTrue(s.sectors[1].ceilRaw shr 16 >= 100, "door ceil ${s.sectors[1].ceilRaw shr 16}")
+        run(s, 120, TicCmd(forward = 50))
+        assertTrue(s.xUnits > 160.0, "did not get through door: ${s.xUnits}")
+        assertTrue(s.events.any { it is Simulator.Event.SpecialActivated })
+    }
+
+    @Test
+    fun `M2-4 key door reports locked without key, opens with key`() {
+        val s = sim(SyntheticMapWad.keyDoor())
+        run(s, 60, TicCmd(forward = 50))
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        assertTrue(s.events.any { it is Simulator.Event.LockedDoor })
+        run(s, 40, TicCmd.EMPTY)
+        assertEquals(0, s.sectors[1].ceilRaw)
+        s.keysHeld += KeyColor.BLUE
+        s.tick(TicCmd.EMPTY)
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        run(s, 40, TicCmd.EMPTY)
+        assertTrue(s.sectors[1].ceilRaw > 0)
+    }
+
+    @Test
+    fun `M2-4 lift lowers on use and carries player back up`() {
+        val s = sim(SyntheticMapWad.lift())
+        run(s, 40, TicCmd(forward = 50))
+        assertTrue(s.xUnits < 128.0, "climbed 64 lift wall: ${s.xUnits}")
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        run(s, 40, TicCmd.EMPTY) // lift floor 64 -> 0 at 4 u/tic
+        assertEquals(0, s.sectors[1].floorRaw)
+        run(s, 6, TicCmd(forward = 50)) // onto the lift
+        run(s, 8, TicCmd(forward = -50)) // brake hard, stay on the lift
+        assertTrue(s.xUnits in 128.0..160.0, "not on lift: ${s.xUnits}")
+        repeat(200) { // wait 105, rise back to 64; hold position on lift
+            val fwd = when {
+                s.xUnits < 140.0 -> 25
+                s.xUnits > 148.0 -> -25
+                else -> 0
+            }
+            s.tick(TicCmd(forward = fwd))
+        }
+        assertEquals(64, s.sectors[1].floorRaw shr 16)
+        assertEquals(64.0, s.zUnits, 0.01)
+    }
+
+    @Test
+    fun `M2-4 teleport and exit switch`() {
+        val s = sim(SyntheticMapWad.teleportExit())
+        run(s, 60, TicCmd(forward = 50))
+        assertTrue(s.events.any { it is Simulator.Event.Teleported }, "events ${s.events}")
+        assertTrue(s.xUnits > 200.0, "teleport dest x ${s.xUnits}")
+        run(s, 120, TicCmd(forward = 50)) // to east wall
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        assertTrue(s.levelComplete)
+        assertFalse(s.secretExit)
+    }
+
+    @Test
+    fun `M2-5 animated flat and blinking light change frames deterministically`() {
+        val wadBytes = SyntheticMapWad.room(floorFlat = "NUKAGE1", sectorSpecial = 2)
+        val wad = (WadParser.parse(wadBytes) as WadResult.Ok).wad
+        val gfx = Graphics(wad)
+        val s = sim(wadBytes)
+        fun frameHash(): String =
+            Renderer.render(s.toMapData(), gfx, s.camera()).sha256()
+        val h0 = frameHash()
+        run(s, 35, TicCmd.EMPTY)
+        val h35 = frameHash()
+        run(s, 35, TicCmd.EMPTY)
+        val h70 = frameHash()
+        assertNotEquals(h0, h35)
+        assertNotEquals(h35, h70)
+        // Same run again: identical hashes.
+        val again = sim(wadBytes)
+        assertEquals(h0, Renderer.render(again.toMapData(), gfx, again.camera()).sha256())
+        run(again, 70, TicCmd.EMPTY)
+        assertEquals(h70, Renderer.render(again.toMapData(), gfx, again.camera()).sha256())
+    }
+
+    @Test
+    fun `M2-3 solid thing blocks, pickup does not`() {
+        val wad = SyntheticMapWad.threeRoom(
+            midCeil = 128, dividerSpecial = 0,
+            extraThings = listOf(
+                intArrayOf(64, 0, 0, 2035, 7), // barrel, solid r10
+            ),
+        )
+        val s = sim(wad)
+        run(s, 100, TicCmd(forward = 50))
+        assertTrue(s.xUnits < 64.0, "walked through barrel: ${s.xUnits}")
+        assertTrue(s.xUnits > 30.0)
+    }
+}

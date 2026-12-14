@@ -267,7 +267,11 @@ object Renderer {
                     if (back == null || closed) {
                         val top = max(frontCeilY, clipTop)
                         val bottom = min(frontFloorY - 1, clipBottom)
-                        val texName = sidedef.middleTexture
+                        // Closed two-sided lines (doors) carry their face
+                        // on the upper texture; middle is often "-".
+                        val texName = if (sidedef.middleTexture.isNotEmpty() &&
+                            sidedef.middleTexture != "-"
+                        ) sidedef.middleTexture else sidedef.upperTexture
                         val vTop = if (line.lowerUnpegged) {
                             // Texture bottom anchored to floor.
                             val tex = gfx.texture(texName)

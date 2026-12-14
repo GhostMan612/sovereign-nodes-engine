@@ -16,8 +16,12 @@ data class Linedef(
     val side0: Int, val side1: Int, // -1 = none (documented 0xFFFF)
 ) {
     val twoSided: Boolean get() = side1 >= 0
+    /** Documented linedef flags (Unofficial Doom Specs). */
+    val impassable: Boolean get() = flags and 0x0001 != 0
+    val blockMonsters: Boolean get() = flags and 0x0002 != 0
     val upperUnpegged: Boolean get() = flags and 0x0008 != 0
     val lowerUnpegged: Boolean get() = flags and 0x0010 != 0
+    val secret: Boolean get() = flags and 0x0020 != 0
 }
 data class Sidedef(
     val xOffset: Int, val yOffset: Int,
@@ -44,7 +48,28 @@ data class Node(
 ) {
     companion object { const val SUBSECTOR_FLAG = 0x8000 }
 }
-data class Blockmap(val originX: Int, val originY: Int, val columns: Int, val rows: Int)
+/**
+ * BLOCKMAP: 128x128-unit cells over the map; each cell lists linedef
+ * indices crossing it (documented format: header, u16 offset table in
+ * 16-bit words, per-cell lists terminated by 0xFFFF, first entry a
+ * dummy 0). [lists] is empty when the lump is absent/malformed; callers
+ * fall back to scanning all linedefs.
+ */
+data class Blockmap(
+    val originX: Int, val originY: Int, val columns: Int, val rows: Int,
+    val lists: List<IntArray> = emptyList(),
+) {
+    fun cellIndex(x: Int, y: Int): Int {
+        val cx = (x - originX) shr 7
+        val cy = (y - originY) shr 7
+        if (cx !in 0 until columns || cy !in 0 until rows) return -1
+        return cy * columns + cx
+    }
+    override fun equals(other: Any?): Boolean =
+        other is Blockmap && originX == other.originX && originY == other.originY &&
+            columns == other.columns && rows == other.rows && lists.size == other.lists.size
+    override fun hashCode(): Int = 31 * (31 * originX + originY) + columns
+}
 
 class MapData(
     val name: String,
@@ -78,10 +103,18 @@ class MapData(
         return sidedefs.getOrNull(if (seg.side == 0) line.side0 else line.side1)
     }
     /** Sector containing a point, via BSP descent; null if unresolvable. */
-    fun sectorAt(x: Int, y: Int): Sector? {
+    fun sectorAt(x: Int, y: Int): Sector? = sectorIndexAt(x, y)?.let { sectors.getOrNull(it) }
+
+    /** Index of the sector containing a point, via BSP descent. */
+    fun sectorIndexAt(x: Int, y: Int): Int? {
+        fun segSector(seg: Seg): Int? {
+            val line = linedefs.getOrNull(seg.linedef) ?: return null
+            val sideIndex = if (seg.side == 0) line.side0 else line.side1
+            return sidedefs.getOrNull(sideIndex)?.sector
+        }
         if (nodes.isEmpty()) {
             return subsectors.firstOrNull()?.let { ss ->
-                segs.getOrNull(ss.firstSeg)?.let { frontSector(it) }
+                segs.getOrNull(ss.firstSeg)?.let { segSector(it) }
             }
         }
         var child = nodes.size - 1
@@ -94,7 +127,20 @@ class MapData(
         }
         val ss = subsectors.getOrNull(child and 0x7FFF) ?: return null
         val seg = segs.getOrNull(ss.firstSeg) ?: return null
-        return frontSector(seg)
+        return segSector(seg)
+    }
+
+    /** Sector indices adjacent to [sector] across two-sided linedefs. */
+    fun neighborSectors(sector: Int): List<Int> {
+        val out = LinkedHashSet<Int>()
+        for (line in linedefs) {
+            if (!line.twoSided) continue
+            val a = sidedefs.getOrNull(line.side0)?.sector ?: continue
+            val b = sidedefs.getOrNull(line.side1)?.sector ?: continue
+            if (a == sector && b != sector) out += b
+            if (b == sector && a != sector) out += a
+        }
+        return out.toList()
     }
 }
 
@@ -221,8 +267,26 @@ object MapLoader {
             }
         }
 
-        val blockmap = group["BLOCKMAP"]?.takeIf { it.size >= 8 }?.let {
-            Blockmap(i16(it, 0), i16(it, 2), u16(it, 4), u16(it, 6))
+        val blockmap = group["BLOCKMAP"]?.takeIf { it.size >= 8 }?.let { data ->
+            val cols = u16(data, 4); val rows = u16(data, 6)
+            val cells = cols.toLong() * rows.toLong()
+            val lists = if (cells in 1..MAX_RECORDS && data.size >= 8 + cells * 2) {
+                (0 until cells.toInt()).map { cell ->
+                    val wordOffset = u16(data, 8 + cell * 2)
+                    val start = wordOffset * 2
+                    val entries = mutableListOf<Int>()
+                    var p = start
+                    var guard = 0
+                    while (p + 2 <= data.size && guard++ <= linedefs.size + 1) {
+                        val v = u16(data, p); p += 2
+                        if (v == 0xFFFF) break
+                        if (entries.isNotEmpty() || v != 0) entries += v // skip dummy 0
+                        else entries += -1 // mark dummy consumed
+                    }
+                    entries.filter { it in linedefs.indices }.toIntArray()
+                }
+            } else emptyList()
+            Blockmap(i16(data, 0), i16(data, 2), cols, rows, lists)
         }
         return MapResult.Ok(
             MapData(

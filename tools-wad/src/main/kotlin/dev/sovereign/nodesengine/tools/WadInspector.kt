@@ -42,9 +42,19 @@ fun main(args: Array<String>) {
         renderMain(args)
         return
     }
+    if (args.isNotEmpty() && args[0] == "walk") {
+        walkMain(args)
+        return
+    }
+    if (args.isNotEmpty() && args[0] == "view") {
+        viewMain(args)
+        return
+    }
     if (args.isEmpty()) {
         println("usage: tools-wad <file.wad> [more.wad ...]")
         println("       tools-wad render <file.wad> <map> <x> <y> <angleDegrees> <out.png|out.ppm>")
+        println("       tools-wad walk <file.wad> <map> <script.txt> <outdir>")
+        println("       tools-wad view <file.wad> <map>   (desktop dev viewer)")
         return
     }
     for (path in args) {
