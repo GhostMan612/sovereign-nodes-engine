@@ -1096,6 +1096,34 @@ class Simulator(
     }
 
     private fun movePlayer() {
+        // D5 round 7: documented movement splitting — when the
+        // north or east momentum component exceeds 15 units/tic,
+        // movement is applied as two half-steps, each collision-
+        // and trigger-checked (DoomWiki wallrunning / coarse
+        // south-west collision prose; the split is positive-only,
+        // which is also why linedef skipping is a south/west
+        // phenomenon). Slide distance per half-step is computed
+        // from the halved momentum here; the documented wallrun
+        // double-slide (slide from original momentum twice) is
+        // labeled unmodeled.
+        if (momXRaw > (15 shl 16) || momYRaw > (15 shl 16)) {
+            val fullX = momXRaw; val fullY = momYRaw
+            momXRaw = fullX / 2; momYRaw = fullY / 2
+            movePlayerStep()
+            // Restore full momentum for the second half unless the
+            // first half slid/zeroed it (then scale what remains).
+            momXRaw = if (momXRaw == fullX / 2) fullX / 2 else momXRaw
+            momYRaw = if (momYRaw == fullY / 2) fullY / 2 else momYRaw
+            movePlayerStep()
+            // Momentum after the tic is the full (possibly slid)
+            // value, not the halved step value.
+            momXRaw *= 2; momYRaw *= 2
+            return
+        }
+        movePlayerStep()
+    }
+
+    private fun movePlayerStep() {
         val oldX = xRaw; val oldY = yRaw
         val nx = xRaw + momXRaw; val ny = yRaw + momYRaw
         when {
@@ -3228,6 +3256,14 @@ class Simulator(
                     if (randomTried) break
                     randomTried = true
                     val startDir = rngPlaysim.nextInt(8)
+                    // D5 round 7 experiment, reverted: trying the
+                    // reverse direction last (documented 180-turn
+                    // discouragement) worsened FULL aggregate
+                    // survival in this candidate-trial model
+                    // (3212 -> 2855 death tics); see
+                    // docs/phase01/D5-ROUND7.md. The documented
+                    // behavior needs the direction-persistence
+                    // model, not candidate reordering.
                     for (i in 0 until 8) {
                         val d = (startDir + i) % 8
                         if (d !in candidates) candidates += d

@@ -146,3 +146,8 @@ round 5; black-box demo evidence only.
 
 No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
 round 6; documentation and black-box demo evidence only.
+
+| D5 round 7: walk-trigger verdict instrumentation (center crossing vs new-bbox overlap vs bbox side change), monster slide check, movement half-step split >15 north/east, 180-turn experiment (reverted) | DoomWiki linedef type / noclip bug / monster behavior / monsters fleeing / wallrunning / coarse south-west collision prose; black-box Freedoom demo traces. Code listings surfaced in search were not used |
+
+No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
+round 7; documentation and black-box demo evidence only.

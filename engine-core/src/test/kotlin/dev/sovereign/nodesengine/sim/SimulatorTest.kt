@@ -227,6 +227,29 @@ class SimulatorTest {
     }
 
     @Test
+    fun `D5r7 fast east movement splits into half steps`() {
+        val s = sim(SyntheticMapWad.room())
+        s.xRaw = 100 shl 16; s.yRaw = 0
+        s.momXRaw = 20 shl 16; s.momYRaw = 0
+        s.tick(TicCmd.EMPTY)
+        // East wall at x=128, radius 16: a single 20-unit step to
+        // x=120 is blocked outright; the documented half-step
+        // split (>15 east) reaches the intermediate x=110 first.
+        assertTrue(s.xUnits > 105.0, "half-step did not advance: x ${s.xUnits}")
+        assertTrue(s.xUnits <= 112.0, "penetrated wall: x ${s.xUnits}")
+    }
+
+    @Test
+    fun `D5r7 walk trigger fires on center crossing`() {
+        val s = sim(SyntheticMapWad.teleportExit())
+        s.xRaw = 120 shl 16; s.yRaw = 0
+        s.momXRaw = 12 shl 16; s.momYRaw = 0
+        s.tick(TicCmd.EMPTY)
+        assertTrue(s.events.any { it is Simulator.Event.Teleported },
+            "walk teleport did not fire: ${s.events}")
+    }
+
+    @Test
     fun `D5r6 use ray needs front side and facing`() {
         // Front side, facing the door line within range: activates.
         val front = sim(SyntheticMapWad.door())
