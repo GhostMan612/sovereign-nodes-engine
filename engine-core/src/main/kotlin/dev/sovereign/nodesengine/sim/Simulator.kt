@@ -283,6 +283,11 @@ class Simulator(
         var justAttacked: Boolean = false
         /** Persistent 8-way movement direction 0..7; -1 = none yet. */
         var moveDir: Int = -1
+        /** D5 round 8 direction persistence: remaining chase steps
+         *  to hold a randomly picked detour direction before
+         *  reverting toward the target (documented "for a short
+         *  while"; duration + draw labeled approximation). */
+        var moveCount: Int = 0
         /** Idle look-state countdown; sight checked on expiry
          *  (documented idle frames ~10 tics, spawn-reduced). */
         var lookTics: Int = 0
@@ -2186,6 +2191,9 @@ class Simulator(
         /** D5 round 4 per-thing: alerted, volleyLeft, volleyTics,
          *  volleyIndex (4 ints each; empty on pre-v8 saves). */
         val d5r4Things: List<Int> = emptyList(),
+        /** D5 round 8 per-thing moveCount (1 int each; empty on
+         *  pre-v9 saves). */
+        val d5r8Things: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2245,6 +2253,7 @@ class Simulator(
             listOf(if (it.alerted) 1 else 0,
                 it.volleyLeft, it.volleyTics, it.volleyIndex)
         },
+        things.map { it.moveCount },
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2408,6 +2417,9 @@ class Simulator(
                 t.volleyIndex = snap.d5r4Things[i * 4 + 3]
             }
         }
+        if (snap.d5r8Things.size == things.size) {
+            things.forEachIndexed { i, t -> t.moveCount = snap.d5r8Things[i] }
+        }
         if (snap.sovereignThings.size == things.size * 2) {
             things.forEachIndexed { i, t ->
                 t.sovereignState = snap.sovereignThings[i * 2]
@@ -2465,6 +2477,7 @@ class Simulator(
             put(thing.moveDir); put(thing.lookTics)
             put(if (thing.alerted) 1 else 0)
             put(thing.volleyLeft); put(thing.volleyTics); put(thing.volleyIndex)
+            put(thing.moveCount)
             put(thing.eliteGraft?.hashCode() ?: 0)
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
@@ -2986,10 +2999,12 @@ class Simulator(
             spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
         }
         // M6 active sound: deterministic stagger (~every 8s per
-        // monster while chasing), no playsim RNG consumed. Labeled:
-        // documented active sounds are occasional/random in chase;
-        // exact draw probability not in allowed documentation, so
-        // no draw is modeled (remaining RNG-order gap).
+        // monster while chasing), no playsim RNG consumed. D5
+        // round 8 experiment (one draw per chase step, byte < 3,
+        // plus a blood-splat draw per damaging hit) worsened FULL
+        // aggregate 3603 -> 3140 death tics and was reverted;
+        // documented random active/blood draws remain unmodeled
+        // (probability/placement undocumented in allowed sources).
         if (thing.phase == ThingPhase.CHASE && thing.targetId != -1 &&
             (tic + thing.id * 37) % 280 == 0) {
             events += Event.MonsterActive(thing.id, thing.type)
@@ -3239,16 +3254,21 @@ class Simulator(
                 dy > 0 -> 1; dy < 0 -> -1; else -> 0
             }
             val desired = DIR_INDEX[wantX + 1][wantY + 1]
-            // Candidate order: current direction while it does not
-            // move away from the target, then desired, then the
-            // remaining directions from a random start (drawn only
-            // when the first two are blocked).
+            // D5 round 8 direction-persistence (move-count) model:
+            // a chosen direction — desired toward the target, or a
+            // random detour when blocked — is held for a short
+            // while (moveCount steps) before re-choosing, per the
+            // documented "randomly picks another direction to move
+            // in for a short while until it reverts to heading
+            // straight toward its target" (DoomWiki monster
+            // behavior prose). One committed direction per step;
+            // trial of alternatives happens only on re-choice after
+            // a block. Duration draw labeled approximation.
             val candidates = mutableListOf<Int>()
             val current = thing.moveDir
-            if (current >= 0 && desired >= 0 &&
-                DIR_X[current] * wantX + DIR_Y[current] * wantY >= 0
-            ) candidates += current
-            if (desired >= 0 && desired !in candidates) candidates += desired
+            val persisting = thing.moveCount > 0 && current >= 0
+            if (persisting) candidates += current
+            else if (desired >= 0) candidates += desired
             var randomTried = false
             var index = 0
             while (!moved) {
@@ -3278,6 +3298,11 @@ class Simulator(
                     thing.moveDir = dir
                     thing.angleDegrees = dir * 45
                     moved = true
+                    // Holding counts down per successful step; a
+                    // freshly chosen direction starts a new short
+                    // hold (0..15 draw, labeled approximation).
+                    if (persisting && dir == current) thing.moveCount--
+                    else thing.moveCount = rngPlaysim.nextInt(16)
                 }
             }
             if (!moved && desired >= 0) thing.angleDegrees = desired * 45

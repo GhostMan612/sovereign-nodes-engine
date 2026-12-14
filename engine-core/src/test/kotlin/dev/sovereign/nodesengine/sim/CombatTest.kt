@@ -449,4 +449,37 @@ class CombatTest {
         assertTrue(demon.moveDir in 0..7, "moveDir=${demon.moveDir}")
         assertEquals(demon.moveDir * 45, demon.angleDegrees)
     }
+
+    @Test
+    fun `D5r8 move count holds detour direction away from target`() {
+        val s = sim(roomWith(intArrayOf(96, 0, 180, 3002, 7)))
+        val demon = s.things.single { it.type == 3002 }
+        repeat(5) { s.tick(TicCmd.EMPTY) }
+        assertEquals(Simulator.ThingPhase.CHASE, demon.phase)
+        // Force a detour east (away from the player at origin) with
+        // hold remaining: the next chase step must keep heading
+        // east instead of reverting straight toward the target.
+        demon.moveDir = 0 // east
+        demon.moveCount = 5
+        demon.stepTics = 0
+        val xBefore = demon.xRaw
+        repeat(3) { s.tick(TicCmd.EMPTY) }
+        assertTrue(demon.xRaw > xBefore,
+            "detour not held: x ${xBefore shr 16} -> ${demon.xRaw shr 16}")
+        assertTrue(demon.moveCount < 5, "moveCount=${demon.moveCount}")
+    }
+
+    @Test
+    fun `D5r8 move count survives snapshot restore`() {
+        val s = sim(roomWith(intArrayOf(96, 0, 180, 3002, 7)))
+        val demon = s.things.single { it.type == 3002 }
+        demon.moveDir = 3
+        demon.moveCount = 7
+        val snap = s.snapshot()
+        val restored = sim(roomWith(intArrayOf(96, 0, 180, 3002, 7)))
+        assertTrue(restored.restore(snap))
+        val restoredDemon = restored.things.single { it.type == 3002 }
+        assertEquals(3, restoredDemon.moveDir)
+        assertEquals(7, restoredDemon.moveCount)
+    }
 }
