@@ -11,5 +11,5 @@ package dev.sovereign.nodesengine.app
  * Latitude. Engine modules it will host are pure Kotlin/JVM by design.
  */
 object AppPlaceholder {
-    const val STATUS: String = "M0 placeholder — Android shell not yet built (no Android SDK on VM)"
+    const val STATUS: String = "M4 Android shell code-complete in app-android/android/ — not compiled (no Android SDK on VM); see docs/phase01/ANDROID-LAPTOP-LEG.md"
 }

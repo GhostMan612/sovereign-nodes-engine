@@ -46,6 +46,10 @@ fun main(args: Array<String>) {
         walkMain(args)
         return
     }
+    if (args.isNotEmpty() && args[0] == "campaign") {
+        campaignMain(args)
+        return
+    }
     if (args.isNotEmpty() && args[0] == "view") {
         viewMain(args)
         return
@@ -55,6 +59,7 @@ fun main(args: Array<String>) {
         println("       tools-wad render <file.wad> <map> <x> <y> <angleDegrees> <out.png|out.ppm>")
         println("       tools-wad walk <file.wad> <map> <script.txt> <outdir>")
         println("       tools-wad view <file.wad> <map>   (desktop dev viewer)")
+        println("       tools-wad campaign <file.wad> <script.txt> <outdir>")
         return
     }
     for (path in args) {

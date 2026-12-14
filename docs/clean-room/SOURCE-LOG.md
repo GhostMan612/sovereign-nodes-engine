@@ -43,4 +43,11 @@
 | Director, elite grafts, Sovereign roster combat fields, Warden non-hostile | Glenn's locked design (spec Amendment 5, roster doc 14 Dec 2026); original to this engine |
 | SNTC v2 tic-stream (skill byte), walk shoot/aim controllers | Original to this engine |
 
-No GPL Doom source was consulted for any M0, M1, M2, or M3 code.
+| Status bar geometry, STBAR/STF face lump naming, PLAYPAL palette-shift structure (damage/pickup/radsuit) | DoomWiki status bar / palette articles; layout as our data table |
+| Automap line colors/explored behavior, computer map reveal | DoomWiki automap article (prose) |
+| Intermission percents, par times (subset), episode text lump names | DoomWiki intermission/par tables; fallback text ours |
+| Secret-exit structure (E1M3->E1M9, MAP15->31->32 shape) | DoomWiki secret level articles |
+| Campaign order, branch overlay, toll band, NG+, dual-mode flavors | Glenn's locked design decisions, 13-14 Dec 2026 |
+| SNSV save format, 3x5 HUD font, menu/state machine, Android shell | Original to this engine |
+
+No GPL Doom source was consulted for any M0, M1, M2, M3, or M4 code.

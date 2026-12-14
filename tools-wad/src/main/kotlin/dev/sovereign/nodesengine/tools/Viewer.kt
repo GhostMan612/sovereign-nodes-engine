@@ -1,5 +1,10 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.game.Automap
+import dev.sovereign.nodesengine.game.AutomapState
+import dev.sovereign.nodesengine.game.Hud
+import dev.sovereign.nodesengine.game.PaletteShift
+import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
@@ -43,6 +48,9 @@ fun viewMain(args: Array<String>) {
     val graphics = Graphics(wad)
     val sim = Simulator(map, Walk.registries(), seed = 42)
     val keys = mutableSetOf<Int>()
+    val automapState = AutomapState()
+    var showAutomap = false
+    var paused = false
 
     SwingUtilities.invokeLater {
         val image = BufferedImage(Renderer.WIDTH, Renderer.HEIGHT, BufferedImage.TYPE_INT_RGB)
@@ -53,7 +61,7 @@ fun viewMain(args: Array<String>) {
                 g.drawImage(image, 0, 0, width, height, null)
             }
         }
-        val frame = JFrame("Sovereign Nodes Engine — dev viewer (${args[2]}) WASD move, Q/E turn, F use, Space fire, 1-7 weapons, Shift run")
+        val frame = JFrame("Sovereign Nodes Engine — dev viewer (${args[2]}) WASD move, Q/E turn, F use, Space fire, 1-7 weapons, Tab automap, P pause")
         frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
         frame.add(panel)
         frame.pack()
@@ -61,7 +69,16 @@ fun viewMain(args: Array<String>) {
         panel.isFocusable = true
         panel.requestFocusInWindow()
         panel.addKeyListener(object : KeyAdapter() {
-            override fun keyPressed(e: KeyEvent) { keys += e.keyCode }
+            override fun keyPressed(e: KeyEvent) {
+                keys += e.keyCode
+                when (e.keyCode) {
+                    KeyEvent.VK_TAB -> showAutomap = !showAutomap
+                    KeyEvent.VK_P, KeyEvent.VK_ESCAPE -> paused = !paused
+                    KeyEvent.VK_EQUALS -> automapState.zoomIn()
+                    KeyEvent.VK_MINUS -> automapState.zoomOut()
+                    KeyEvent.VK_G -> automapState.grid = !automapState.grid
+                }
+            }
             override fun keyReleased(e: KeyEvent) { keys -= e.keyCode }
         })
         // 35 tics/sec simulation, repaint each tic.
@@ -90,9 +107,15 @@ fun viewMain(args: Array<String>) {
             for (slot in 1..7) {
                 if (KeyEvent.VK_0 + slot in keys) buttons = buttons or TicCmd.weaponButton(slot)
             }
-            sim.tick(TicCmd(forward, side, turn, buttons))
-            val fb = Renderer.render(sim.toMapData(), graphics, sim.camera())
-            val palette = graphics.palette
+            if (!paused) sim.tick(TicCmd(forward, side, turn, buttons))
+            val fb = if (showAutomap) {
+                FrameBuffer().also { Automap.draw(it, sim, automapState) }
+            } else {
+                Renderer.render(sim.toMapData(), graphics, sim.camera())
+            }
+            Hud.drawStatusBar(fb, sim, graphics)
+            if (paused) Hud.drawText(fb, 140, 90, "PAUSED", Hud.YELLOW, scale = 2)
+            val palette = graphics.palettes.getOrElse(PaletteShift.index(sim)) { graphics.palette }
             for (y in 0 until fb.height) for (x in 0 until fb.width) {
                 val i = fb[x, y]
                 image.setRGB(x, y, (palette.red(i) shl 16) or (palette.green(i) shl 8) or palette.blue(i))

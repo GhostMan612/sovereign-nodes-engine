@@ -48,6 +48,9 @@ class DeterministicRng(seed: Int) {
     var state: Int = if (seed == 0) 0x2545F491 else seed
         private set
 
+    /** Save/load restore (M4-5). */
+    fun restoreState(value: Int) { state = if (value == 0) 0x2545F491 else value }
+
     fun next(): Int {
         state = state * 1664525 + 1013904223
         return state

@@ -1,0 +1,251 @@
+package dev.sovereign.nodesengine.game
+
+import dev.sovereign.nodesengine.core.Campaign
+import dev.sovereign.nodesengine.core.CampaignMode
+import dev.sovereign.nodesengine.core.CampaignSettings
+import dev.sovereign.nodesengine.core.EngineProfile
+import dev.sovereign.nodesengine.sim.Simulator
+
+/**
+ * M4-1 game state machine + M4-4 intermission/finale + M4-7 dual-mode
+ * front doors. Pure data/transitions, headless-testable; hosts (desktop
+ * viewer, Android shell) render phases and feed MenuActions/ticcmds.
+ * Deterministic: no wall clock anywhere in this file.
+ */
+
+enum class FrontDoor { CAMPAIGN, ENGINE }
+
+/** Build flavor (Glenn dual-mode licensing solve): PERSONAL bakes the
+ *  owner's own WADs at build time on his machine, never in repo;
+ *  PUBLIC ships Freedoom campaign + import wizard. No commercial WAD
+ *  data in repo or public APK, ever. */
+enum class BuildFlavor { PERSONAL, PUBLIC }
+
+data class FrontDoorConfig(
+    val door: FrontDoor = FrontDoor.CAMPAIGN,
+    val flavor: BuildFlavor = BuildFlavor.PUBLIC,
+    val profile: EngineProfile = EngineProfile.SOVEREIGN_EXTENDED,
+    val settings: CampaignSettings = CampaignSettings(),
+    val skill: Int = 3,
+) {
+    /** VANILLA_STRICT forces Classic/no-director semantics in Engine mode. */
+    val effectiveMode: CampaignMode
+        get() = if (profile == EngineProfile.VANILLA_STRICT) CampaignMode.CLASSIC else settings.mode
+}
+
+enum class GamePhase {
+    TITLE, MAIN_MENU, CHAPTER_SELECT, SKILL_SELECT, PLAYING, PAUSED,
+    AUTOMAP, INTERMISSION, FINALE, CAST, QUIT_CONFIRM, ATTRACT,
+}
+
+enum class MenuAction {
+    CONFIRM, BACK, UP, DOWN, LEFT, RIGHT, PAUSE, AUTOMAP_TOGGLE,
+    QUIT_REQUEST, ANY_KEY,
+}
+
+data class IntermissionStats(
+    val mapName: String,
+    val kills: Int, val totalMonsters: Int,
+    val items: Int, val totalItems: Int,
+    val secrets: Int, val totalSecrets: Int,
+    val tics: Int, val parTics: Int,
+) {
+    fun percent(part: Int, total: Int): Int =
+        if (total <= 0) 100 else (part * 100 / total).coerceIn(0, 100)
+    val killPercent: Int get() = percent(kills, totalMonsters)
+    val itemPercent: Int get() = percent(items, totalItems)
+    val secretPercent: Int get() = percent(secrets, totalSecrets)
+    val seconds: Int get() = tics / Simulator.TICS_PER_SECOND
+    val parSeconds: Int get() = parTics / Simulator.TICS_PER_SECOND
+
+    companion object {
+        fun from(sim: Simulator, mapName: String): IntermissionStats = IntermissionStats(
+            mapName, sim.killCount, sim.totalMonsters, sim.itemCount, sim.totalItems,
+            sim.secretCount, sim.totalSecrets, sim.tic, ParTimes.parTics(mapName),
+        )
+    }
+}
+
+object ParTimes {
+    /** Documented par times (seconds) for classic maps, subset +
+     *  default. Values are gameplay-table data; unlisted maps use a
+     *  labeled default rather than an invented exact par. */
+    private val PAR_SECONDS = mapOf(
+        "E1M1" to 30, "E1M2" to 75, "E1M3" to 120, "E1M4" to 90, "E1M5" to 165,
+        "E1M6" to 180, "E1M7" to 180, "E1M8" to 30, "E1M9" to 165,
+        "MAP01" to 30, "MAP02" to 90, "MAP03" to 120, "MAP04" to 120,
+        "MAP05" to 90, "MAP06" to 150, "MAP07" to 120, "MAP08" to 120,
+    )
+    const val DEFAULT_PAR_SECONDS = 180
+    fun parTics(mapName: String): Int =
+        (PAR_SECONDS[mapName.uppercase()] ?: DEFAULT_PAR_SECONDS) * Simulator.TICS_PER_SECOND
+}
+
+object FinaleText {
+    /** Episode-end text: WAD lump names documented (E1TEXT etc.);
+     *  fallback lines are ours, never copied game text. */
+    fun lumpName(chapterId: String): String? = when (chapterId) {
+        "E1" -> "E1TEXT"; "E2" -> "E2TEXT"; "E3" -> "E3TEXT"; "E4" -> "E4TEXT"
+        "DOOM2" -> "C1TEXT"; "PLUTONIA" -> "P1TEXT"; "TNT" -> "T1TEXT"
+        else -> null
+    }
+
+    fun fallback(chapterId: String): List<String> = listOf(
+        "CHAPTER COMPLETE: ${Campaign.chapters.firstOrNull { it.id == chapterId }?.title ?: chapterId}",
+        "THE WAR CONTINUES.",
+    )
+
+    /** Cast call roster as data (documented monster order shape). */
+    val CAST: List<String> = listOf(
+        "Zombieman", "Shotgun Guy", "Chaingunner", "Imp", "Demon", "Spectre",
+        "Lost Soul", "Cacodemon", "Hell Knight", "Baron of Hell", "Arachnotron",
+        "Pain Elemental", "Revenant", "Mancubus", "Arch-vile", "Spider Mastermind",
+        "Cyberdemon", "Ghoul", "Banshee", "Shocktrooper", "Mindweaver", "Vassago", "Tyrant",
+    )
+}
+
+/**
+ * Headless game flow. The host owns Simulator instances; this machine
+ * owns phase, menu cursor, campaign position, and carryover handoff.
+ */
+class GameStateMachine(
+    var config: FrontDoorConfig = FrontDoorConfig(),
+    var position: CampaignPosition = CampaignPosition(),
+) {
+    var phase: GamePhase = GamePhase.TITLE
+        private set
+    var menuCursor: Int = 0
+        private set
+    var lastIntermission: IntermissionStats? = null
+        private set
+    var carryover: PlayerCarryover = PlayerCarryover.PISTOL_START
+        private set
+    private var phaseBeforePause: GamePhase = GamePhase.PLAYING
+    private var attractTics: Int = 0
+
+    val mainMenuItems: List<String>
+        get() = when (config.door) {
+            FrontDoor.CAMPAIGN -> listOf("NEW GAME", "CHAPTER SELECT", "LOAD GAME", "OPTIONS", "QUIT")
+            FrontDoor.ENGINE -> listOf("LOAD WAD", "PROFILE", "LOAD GAME", "OPTIONS", "QUIT")
+        }
+
+    fun onAction(action: MenuAction) {
+        when (phase) {
+            GamePhase.TITLE -> if (action == MenuAction.ANY_KEY || action == MenuAction.CONFIRM) {
+                phase = GamePhase.MAIN_MENU; menuCursor = 0
+            }
+            GamePhase.ATTRACT -> { phase = GamePhase.TITLE; attractTics = 0 }
+            GamePhase.MAIN_MENU -> menuNav(mainMenuItems.size, action) {
+                when (mainMenuItems[menuCursor]) {
+                    "NEW GAME", "LOAD WAD" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    "CHAPTER SELECT" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    "QUIT" -> phase = GamePhase.QUIT_CONFIRM
+                    else -> Unit // LOAD GAME / OPTIONS / PROFILE: host panels
+                }
+            }
+            GamePhase.CHAPTER_SELECT -> menuNav(Campaign.chapters.size, action) {
+                position = position.copy(chapterIndex = menuCursor, mapIndex = 0, branch = null)
+                phase = GamePhase.SKILL_SELECT; menuCursor = config.skill - 1
+            }
+            GamePhase.SKILL_SELECT -> menuNav(5, action) {
+                config = config.copy(skill = menuCursor + 1)
+                carryover = CarryoverRules.entering(
+                    PlayerCarryover.PISTOL_START, config.effectiveMode,
+                    chapterBoundary = true, newGamePlus = position.newGamePlus,
+                    settings = config.settings,
+                )
+                phase = GamePhase.PLAYING
+            }
+            GamePhase.PLAYING -> when (action) {
+                MenuAction.PAUSE -> { phaseBeforePause = phase; phase = GamePhase.PAUSED }
+                MenuAction.AUTOMAP_TOGGLE -> phase = GamePhase.AUTOMAP
+                MenuAction.QUIT_REQUEST -> phase = GamePhase.QUIT_CONFIRM
+                else -> Unit
+            }
+            GamePhase.AUTOMAP -> when (action) {
+                MenuAction.AUTOMAP_TOGGLE, MenuAction.BACK -> phase = GamePhase.PLAYING
+                MenuAction.PAUSE -> { phaseBeforePause = phase; phase = GamePhase.PAUSED }
+                else -> Unit
+            }
+            GamePhase.PAUSED -> when (action) {
+                MenuAction.PAUSE, MenuAction.BACK, MenuAction.CONFIRM -> phase = phaseBeforePause
+                MenuAction.QUIT_REQUEST -> phase = GamePhase.QUIT_CONFIRM
+                else -> Unit
+            }
+            GamePhase.INTERMISSION -> if (action == MenuAction.CONFIRM || action == MenuAction.ANY_KEY) {
+                phase = if (position.isFinaleMap || position.branch != null) GamePhase.FINALE
+                    else GamePhase.PLAYING
+            }
+            GamePhase.FINALE -> if (action == MenuAction.CONFIRM || action == MenuAction.ANY_KEY) {
+                phase = if (position.isCampaignEnd) GamePhase.CAST else GamePhase.PLAYING
+            }
+            GamePhase.CAST -> if (action == MenuAction.CONFIRM || action == MenuAction.BACK) {
+                phase = GamePhase.TITLE
+            }
+            GamePhase.QUIT_CONFIRM -> when (action) {
+                MenuAction.CONFIRM -> phase = GamePhase.TITLE
+                MenuAction.BACK -> phase = GamePhase.PLAYING
+                else -> Unit
+            }
+        }
+    }
+
+    private fun menuNav(count: Int, action: MenuAction, confirm: () -> Unit) {
+        when (action) {
+            MenuAction.UP -> menuCursor = (menuCursor + count - 1) % count
+            MenuAction.DOWN -> menuCursor = (menuCursor + 1) % count
+            MenuAction.CONFIRM -> confirm()
+            MenuAction.BACK -> { phase = GamePhase.MAIN_MENU; menuCursor = 0 }
+            else -> Unit
+        }
+    }
+
+    /** Title idle -> attract demo loop placeholder (SNTC playback host-side). */
+    fun tickTitle() {
+        if (phase == GamePhase.TITLE && ++attractTics >= 35 * 15) {
+            phase = GamePhase.ATTRACT; attractTics = 0
+        }
+    }
+
+    /**
+     * Level exited in the simulator: record intermission, advance the
+     * campaign, compute carryover for the next map. Returns the advance
+     * result; host loads position.mapLumpName() and applies [carryover].
+     */
+    fun onLevelComplete(sim: Simulator): AdvanceResult {
+        lastIntermission = IntermissionStats.from(sim, position.mapLumpName())
+        val finished = PlayerCarryover.from(sim)
+        val result = CampaignAdvance.advance(position, sim.secretExit)
+        when (result) {
+            is AdvanceResult.NextMap -> {
+                position = result.position
+                carryover = CarryoverRules.entering(
+                    finished, config.effectiveMode, result.chapterBoundary,
+                    settings = config.settings,
+                )
+                phase = GamePhase.INTERMISSION
+            }
+            is AdvanceResult.EnterBranch -> {
+                position = result.position
+                carryover = finished // branch entry: full carry, no toll
+                phase = GamePhase.INTERMISSION
+            }
+            is AdvanceResult.ReturnFromBranch -> {
+                position = result.position
+                carryover = finished
+                phase = GamePhase.INTERMISSION
+            }
+            AdvanceResult.CampaignComplete -> {
+                carryover = finished
+                phase = GamePhase.INTERMISSION
+            }
+        }
+        return result
+    }
+
+    fun restoreSave(position: CampaignPosition, config: FrontDoorConfig) {
+        this.position = position
+        this.config = config
+        phase = GamePhase.PLAYING
+    }
+}

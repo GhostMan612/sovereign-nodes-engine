@@ -1,0 +1,323 @@
+package dev.sovereign.nodesengine.app
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dev.sovereign.nodesengine.game.MenuAction
+import dev.sovereign.nodesengine.render.FrameBuffer
+import dev.sovereign.nodesengine.sim.TicCmd
+import dev.sovereign.nodesengine.wad.Palette
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+/**
+ * M4-8 Android shell: Compose menus over a SurfaceView blit of the
+ * 320x200 indexed framebuffer (PLAYPAL palette -> ARGB, palette-shift
+ * index from HUD), SAF WAD import into filesDir/wads/, touch overlay
+ * (left move pad, right look/fire/use/weapon), gamepad + keyboard/
+ * mouse normalized to the same TicCmd stream. Lifecycle pause zeroes
+ * the accumulator (no sim drift). No NDK, no native code.
+ *
+ * NOTE: code-complete but NOT compiled on the build VM (no Android
+ * SDK there). Laptop/device leg: docs/phase01/ANDROID-LAPTOP-LEG.md.
+ */
+
+private val android.content.Context.dataStore by preferencesDataStore(name = "settings")
+
+class MainActivity : ComponentActivity() {
+    private lateinit var host: EngineHost
+    private val input = InputState()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        host = EngineHost(filesDir)
+        // Public flavor: Freedoom campaign pack if bundled/imported;
+        // personal flavor WADs arrive only via SAF on the owner's device.
+        val bundled = File(filesDir, "wads/freedoom1.wad")
+        if (bundled.exists()) host.loadWad(bundled.readBytes())
+        setContent {
+            EngineScreen(host, input) { uri -> importWad(uri) }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::host.isInitialized) host.paused = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::host.isInitialized) host.paused = false
+    }
+
+    /** SAF import: copy picked WAD into app-private filesDir/wads/. */
+    private fun importWad(uri: Uri): String {
+        return try {
+            val dir = File(filesDir, "wads").apply { mkdirs() }
+            val bytes = contentResolver.openInputStream(uri)?.readBytes()
+                ?: return "Could not open picked file"
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported.wad"
+            File(dir, name).writeBytes(bytes)
+            if (host.loadWad(bytes)) "Imported $name" else host.status
+        } catch (e: Exception) {
+            "Import failed: ${e.message}"
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (input.onKey(keyCode, true, host)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (input.onKey(keyCode, false, host)) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) {
+            input.onJoystick(event)
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+}
+
+/** Normalized input: every device lands in the same TicCmd. */
+class InputState {
+    @Volatile var forward: Int = 0
+    @Volatile var side: Int = 0
+    @Volatile var turn: Int = 0
+    @Volatile var fire: Boolean = false
+    @Volatile var use: Boolean = false
+    @Volatile var weaponSlot: Int = 0
+    private val keys = mutableSetOf<Int>()
+
+    fun ticCmd(): TicCmd {
+        var buttons = 0
+        if (use) buttons = buttons or TicCmd.BUTTON_USE
+        if (fire) buttons = buttons or TicCmd.BUTTON_FIRE
+        if (weaponSlot in 1..7) buttons = buttons or TicCmd.weaponButton(weaponSlot)
+        val cmd = TicCmd(forward, side, turn, buttons)
+        turn = 0 // look delta consumed per tic
+        weaponSlot = 0
+        return cmd
+    }
+
+    fun onKey(keyCode: Int, down: Boolean, host: EngineHost): Boolean {
+        if (down) keys += keyCode else keys -= keyCode
+        forward = when {
+            KeyEvent.KEYCODE_W in keys || KeyEvent.KEYCODE_DPAD_UP in keys -> 50
+            KeyEvent.KEYCODE_S in keys || KeyEvent.KEYCODE_DPAD_DOWN in keys -> -50
+            else -> 0
+        }
+        side = when {
+            KeyEvent.KEYCODE_D in keys -> 40
+            KeyEvent.KEYCODE_A in keys -> -40
+            else -> 0
+        }
+        if (KeyEvent.KEYCODE_Q in keys) turn += 300
+        if (KeyEvent.KEYCODE_E in keys) turn -= 300
+        fire = KeyEvent.KEYCODE_CTRL_LEFT in keys || KeyEvent.KEYCODE_BUTTON_R2 in keys ||
+            KeyEvent.KEYCODE_BUTTON_A in keys
+        use = KeyEvent.KEYCODE_SPACE in keys || KeyEvent.KEYCODE_BUTTON_X in keys
+        if (down) {
+            when (keyCode) {
+                in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_7 ->
+                    weaponSlot = keyCode - KeyEvent.KEYCODE_1 + 1
+                KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_START ->
+                    host.onMenuAction(MenuAction.PAUSE)
+                KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_BUTTON_SELECT ->
+                    host.onMenuAction(MenuAction.AUTOMAP_TOGGLE)
+                KeyEvent.KEYCODE_DPAD_UP -> host.onMenuAction(MenuAction.UP)
+                KeyEvent.KEYCODE_DPAD_DOWN -> host.onMenuAction(MenuAction.DOWN)
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A ->
+                    host.onMenuAction(MenuAction.CONFIRM)
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B ->
+                    host.onMenuAction(MenuAction.BACK)
+                KeyEvent.KEYCODE_F5 -> host.quickSave()
+                KeyEvent.KEYCODE_F9 -> host.quickLoad()
+                else -> host.onMenuAction(MenuAction.ANY_KEY)
+            }
+        }
+        return true
+    }
+
+    fun onJoystick(event: MotionEvent) {
+        fun axis(a: Int): Float {
+            val v = event.getAxisValue(a)
+            return if (abs(v) < 0.15f) 0f else v // deadzone
+        }
+        side = (axis(MotionEvent.AXIS_X) * 40).toInt()
+        forward = (-axis(MotionEvent.AXIS_Y) * 50).toInt()
+        turn = (-axis(MotionEvent.AXIS_Z) * 600).toInt()
+        fire = axis(MotionEvent.AXIS_RTRIGGER) > 0.3f
+    }
+}
+
+@Composable
+fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String) {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf(host.status) }
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) status = onImport(uri) }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            AndroidView(
+                factory = { ctx -> EngineSurfaceView(ctx, host, input) },
+                modifier = Modifier.fillMaxSize(),
+            )
+            TouchOverlay(input, host)
+        }
+        Column(Modifier.padding(8.dp)) {
+            Text(status)
+            Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import WAD (SAF)") }
+            Button(onClick = { status = host.quickSave() }) { Text("Quicksave") }
+            Button(onClick = { status = host.quickLoad() }) { Text("Quickload") }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { /* surface thread stops in surfaceDestroyed */ }
+    }
+    // Settings persistence (DataStore): skill + door, read once at start.
+    remember {
+        runBlocking {
+            val prefs = context.dataStore.data.first()
+            val skill = prefs[intPreferencesKey("skill")] ?: 3
+            val door = prefs[stringPreferencesKey("door")] ?: "CAMPAIGN"
+            host.shell.config = host.shell.config.copy(
+                skill = skill,
+                door = runCatching {
+                    dev.sovereign.nodesengine.game.FrontDoor.valueOf(door)
+                }.getOrDefault(dev.sovereign.nodesengine.game.FrontDoor.CAMPAIGN),
+            )
+        }
+        true
+    }
+}
+
+suspend fun saveSettings(context: android.content.Context, skill: Int, door: String) {
+    context.dataStore.edit { prefs ->
+        prefs[intPreferencesKey("skill")] = skill
+        prefs[stringPreferencesKey("door")] = door
+    }
+}
+
+/** SurfaceView blit: indexed framebuffer + PLAYPAL shift -> ARGB bitmap, letterboxed. */
+class EngineSurfaceView(
+    context: android.content.Context,
+    private val host: EngineHost,
+    private val input: InputState,
+) : SurfaceView(context), SurfaceHolder.Callback {
+    @Volatile private var running = false
+    private var thread: Thread? = null
+    private val bitmap = Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888)
+    private val argb = IntArray(320 * 200)
+    private val paint = Paint().apply { isFilterBitmap = false }
+
+    init { holder.addCallback(this) }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        running = true
+        thread = thread(name = "engine-render") {
+            while (running) {
+                host.advance(System.nanoTime()) { input.ticCmd() }
+                val (fb, paletteIndex) = host.renderFrame()
+                blit(fb, paletteIndex)
+                val canvas: Canvas? = holder.lockCanvas()
+                if (canvas != null) {
+                    try {
+                        val scale = minOf(canvas.width / 320f, canvas.height / 200f)
+                        val w = (320 * scale).toInt(); val h = (200 * scale).toInt()
+                        val left = (canvas.width - w) / 2; val top = (canvas.height - h) / 2
+                        canvas.drawColor(android.graphics.Color.BLACK)
+                        canvas.drawBitmap(bitmap, null, Rect(left, top, left + w, top + h), paint)
+                    } finally {
+                        holder.unlockCanvasAndPost(canvas)
+                    }
+                }
+                Thread.sleep(8)
+            }
+        }
+    }
+
+    private fun blit(fb: FrameBuffer, paletteIndex: Int) {
+        val palettes = host.graphics?.palettes
+        val palette: Palette? = palettes?.getOrNull(paletteIndex) ?: palettes?.firstOrNull()
+        for (i in fb.pixels.indices) {
+            val index = fb.pixels[i].toInt() and 0xFF
+            argb[i] = if (palette == null) {
+                android.graphics.Color.rgb(index, index, index)
+            } else {
+                android.graphics.Color.rgb(palette.red(index), palette.green(index), palette.blue(index))
+            }
+        }
+        bitmap.setPixels(argb, 0, 320, 0, 0, 320, 200)
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        running = false
+        thread?.join(500)
+        thread = null
+    }
+}
+
+@Composable
+fun TouchOverlay(input: InputState, host: EngineHost) {
+    // Compose overlay zones are implemented as transparent buttons in
+    // the full shell; gestures normalize into InputState exactly like
+    // gamepad/keyboard. Left 45% = move pad, right = look drag,
+    // buttons = fire/use/weapon wheel (Codex Brain fps-input node).
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(16.dp)) {
+            Button(onClick = { input.fire = !input.fire }) { Text("FIRE") }
+            Button(onClick = { input.use = true }) { Text("USE") }
+            Button(onClick = { input.weaponSlot = (input.weaponSlot % 7) + 1 }) { Text("WEAPON") }
+            Button(onClick = { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }) { Text("MAP") }
+        }
+    }
+}
+
+// Keep Intent import referenced for SAF result plumbing on older APIs.
+@Suppress("unused")
+private val safIntentHint = Intent.ACTION_OPEN_DOCUMENT

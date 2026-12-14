@@ -55,3 +55,18 @@ Scripted Freedoom 0.13.0 E1M1 completion at skill 2
 Combat constants are documented approximations, not demo-sync
 exact (D5 is Glenn's call). No status bar/automap/sound/saves/
 Android shell yet. Verification: `docs/phase01/M3-VERIFICATION.md`.
+
+## Phase 01 — M4 (full game)
+M4 adds the game shell on the same branch: title/menu/chapter/skill
+state machine, status bar + face + palette shifts, automap,
+intermission/par/finale/cast, versioned SNSV saves (atomic slots,
+typed corruption errors, save/load/continue bit-exact), campaign
+advance in the locked order with Classic/Continuous-toll/Power
+Fantasy carryover, Master Levels secret-branch overlay, NG+ weapons,
+dual-mode Campaign/Engine front doors with personal/public flavors,
+and a code-complete Android shell (Compose/SurfaceView/SAF/touch/
+gamepad/DataStore) that is NOT compiled on the VM (no Android SDK;
+laptop/device leg in `docs/phase01/ANDROID-LAPTOP-LEG.md`).
+Headless Freedoom E1M1->E1M2 campaign run verified with carryover.
+No sound/music yet (M5). Verification:
+`docs/phase01/M4-VERIFICATION.md`.

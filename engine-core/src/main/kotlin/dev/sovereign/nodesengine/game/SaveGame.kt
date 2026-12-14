@@ -1,0 +1,366 @@
+package dev.sovereign.nodesengine.game
+
+import dev.sovereign.nodesengine.core.AmmoType
+import dev.sovereign.nodesengine.core.CampaignMode
+import dev.sovereign.nodesengine.core.CampaignSettings
+import dev.sovereign.nodesengine.core.DirectorDecision
+import dev.sovereign.nodesengine.core.DirectorTrigger
+import dev.sovereign.nodesengine.core.EngineProfile
+import dev.sovereign.nodesengine.core.KeyColor
+import dev.sovereign.nodesengine.core.SpawnAnchor
+import dev.sovereign.nodesengine.core.ThingId
+import dev.sovereign.nodesengine.sim.Simulator
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.CRC32
+
+/**
+ * M4-5 save/load. Own versioned format "SNSV" v1 (original to this
+ * engine): header (profile, mode, campaign position, map, skill, seed),
+ * full playsim snapshot, director decisions, extension blobs keyed by
+ * registry namespace, CRC32 trailer. Corruption is a typed error,
+ * never a crash or a silently half-loaded game. Writes are atomic
+ * (tmp + rename). VANILLA_STRICT saves carry no extension blobs and
+ * no director decisions — extensions stay inert across save/load.
+ */
+
+sealed interface SaveError {
+    data object TooSmall : SaveError
+    data object BadMagic : SaveError
+    data class UnsupportedVersion(val version: Int) : SaveError
+    data object CrcMismatch : SaveError
+    data class Truncated(val field: String) : SaveError
+    data class BadValue(val field: String, val value: String) : SaveError
+    data class MapMismatch(val saved: String, val expected: String) : SaveError
+    data object ShapeMismatch : SaveError
+    data class Io(val message: String) : SaveError
+}
+
+sealed interface SaveResult {
+    data class Ok(val save: SaveGame) : SaveResult
+    data class Err(val error: SaveError) : SaveResult
+}
+
+data class SaveGame(
+    val profile: EngineProfile,
+    val config: FrontDoorConfig,
+    val position: CampaignPosition,
+    val mapName: String,
+    val skill: Int,
+    val seed: Int,
+    val snapshot: Simulator.Snapshot,
+    /** Extension blobs per registry namespace (Sovereign content etc.). */
+    val extensionBlobs: Map<String, ByteArray> = emptyMap(),
+) {
+    override fun equals(other: Any?): Boolean =
+        other is SaveGame && profile == other.profile && mapName == other.mapName &&
+            skill == other.skill && seed == other.seed && position == other.position &&
+            snapshot == other.snapshot &&
+            extensionBlobs.keys == other.extensionBlobs.keys &&
+            extensionBlobs.all { (k, v) -> v.contentEquals(other.extensionBlobs[k]) }
+
+    override fun hashCode(): Int = mapName.hashCode() * 31 + seed
+}
+
+object SaveCodec {
+    const val VERSION = 1
+    private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
+    private const val MAX_COUNT = 1_000_000
+    private const val MAX_BLOB = 16 * 1024 * 1024
+
+    fun encode(save: SaveGame): ByteArray {
+        val out = ByteArrayOutputStream()
+        val w = Writer(out)
+        out.write(MAGIC)
+        w.u8(VERSION)
+        w.str(save.profile.name)
+        w.str(save.config.door.name); w.str(save.config.flavor.name)
+        w.str(save.config.settings.mode.name)
+        w.bool(save.config.settings.hellEscalates)
+        w.bool(save.config.settings.newGamePlusWeaponsCarryBack)
+        w.i32(save.config.skill)
+        w.i32(save.position.chapterIndex); w.i32(save.position.mapIndex)
+        w.str(save.position.branch?.masterLevel ?: "")
+        w.strSet(save.position.discoveredBranches)
+        w.strSet(save.position.completedBranches)
+        w.bool(save.position.newGamePlus)
+        w.str(save.mapName); w.i32(save.skill); w.i32(save.seed)
+        encodeSnapshot(w, save.snapshot)
+        val blobs = if (save.profile == EngineProfile.VANILLA_STRICT) emptyMap() else save.extensionBlobs
+        w.i32(blobs.size)
+        for ((key, blob) in blobs.toSortedMap()) {
+            w.str(key); w.i32(blob.size); out.write(blob)
+        }
+        val body = out.toByteArray()
+        val crc = CRC32().apply { update(body) }.value
+        val full = ByteArrayOutputStream()
+        full.write(body)
+        val cw = Writer(full)
+        cw.i32(crc.toInt())
+        return full.toByteArray()
+    }
+
+    fun decode(bytes: ByteArray): SaveResult {
+        if (bytes.size < MAGIC.size + 1 + 4) return SaveResult.Err(SaveError.TooSmall)
+        if (!bytes.copyOfRange(0, 4).contentEquals(MAGIC)) return SaveResult.Err(SaveError.BadMagic)
+        val body = bytes.copyOfRange(0, bytes.size - 4)
+        val storedCrc = leInt(bytes, bytes.size - 4)
+        val actualCrc = CRC32().apply { update(body) }.value.toInt()
+        if (storedCrc != actualCrc) return SaveResult.Err(SaveError.CrcMismatch)
+        val r = Reader(body, 4)
+        return try {
+            val version = r.u8("version")
+            if (version != VERSION) return SaveResult.Err(SaveError.UnsupportedVersion(version))
+            val profile = enum<EngineProfile>(r.str("profile"), "profile")
+            val door = enum<FrontDoor>(r.str("door"), "door")
+            val flavor = enum<BuildFlavor>(r.str("flavor"), "flavor")
+            val mode = enum<CampaignMode>(r.str("mode"), "mode")
+            val settings = CampaignSettings(mode, r.bool("hellEscalates"), r.bool("ngPlus"))
+            val configSkill = r.i32("configSkill")
+            val chapterIndex = r.i32("chapterIndex"); val mapIndex = r.i32("mapIndex")
+            if (chapterIndex !in dev.sovereign.nodesengine.core.Campaign.chapters.indices) {
+                return SaveResult.Err(SaveError.BadValue("chapterIndex", chapterIndex.toString()))
+            }
+            val branchName = r.str("branch")
+            val branch = dev.sovereign.nodesengine.core.Campaign.secretBranches
+                .firstOrNull { it.masterLevel == branchName }
+            val position = CampaignPosition(
+                chapterIndex, mapIndex, branch, r.strSet("discovered"), r.strSet("completed"),
+                r.bool("newGamePlus"),
+            )
+            val mapName = r.str("mapName"); val skill = r.i32("skill"); val seed = r.i32("seed")
+            val snapshot = decodeSnapshot(r)
+            val blobCount = r.count("extensionBlobs")
+            val blobs = LinkedHashMap<String, ByteArray>()
+            repeat(blobCount) {
+                val key = r.str("blobKey")
+                val size = r.i32("blobSize")
+                if (size < 0 || size > MAX_BLOB) throw DecodeFail(SaveError.BadValue("blobSize", size.toString()))
+                blobs[key] = r.bytes(size, "blob:$key")
+            }
+            SaveResult.Ok(
+                SaveGame(
+                    profile,
+                    FrontDoorConfig(door, flavor, profile, settings, configSkill),
+                    position, mapName, skill, seed, snapshot, blobs,
+                ),
+            )
+        } catch (e: DecodeFail) {
+            SaveResult.Err(e.error)
+        }
+    }
+
+    /** Capture from a live simulator + shell state. */
+    fun capture(
+        sim: Simulator,
+        shell: GameStateMachine,
+        extensionBlobs: Map<String, ByteArray> = emptyMap(),
+    ): SaveGame = SaveGame(
+        profile = sim.profile,
+        config = shell.config,
+        position = shell.position,
+        mapName = sim.map.name,
+        skill = sim.skill,
+        seed = sim.seed,
+        snapshot = sim.snapshot(),
+        extensionBlobs = extensionBlobs,
+    )
+
+    /** Apply to a fresh simulator of the same map. Typed errors only. */
+    fun apply(save: SaveGame, sim: Simulator): SaveError? {
+        if (!save.mapName.equals(sim.map.name, ignoreCase = true)) {
+            return SaveError.MapMismatch(save.mapName, sim.map.name)
+        }
+        if (!sim.restore(save.snapshot)) return SaveError.ShapeMismatch
+        return null
+    }
+
+    private fun encodeSnapshot(w: Writer, s: Simulator.Snapshot) {
+        w.i32(s.tic); w.i32(s.rngState)
+        w.i32(s.xRaw); w.i32(s.yRaw); w.i32(s.zRaw)
+        w.i32(s.momXRaw); w.i32(s.momYRaw); w.i32(s.momZRaw); w.i32(s.angle)
+        w.i32(s.health); w.i32(s.armor); w.i32(s.armorType); w.bool(s.backpack)
+        for (type in AmmoType.entries) w.i32(s.ammo[type] ?: 0)
+        w.strSet(s.ownedWeapons); w.str(s.currentWeapon)
+        w.i32(s.weaponCooldown); w.i32(s.weaponRaiseTics)
+        w.strSet(s.keysHeld.map { it.name }.toSet())
+        w.i32(s.powerupTics.size)
+        for ((k, v) in s.powerupTics.toSortedMap()) { w.str(k); w.i32(v) }
+        w.i32(s.killCount); w.i32(s.itemCount); w.i32(s.secretCount)
+        w.bool(s.playerDead); w.bool(s.levelComplete); w.bool(s.secretExit)
+        w.intList(s.sectorFloorRaw); w.intList(s.sectorCeilRaw); w.intList(s.sectorLight)
+        w.strList(s.sectorFloorFlat); w.strList(s.sectorCeilFlat)
+        w.intList(s.sideXOffset); w.intList(s.sideYOffset)
+        w.strList(s.sideUpper); w.strList(s.sideLower); w.strList(s.sideMiddle)
+        w.intList(s.lineSpecials)
+        w.i32(s.things.size)
+        for (t in s.things) {
+            w.i32(t.id); w.i32(t.type); w.i32(t.flags); w.i32(t.radius); w.bool(t.solid)
+            w.i32(t.xRaw); w.i32(t.yRaw); w.i32(t.zRaw); w.i32(t.angleDegrees)
+            w.i32(t.momXRaw); w.i32(t.momYRaw); w.i32(t.momZRaw); w.i32(t.health)
+            w.i32(t.phase); w.i32(t.targetId); w.i32(t.lastKnownXRaw); w.i32(t.lastKnownYRaw)
+            w.i32(t.reactionTics); w.i32(t.attackCooldown); w.i32(t.painTics); w.i32(t.stateTics)
+            w.str(t.eliteGraft ?: ""); w.bool(t.splitDone)
+            w.i32(t.projDamage); w.i32(t.projSplashRadius); w.i32(t.projSplashDamage)
+            w.i32(t.projOwnerId); w.bool(t.projHoming); w.i32(t.projBfgTracers); w.i32(t.projLifeTics)
+        }
+        w.i32(s.movers.size)
+        for (m in s.movers) {
+            w.i32(m.sector); w.bool(m.ceiling); w.i32(m.targetRaw); w.i32(m.speedRaw)
+            w.i32(m.waitTics); w.bool(m.returnRaw != null); w.i32(m.returnRaw ?: 0)
+            w.bool(m.repeat); w.i32(m.waiting); w.bool(m.isDoor)
+        }
+        w.i32(s.directorDecisions.size)
+        for (d in s.directorDecisions) {
+            w.str(d.trigger.name); w.i32(d.thing.editorNumber)
+            w.str(d.anchor.mapName); w.i32(d.anchor.x); w.i32(d.anchor.y); w.i32(d.anchor.sectorTag)
+            w.str(d.eliteGraft ?: "")
+        }
+        w.strSet(s.directorTriggersFired)
+        w.intList(s.secretsFound.sorted()); w.intList(s.exploredSectors.sorted())
+        w.i32(s.nextThingId)
+        w.i32(s.deadTics); w.bool(s.prevUse); w.i32(s.noiseSector); w.i32(s.noiseTic)
+        w.i32(s.muzzleFlashTics); w.bool(s.onGround)
+    }
+
+    private fun decodeSnapshot(r: Reader): Simulator.Snapshot {
+        val tic = r.i32("tic"); val rngState = r.i32("rngState")
+        val xRaw = r.i32("x"); val yRaw = r.i32("y"); val zRaw = r.i32("z")
+        val momX = r.i32("momX"); val momY = r.i32("momY"); val momZ = r.i32("momZ")
+        val angle = r.i32("angle")
+        val health = r.i32("health"); val armor = r.i32("armor"); val armorType = r.i32("armorType")
+        val backpack = r.bool("backpack")
+        val ammoAll = AmmoType.entries.associateWith { r.i32("ammo") }
+        val ammo = ammoAll.filterKeys { it != AmmoType.NONE }
+        val weapons = r.strSet("weapons"); val currentWeapon = r.str("currentWeapon")
+        val weaponCooldown = r.i32("weaponCooldown"); val weaponRaise = r.i32("weaponRaise")
+        val keys = r.strSet("keys").map { enum<KeyColor>(it, "keys") }.toSet()
+        val powerups = LinkedHashMap<String, Int>()
+        repeat(r.count("powerups")) { powerups[r.str("powerup")] = r.i32("powerupTics") }
+        val kills = r.i32("kills"); val items = r.i32("items"); val secrets = r.i32("secrets")
+        val dead = r.bool("dead"); val complete = r.bool("complete"); val secretExit = r.bool("secretExit")
+        val floorRaw = r.intList("sectorFloor"); val ceilRaw = r.intList("sectorCeil")
+        val light = r.intList("sectorLight")
+        val floorFlat = r.strList("floorFlat"); val ceilFlat = r.strList("ceilFlat")
+        val sideX = r.intList("sideX"); val sideY = r.intList("sideY")
+        val upper = r.strList("upper"); val lower = r.strList("lower"); val middle = r.strList("middle")
+        val lineSpecials = r.intList("lineSpecials")
+        val things = List(r.count("things")) {
+            Simulator.ThingSnap(
+                r.i32("id"), r.i32("type"), r.i32("flags"), r.i32("radius"), r.bool("solid"),
+                r.i32("x"), r.i32("y"), r.i32("z"), r.i32("angleDeg"),
+                r.i32("momX"), r.i32("momY"), r.i32("momZ"), r.i32("health"),
+                r.i32("phase"), r.i32("target"), r.i32("lkX"), r.i32("lkY"),
+                r.i32("reaction"), r.i32("cooldown"), r.i32("pain"), r.i32("stateTics"),
+                r.str("elite").ifEmpty { null }, r.bool("split"),
+                r.i32("projDmg"), r.i32("projSplashR"), r.i32("projSplashD"),
+                r.i32("projOwner"), r.bool("homing"), r.i32("tracers"), r.i32("projLife"),
+            )
+        }
+        val movers = List(r.count("movers")) {
+            val sector = r.i32("mSector"); val ceiling = r.bool("mCeiling")
+            val target = r.i32("mTarget"); val speed = r.i32("mSpeed"); val wait = r.i32("mWait")
+            val hasReturn = r.bool("mHasReturn"); val ret = r.i32("mReturn")
+            Simulator.MoverSnap(sector, ceiling, target, speed, wait,
+                if (hasReturn) ret else null, r.bool("mRepeat"), r.i32("mWaiting"), r.bool("mDoor"))
+        }
+        val decisions = List(r.count("decisions")) {
+            DirectorDecision(
+                enum<DirectorTrigger>(r.str("trigger"), "trigger"),
+                ThingId(r.i32("thing")),
+                SpawnAnchor(r.str("anchorMap"), r.i32("anchorX"), r.i32("anchorY"), r.i32("anchorTag")),
+                r.str("elite").ifEmpty { null },
+            )
+        }
+        return Simulator.Snapshot(
+            tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
+            health, armor, armorType, backpack, ammo, weapons, currentWeapon,
+            weaponCooldown, weaponRaise, keys, powerups, kills, items, secrets,
+            dead, complete, secretExit, floorRaw, ceilRaw, light, floorFlat, ceilFlat,
+            sideX, sideY, upper, lower, middle, lineSpecials, things, movers,
+            decisions, r.strSet("triggersFired"), r.intList("secretsFound").toSet(),
+            r.intList("explored").toSet(), r.i32("nextThingId"),
+            r.i32("deadTics"), r.bool("prevUse"), r.i32("noiseSector"), r.i32("noiseTic"),
+            r.i32("muzzleFlash"), r.bool("onGround"),
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> enum(name: String, field: String): T =
+        enumValues<T>().firstOrNull { it.name == name }
+            ?: throw DecodeFail(SaveError.BadValue(field, name))
+
+    private fun leInt(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    private class DecodeFail(val error: SaveError) : Exception()
+
+    private class Writer(private val out: ByteArrayOutputStream) {
+        fun u8(v: Int) = out.write(v and 0xFF)
+        fun bool(v: Boolean) = u8(if (v) 1 else 0)
+        fun i32(v: Int) {
+            out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+            out.write((v shr 16) and 0xFF); out.write((v shr 24) and 0xFF)
+        }
+        fun str(v: String) {
+            val bytes = v.toByteArray(Charsets.UTF_8)
+            i32(bytes.size); out.write(bytes)
+        }
+        fun strSet(v: Set<String>) { i32(v.size); v.sorted().forEach { str(it) } }
+        fun strList(v: List<String>) { i32(v.size); v.forEach { str(it) } }
+        fun intList(v: List<Int>) { i32(v.size); v.forEach { i32(it) } }
+    }
+
+    private class Reader(private val bytes: ByteArray, private var pos: Int) {
+        fun bytes(count: Int, field: String): ByteArray {
+            if (count < 0 || pos + count > bytes.size) throw DecodeFail(SaveError.Truncated(field))
+            val out = bytes.copyOfRange(pos, pos + count); pos += count; return out
+        }
+        fun u8(field: String): Int = bytes(1, field)[0].toInt() and 0xFF
+        fun bool(field: String): Boolean = u8(field) != 0
+        fun i32(field: String): Int {
+            val b = bytes(4, field)
+            return (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8) or
+                ((b[2].toInt() and 0xFF) shl 16) or ((b[3].toInt() and 0xFF) shl 24)
+        }
+        fun count(field: String): Int {
+            val v = i32(field)
+            if (v < 0 || v > MAX_COUNT) throw DecodeFail(SaveError.BadValue(field, v.toString()))
+            return v
+        }
+        fun str(field: String): String {
+            val size = i32(field)
+            if (size < 0 || size > MAX_BLOB) throw DecodeFail(SaveError.BadValue(field, size.toString()))
+            return String(bytes(size, field), Charsets.UTF_8)
+        }
+        fun strSet(field: String): Set<String> = List(count(field)) { str(field) }.toSet()
+        fun strList(field: String): List<String> = List(count(field)) { str(field) }
+        fun intList(field: String): List<Int> = List(count(field)) { i32(field) }
+    }
+}
+
+/** Slot storage: atomic tmp+rename, quicksave = slot -1. Host supplies dir. */
+class SaveSlots(private val dir: File) {
+    fun fileFor(slot: Int): File = File(dir, if (slot < 0) "quicksave.snsv" else "save$slot.snsv")
+
+    fun write(slot: Int, save: SaveGame): SaveError? = try {
+        dir.mkdirs()
+        val target = fileFor(slot)
+        val tmp = File(dir, target.name + ".tmp")
+        tmp.writeBytes(SaveCodec.encode(save))
+        if (!tmp.renameTo(target)) {
+            target.writeBytes(tmp.readBytes()); tmp.delete()
+        }
+        null
+    } catch (e: Exception) {
+        SaveError.Io(e.message ?: e.javaClass.simpleName)
+    }
+
+    fun read(slot: Int): SaveResult = try {
+        val file = fileFor(slot)
+        if (!file.exists()) SaveResult.Err(SaveError.Io("no save in slot $slot"))
+        else SaveCodec.decode(file.readBytes())
+    } catch (e: Exception) {
+        SaveResult.Err(SaveError.Io(e.message ?: e.javaClass.simpleName))
+    }
+}

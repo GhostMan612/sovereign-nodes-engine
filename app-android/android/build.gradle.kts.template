@@ -1,0 +1,53 @@
+// M4-8 Android module build (template: rename to build.gradle.kts and
+// switch settings.gradle.kts app-android include when building with an
+// Android SDK; the VM JVM placeholder build must not see AGP).
+// See docs/phase01/ANDROID-LAPTOP-LEG.md for exact steps.
+plugins {
+    id("com.android.application") version "8.7.3"
+    id("org.jetbrains.kotlin.android") version "2.2.10"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
+}
+
+android {
+    namespace = "dev.sovereign.nodesengine.app"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "dev.sovereign.nodesengine"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.4.0-m4"
+    }
+    buildTypes {
+        release { isMinifyEnabled = true }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("android/src/main/kotlin")
+            manifest.srcFile("android/src/main/AndroidManifest.xml")
+        }
+    }
+    // Flavor solve (Glenn dual-mode): personal bakes owner's WADs on his
+    // machine only, never committed; public ships Freedoom + import.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("personal") { dimension = "distribution" }
+        create("public") { dimension = "distribution" }
+    }
+}
+
+dependencies {
+    implementation(project(":engine-core"))
+    implementation(project(":engine-vanilla"))
+    implementation(project(":engine-ext"))
+    implementation(platform("androidx.compose:compose-bom:2025.01.00"))
+    implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.datastore:datastore-preferences:1.1.2")
+}

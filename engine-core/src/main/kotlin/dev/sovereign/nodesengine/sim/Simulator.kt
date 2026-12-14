@@ -51,8 +51,8 @@ import java.security.MessageDigest
 class Simulator(
     val map: MapData,
     private val registries: EngineRegistries,
-    seed: Int = 1,
-    skill: Int = 4,
+    val seed: Int = 1,
+    val skill: Int = 4,
     val profile: EngineProfile = EngineProfile.VANILLA_STRICT,
     val settings: CampaignSettings = CampaignSettings(),
     val chapterIndex: Int = 0,
@@ -226,6 +226,14 @@ class Simulator(
         private set
     var secretExit: Boolean = false
         private set
+    // ---- M4 HUD/automap state (cosmetic; excluded from state hash) ----
+    var damageFlashTics: Int = 0; private set
+    var pickupFlashTics: Int = 0; private set
+    var hudMessage: String = ""; private set
+    var hudMessageTics: Int = 0; private set
+    /** Sectors the player has occupied; automap explored-lines source. */
+    val exploredSectors = mutableSetOf<Int>()
+    var automapRevealAll: Boolean = false // debug/console cheat only (M4-3)
 
     // Player state, 16.16 fixed-point raw.
     var xRaw: Int; var yRaw: Int; var zRaw: Int
@@ -320,6 +328,11 @@ class Simulator(
         updateSectorLights()
         updateAnimation()
         updateVertical()
+        if (damageFlashTics > 0) damageFlashTics--
+        if (pickupFlashTics > 0) pickupFlashTics--
+        if (hudMessageTics > 0) hudMessageTics--
+        val here = playerSector
+        if (here >= 0) exploredSectors += here
     }
 
     private fun movePlayer() {
@@ -726,6 +739,137 @@ class Simulator(
         },
         map.rejectSize, map.blockmap, map.reject,
     )
+
+
+    // ================= M4 snapshot / carryover =================
+    /** Full playsim snapshot for save/load (M4-5). Cosmetic state
+     *  (bob, flashes, messages) excluded; everything hash-relevant kept. */
+    data class ThingSnap(
+        val id: Int, val type: Int, val flags: Int, val radius: Int, val solid: Boolean,
+        val xRaw: Int, val yRaw: Int, val zRaw: Int, val angleDegrees: Int,
+        val momXRaw: Int, val momYRaw: Int, val momZRaw: Int, val health: Int,
+        val phase: Int, val targetId: Int, val lastKnownXRaw: Int, val lastKnownYRaw: Int,
+        val reactionTics: Int, val attackCooldown: Int, val painTics: Int, val stateTics: Int,
+        val eliteGraft: String?, val splitDone: Boolean,
+        val projDamage: Int, val projSplashRadius: Int, val projSplashDamage: Int,
+        val projOwnerId: Int, val projHoming: Boolean, val projBfgTracers: Int, val projLifeTics: Int,
+    )
+    data class MoverSnap(
+        val sector: Int, val ceiling: Boolean, val targetRaw: Int, val speedRaw: Int,
+        val waitTics: Int, val returnRaw: Int?, val repeat: Boolean, val waiting: Int, val isDoor: Boolean,
+    )
+    data class Snapshot(
+        val tic: Int, val rngState: Int, val xRaw: Int, val yRaw: Int, val zRaw: Int,
+        val momXRaw: Int, val momYRaw: Int, val momZRaw: Int, val angle: Int,
+        val health: Int, val armor: Int, val armorType: Int, val backpack: Boolean,
+        val ammo: Map<AmmoType, Int>, val ownedWeapons: Set<String>, val currentWeapon: String,
+        val weaponCooldown: Int, val weaponRaiseTics: Int, val keysHeld: Set<KeyColor>,
+        val powerupTics: Map<String, Int>, val killCount: Int, val itemCount: Int, val secretCount: Int,
+        val playerDead: Boolean, val levelComplete: Boolean, val secretExit: Boolean,
+        val sectorFloorRaw: List<Int>, val sectorCeilRaw: List<Int>, val sectorLight: List<Int>,
+        val sectorFloorFlat: List<String>, val sectorCeilFlat: List<String>,
+        val sideXOffset: List<Int>, val sideYOffset: List<Int>,
+        val sideUpper: List<String>, val sideLower: List<String>, val sideMiddle: List<String>,
+        val lineSpecials: List<Int>, val things: List<ThingSnap>, val movers: List<MoverSnap>,
+        val directorDecisions: List<DirectorDecision>, val directorTriggersFired: Set<String>,
+        val secretsFound: Set<Int>, val exploredSectors: Set<Int>, val nextThingId: Int,
+        val deadTics: Int = 0, val prevUse: Boolean = false,
+        val noiseSector: Int = -1, val noiseTic: Int = -1000,
+        val muzzleFlashTics: Int = 0, val onGround: Boolean = true,
+    )
+
+    fun snapshot(): Snapshot = Snapshot(
+        tic, rngPlaysim.state, xRaw, yRaw, zRaw, momXRaw, momYRaw, momZRaw, angle,
+        health, armor, armorType, backpack, ammo.toMap(), ownedWeapons.toSet(), currentWeapon,
+        weaponCooldown, weaponRaiseTics, keysHeld.toSet(), powerupTics.toMap(),
+        killCount, itemCount, secretCount, playerDead, levelComplete, secretExit,
+        sectors.map { it.floorRaw }, sectors.map { it.ceilRaw }, sectors.map { it.light },
+        sectors.map { it.floorFlat }, sectors.map { it.ceilFlat },
+        sides.map { it.xOffset }, sides.map { it.yOffset },
+        sides.map { it.upper }, sides.map { it.lower }, sides.map { it.middle },
+        lineSpecials.toList(),
+        things.map { t -> ThingSnap(t.id, t.type, t.flags, t.radius, t.solid, t.xRaw, t.yRaw, t.zRaw,
+            t.angleDegrees, t.momXRaw, t.momYRaw, t.momZRaw, t.health, t.phase.ordinal, t.targetId,
+            t.lastKnownXRaw, t.lastKnownYRaw, t.reactionTics, t.attackCooldown, t.painTics, t.stateTics,
+            t.eliteGraft, t.splitDone, t.projDamage, t.projSplashRadius, t.projSplashDamage,
+            t.projOwnerId, t.projHoming, t.projBfgTracers, t.projLifeTics) },
+        movers.map { MoverSnap(it.sector, it.ceiling, it.targetRaw, it.speedRaw, it.waitTics,
+            it.returnRaw, it.repeat, it.waiting, it.isDoor) },
+        directorDecisions.toList(), directorTriggersFired.toSet(), secretsFound.toSet(),
+        exploredSectors.toSet(), nextThingId,
+        deadTics, prevUse, noiseSector, noiseTic, muzzleFlashTics, onGround,
+    )
+
+    /** Restore into a fresh Simulator built from the same map/registries/
+     *  seed/skill/profile. Returns false on shape mismatch (typed at save layer). */
+    fun restore(snap: Snapshot): Boolean {
+        if (snap.sectorFloorRaw.size != sectors.size || snap.sideXOffset.size != sides.size ||
+            snap.lineSpecials.size != lineSpecials.size) return false
+        tic = snap.tic; rngPlaysim.restoreState(snap.rngState)
+        xRaw = snap.xRaw; yRaw = snap.yRaw; zRaw = snap.zRaw
+        momXRaw = snap.momXRaw; momYRaw = snap.momYRaw; momZRaw = snap.momZRaw; angle = snap.angle
+        health = snap.health; armor = snap.armor; armorType = snap.armorType; backpack = snap.backpack
+        ammo.clear(); ammo.putAll(snap.ammo)
+        ownedWeapons.clear(); ownedWeapons += snap.ownedWeapons
+        currentWeapon = snap.currentWeapon; weaponCooldown = snap.weaponCooldown
+        weaponRaiseTics = snap.weaponRaiseTics
+        keysHeld.clear(); keysHeld += snap.keysHeld
+        powerupTics.clear(); powerupTics.putAll(snap.powerupTics)
+        killCount = snap.killCount; itemCount = snap.itemCount; secretCount = snap.secretCount
+        playerDead = snap.playerDead; levelComplete = snap.levelComplete; secretExit = snap.secretExit
+        sectors.forEachIndexed { i, st ->
+            st.floorRaw = snap.sectorFloorRaw[i]; st.ceilRaw = snap.sectorCeilRaw[i]
+            st.light = snap.sectorLight[i]; st.floorFlat = snap.sectorFloorFlat[i]; st.ceilFlat = snap.sectorCeilFlat[i]
+        }
+        sides.forEachIndexed { i, sd ->
+            sd.xOffset = snap.sideXOffset[i]; sd.yOffset = snap.sideYOffset[i]
+            sd.upper = snap.sideUpper[i]; sd.lower = snap.sideLower[i]; sd.middle = snap.sideMiddle[i]
+        }
+        snap.lineSpecials.forEachIndexed { i, v -> lineSpecials[i] = v }
+        things.clear()
+        for (t in snap.things) {
+            val def = registries.things[ThingId(t.type)]
+            val state = ThingState(t.id, t.xRaw, t.yRaw, t.angleDegrees, t.type, t.flags, t.radius, t.solid, def)
+            state.zRaw = t.zRaw; state.momXRaw = t.momXRaw; state.momYRaw = t.momYRaw; state.momZRaw = t.momZRaw
+            state.health = t.health
+            state.phase = ThingPhase.entries.getOrElse(t.phase) { ThingPhase.IDLE }
+            state.targetId = t.targetId; state.lastKnownXRaw = t.lastKnownXRaw; state.lastKnownYRaw = t.lastKnownYRaw
+            state.reactionTics = t.reactionTics; state.attackCooldown = t.attackCooldown
+            state.painTics = t.painTics; state.stateTics = t.stateTics
+            state.eliteGraft = t.eliteGraft; state.splitDone = t.splitDone
+            state.projDamage = t.projDamage; state.projSplashRadius = t.projSplashRadius
+            state.projSplashDamage = t.projSplashDamage; state.projOwnerId = t.projOwnerId
+            state.projHoming = t.projHoming; state.projBfgTracers = t.projBfgTracers; state.projLifeTics = t.projLifeTics
+            things += state
+        }
+        movers.clear()
+        for (m in snap.movers) movers += Mover(m.sector, m.ceiling, m.targetRaw, m.speedRaw,
+            m.waitTics, m.returnRaw, m.repeat, m.waiting, m.isDoor)
+        directorDecisions.clear(); directorDecisions += snap.directorDecisions
+        directorTriggersFired.clear(); directorTriggersFired += snap.directorTriggersFired
+        secretsFound.clear(); secretsFound += snap.secretsFound
+        exploredSectors.clear(); exploredSectors += snap.exploredSectors
+        nextThingId = snap.nextThingId
+        deadTics = snap.deadTics; prevUse = snap.prevUse
+        noiseSector = snap.noiseSector; noiseTic = snap.noiseTic
+        muzzleFlashTics = snap.muzzleFlashTics; onGround = snap.onGround
+        lastPlayerSector = playerSector
+        return true
+    }
+
+    /** Apply campaign carryover at map start (M4-6). Keys/powerups never carry. */
+    fun applyCarryover(
+        newHealth: Int, newArmor: Int, newArmorType: Int, newBackpack: Boolean,
+        newAmmo: Map<AmmoType, Int>, newWeapons: Set<String>, newCurrentWeapon: String,
+    ) {
+        health = newHealth.coerceIn(1, 200); armor = newArmor.coerceIn(0, 200)
+        armorType = if (armor == 0) 0 else newArmorType.coerceIn(1, 2)
+        backpack = newBackpack
+        for (type in AmmoType.entries) ammo[type] = (newAmmo[type] ?: 0).coerceAtLeast(0)
+        ownedWeapons.clear(); ownedWeapons += newWeapons.ifEmpty { setOf("fist", "pistol") }
+        currentWeapon = if (newCurrentWeapon in ownedWeapons) newCurrentWeapon else "pistol"
+        keysHeld.clear(); powerupTics.clear()
+    }
 
     /** Deterministic hash of simulation state (bob/cosmetic excluded). */
     fun stateHash(): String {
@@ -1452,6 +1596,7 @@ class Simulator(
             if (armor <= 0) armorType = 0
         }
         health -= dealt
+        damageFlashTics = minOf(18, 4 + dealt / 4)
         if (health <= 0) {
             health = 0
             playerDead = true
@@ -1640,6 +1785,9 @@ class Simulator(
             if (applyPickup(def)) {
                 thing.phase = ThingPhase.REMOVED
                 itemCount++
+                pickupFlashTics = 6
+                hudMessage = def.name.uppercase()
+                hudMessageTics = 105
                 events += Event.PickupTaken(thing.type, def.name)
                 if (def.pickupKind == PickupKind.KEY) {
                     checkDirectorTrigger(DirectorTrigger.KEY_ACQUIRED, "key-${def.pickupKey}")
