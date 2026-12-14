@@ -28,6 +28,10 @@ object VanillaContent {
             homing: Boolean = false, burn: Int = 0, sprite: String = "",
             explodes: Boolean = false, explosionD: Int = 0, explosionR: Int = 0,
             chase: Int = 4,
+            // D5 round 3: documented pain time + attack-state timing
+            // (frame counts documented; per-frame tics labeled approx).
+            painTime: Int = 6, mWind: Int = 6, mTotal: Int = 16,
+            rWind: Int = 10, rTotal: Int = 24, cont: Boolean = false,
         ) = r.things.register(
             ThingDefinition(
                 ThingId(id), name, hp, speed, radius, roles,
@@ -36,6 +40,9 @@ object VanillaContent {
                 painChance = pain, attackKind = attack, meleeDamage = melee,
                 missileDamage = missile, missileSpeed = missileSpeed,
                 reactionTics = reaction, solid = true, chaseFrameTics = chase,
+                painTimeTics = painTime, meleeWindupTics = mWind,
+                meleeTotalTics = mTotal, missileWindupTics = rWind,
+                missileTotalTics = rTotal, continuousFire = cont,
                 mbf21Bits = bits, dehNumber = deh,
                 spritePrefix = sprite, burstCount = burst,
                 hitscanPellets = pellets,
@@ -48,53 +55,54 @@ object VanillaContent {
         )
         val fodder = setOf(CombatRole.FODDER, CombatRole.GUNNER)
         // Doom I roster (documented editor numbers / hit points / pain)
-        monster(3004, "Zombieman", 20, 8, 20, fodder, 10, pain = 200, attack = AttackKind.HITSCAN, missile = 15, deh = 2)
-        monster(9, "Shotgun Guy", 30, 8, 20, fodder, 15, pain = 170, attack = AttackKind.HITSCAN, missile = 15, chase = 3, deh = 3, pellets = 3)
+        monster(3004, "Zombieman", 20, 8, 20, fodder, 10, pain = 200, attack = AttackKind.HITSCAN, missile = 15, deh = 2, rWind = 10, rTotal = 18)
+        monster(9, "Shotgun Guy", 30, 8, 20, fodder, 15, pain = 170, attack = AttackKind.HITSCAN, missile = 15, chase = 3, deh = 3, pellets = 3, rWind = 10, rTotal = 20)
         monster(3001, "Imp", 60, 8, 20, setOf(CombatRole.SKIRMISHER), 25, pain = 200,
-            attack = AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10, chase = 3, deh = 12)
-        monster(3002, "Demon", 150, 10, 30, setOf(CombatRole.RUSHER), 40, pain = 180, melee = 40, chase = 2, deh = 13)
-        monster(58, "Spectre", 150, 10, 30, setOf(CombatRole.RUSHER), 45, pain = 180, melee = 40, chase = 2, deh = 14)
+            attack = AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10, chase = 3, deh = 12, painTime = 4, rTotal = 22)
+        monster(3002, "Demon", 150, 10, 30, setOf(CombatRole.RUSHER), 40, pain = 180, melee = 40, chase = 2, deh = 13, painTime = 4)
+        monster(58, "Spectre", 150, 10, 30, setOf(CombatRole.RUSHER), 45, pain = 180, melee = 40, chase = 2, deh = 14, painTime = 4)
         monster(3006, "Lost Soul", 100, 8, 16, setOf(CombatRole.RUSHER), 30, pain = 256,
             attack = AttackKind.CHARGE, melee = 24, flying = true, chase = 2, deh = 19)
         monster(3005, "Cacodemon", 400, 8, 31, setOf(CombatRole.SKIRMISHER, CombatRole.TANK), 90,
-            pain = 128, attack = AttackKind.PROJECTILE, melee = 40, missile = 40, missileSpeed = 10, flying = true, chase = 3, deh = 15)
+            pain = 128, attack = AttackKind.PROJECTILE, melee = 40, missile = 40, missileSpeed = 10, flying = true, chase = 3, deh = 15, rWind = 8, rTotal = 18)
         monster(69, "Hell Knight", 500, 8, 24, setOf(CombatRole.TANK), 130, pain = 50,
-            attack = AttackKind.PROJECTILE, melee = 64, missile = 64, missileSpeed = 15, deh = 18)
+            attack = AttackKind.PROJECTILE, melee = 64, missile = 64, missileSpeed = 15, deh = 18, painTime = 4, mTotal = 18)
         monster(3003, "Baron of Hell", 1000, 8, 24, setOf(CombatRole.TANK, CombatRole.BOSS), 200,
             pain = 50, attack = AttackKind.PROJECTILE, melee = 64, missile = 64, missileSpeed = 15,
-            bits = Mbf21ThingBits.E1M8BOSS, deh = 16)
+            bits = Mbf21ThingBits.E1M8BOSS, deh = 16, painTime = 4, mTotal = 18)
         monster(16, "Cyberdemon", 4000, 16, 40, setOf(CombatRole.BOSS, CombatRole.ARTILLERY), 600,
-            height = 110, pain = 20, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20, reaction = 6,
+            height = 110, pain = 20, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20,
             bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.HIGHERMPROB or
                 Mbf21ThingBits.RANGEHALF or Mbf21ThingBits.BOSS or
                 Mbf21ThingBits.E2M8BOSS or Mbf21ThingBits.E4M8BOSS, chase = 3, deh = 22,
-            burst = 3, splashR = 128, splashD = 128)
+            burst = 3, splashR = 128, splashD = 128, painTime = 10, rTotal = 30)
         monster(7, "Spider Mastermind", 3000, 12, 128, setOf(CombatRole.BOSS, CombatRole.GUNNER), 550,
-            height = 100, pain = 40, attack = AttackKind.HITSCAN, missile = 15, reaction = 6,
+            height = 100, pain = 40, attack = AttackKind.HITSCAN, missile = 15,
             bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.HIGHERMPROB or
                 Mbf21ThingBits.RANGEHALF or Mbf21ThingBits.BOSS or
-                Mbf21ThingBits.E3M8BOSS, chase = 3, deh = 20)
+                Mbf21ThingBits.E3M8BOSS, chase = 3, deh = 20,
+            pellets = 3, rWind = 4, rTotal = 8, cont = true)
         // Doom II additions (director from Doom II chapter, index 6)
         monster(65, "Chaingunner", 70, 8, 20, setOf(CombatRole.GUNNER), 45, chapter = 6,
-            pain = 170, attack = AttackKind.HITSCAN, missile = 15, reaction = 6, deh = 11, pellets = 3)
+            pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 11, pellets = 3)
         monster(64, "Arch-vile", 700, 15, 20, setOf(CombatRole.SUMMONER, CombatRole.TANK), 220, chapter = 6,
-            pain = 10, attack = AttackKind.ARCHVILE, missile = 90, reaction = 6,
+            pain = 10, attack = AttackKind.ARCHVILE, missile = 90, painTime = 10, rWind = 30, rTotal = 40,
             bits = Mbf21ThingBits.SHORTMRANGE or Mbf21ThingBits.DMGIGNORED or
                 Mbf21ThingBits.NOTHRESHOLD, chase = 2, deh = 4)
         monster(66, "Revenant", 300, 10, 20, setOf(CombatRole.SKIRMISHER), 80, chapter = 6,
             pain = 100, attack = AttackKind.PROJECTILE, melee = 60, missile = 80, missileSpeed = 10,
             bits = Mbf21ThingBits.LONGMELEE or Mbf21ThingBits.RANGEHALF, chase = 2, deh = 6,
-            homing = true)
+            homing = true, painTime = 10, mWind = 8, mTotal = 18, rTotal = 20)
         monster(67, "Mancubus", 600, 8, 48, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 160, chapter = 6,
-            pain = 80, attack = AttackKind.PROJECTILE, missile = 64, missileSpeed = 20, reaction = 10,
+            pain = 80, attack = AttackKind.PROJECTILE, missile = 64, missileSpeed = 20, rWind = 14, rTotal = 44,
             bits = Mbf21ThingBits.MAP07BOSS1, deh = 9, burst = 3)
         monster(68, "Arachnotron", 500, 12, 64, setOf(CombatRole.ARTILLERY), 140, chapter = 6,
             height = 64, pain = 128, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25,
-            bits = Mbf21ThingBits.MAP07BOSS2, chase = 3, deh = 21)
+            bits = Mbf21ThingBits.MAP07BOSS2, chase = 3, deh = 21, rWind = 4, rTotal = 9, cont = true)
         monster(71, "Pain Elemental", 400, 8, 31, setOf(CombatRole.SUMMONER), 120, chapter = 6,
-            pain = 128, attack = AttackKind.PAIN_SPAWN, flying = true, chase = 3, deh = 23)
+            pain = 128, attack = AttackKind.PAIN_SPAWN, flying = true, chase = 3, deh = 23, painTime = 12, rTotal = 20)
         monster(84, "Wolfenstein SS", 50, 8, 20, fodder, 25, chapter = 6,
-            pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 24)
+            pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 24, rWind = 6, rTotal = 18)
         monster(72, "Commander Keen", 100, 0, 16, setOf(CombatRole.FODDER), 0, chapter = 6,
             pain = 256, attack = AttackKind.NONE, deh = 25)
         monster(88, "Boss Brain", 250, 0, 16, setOf(CombatRole.BOSS, CombatRole.SUMMONER), 0, chapter = 6,
@@ -112,7 +120,7 @@ object VanillaContent {
             chapter = 10, pain = 160, attack = AttackKind.EXPLODE, melee = 64,
             sprite = "BSHE", explodes = true, explosionD = 64, explosionR = 96)
         monster(36866, "Mindweaver", 500, 8, 40, setOf(CombatRole.ARTILLERY, CombatRole.TANK), 150,
-            chapter = 10, pain = 100, attack = AttackKind.HITSCAN, missile = 15, reaction = 6,
+            chapter = 10, pain = 100, attack = AttackKind.HITSCAN, missile = 15,
             sprite = "CSPI", pellets = 4)
         monster(36867, "Shocktrooper", 100, 8, 20, setOf(CombatRole.GUNNER), 55, chapter = 10,
             pain = 170, attack = AttackKind.PROJECTILE, missile = 40, missileSpeed = 25,

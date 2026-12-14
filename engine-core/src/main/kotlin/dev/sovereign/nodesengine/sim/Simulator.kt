@@ -131,6 +131,16 @@ class Simulator(
     }
 
     companion object {
+        // 8-way monster movement directions (D5 round 3):
+        // 0=E 1=NE 2=N 3=NW 4=W 5=SW 6=S 7=SE.
+        private val DIR_X = intArrayOf(1, 1, 0, -1, -1, -1, 0, 1)
+        private val DIR_Y = intArrayOf(0, 1, 1, 1, 0, -1, -1, -1)
+        /** (signX+1, signY+1) -> direction index; -1 = no direction. */
+        private val DIR_INDEX = arrayOf(
+            intArrayOf(5, 4, 3),
+            intArrayOf(6, -1, 2),
+            intArrayOf(7, 0, 1),
+        )
         const val TICS_PER_SECOND = 35
         const val PLAYER_RADIUS = 16
         const val PLAYER_HEIGHT = 56
@@ -259,11 +269,25 @@ class Simulator(
         /** D5 attack windup: tics until queued attack executes. */
         var pendingAttackTics: Int = 0
         var pendingAttackKind: Int = 0 // 1 melee 2 hitscan 3 missile
+        // ---- D5 round 3 state (defaults = inert) ----
+        /** Pain retaliation: next missile check auto-passes,
+         *  skipping reaction + distance randomization (documented). */
+        var justHit: Boolean = false
+        /** Must take a chase step before attacking again (documented;
+         *  Nightmare/fast exempt). */
+        var justAttacked: Boolean = false
+        /** Persistent 8-way movement direction 0..7; -1 = none yet. */
+        var moveDir: Int = -1
+        /** Idle look-state countdown; sight checked on expiry
+         *  (documented idle frames ~10 tics, spawn-reduced). */
+        var lookTics: Int = 0
         var stateTics: Int = 0
         var eliteGraft: String? = null
         var splitDone: Boolean = false
         // Projectile payload (phase == PROJECTILE).
-        var projDamage: Int = 0
+        /** Max projectile damage; rolled at impact (D5 round 3:
+         *  documented dice timing, was rolled at spawn). */
+        var projDamageMax: Int = 0
         var projSplashRadius: Int = 0
         var projSplashDamage: Int = 0
         var projOwnerId: Int = -1
@@ -446,14 +470,13 @@ class Simulator(
                 ) mbf21StatePresent = true
             }
             if (def?.monster == true) {
-                // Documented: each monster's spawn-state duration is
-                // randomly reduced at level start (one playsim draw
-                // per monster, in map thing order); the remainder
-                // offsets its first chase step.
+                // Documented: each monster's spawn (look) state
+                // duration is randomly reduced at level start (one
+                // playsim draw per monster, in map thing order).
+                // D5 round 3: the remainder offsets its first look
+                // check (idle frames ~10 tics), not its chase step.
                 val draw = rngPlaysim.nextByte()
-                if (def.chaseFrameTics > 0) {
-                    state.stepTics = draw % def.chaseFrameTics
-                }
+                state.lookTics = draw % 10
             }
             things += state
             if (def?.monster == true && !state.friendly) {
@@ -1815,7 +1838,20 @@ class Simulator(
                 BoomSectorSpecial.isGeneralized(state.special)
             ) BoomSectorSpecial.decode(state.special).lighting else state.special
             state.light = when (lighting) {
-                1, 17 -> if (rngCosmetic.nextByte() < 64) state.baseLight / 2 else state.baseLight
+                // Documented fire flicker / random blink: brightness
+                // changes every 4 tics to a random step of 16 between
+                // the sector level and darkest neighbor + 16. Light
+                // thinkers consume playsim RNG in vanilla (flickering
+                // lights are a documented randomized phenomenon), in
+                // sector order after things (D5 round 3; round 2 had
+                // moved this to cosmetic RNG — reverted on evidence).
+                1, 17 -> if (tic % 4 == 0) {
+                    val minNeighbor = neighborSectors(index)
+                        .minOfOrNull { sectors[it].baseLight } ?: state.baseLight
+                    val floorLight = minOf(state.baseLight, minNeighbor + 16)
+                    maxOf(floorLight,
+                        state.baseLight - (rngPlaysim.nextByte() and 3) * 16)
+                } else state.light
                 2, 4, 12 -> if ((tic / 17) % 2 == 0) state.baseLight else state.baseLight / 2
                 3, 13 -> if ((tic / 35) % 2 == 0) state.baseLight else state.baseLight / 2
                 8 -> {
@@ -1903,7 +1939,7 @@ class Simulator(
         val phase: Int, val targetId: Int, val lastKnownXRaw: Int, val lastKnownYRaw: Int,
         val reactionTics: Int, val attackCooldown: Int, val painTics: Int, val stateTics: Int,
         val eliteGraft: String?, val splitDone: Boolean,
-        val projDamage: Int, val projSplashRadius: Int, val projSplashDamage: Int,
+        val projDamageMax: Int, val projSplashRadius: Int, val projSplashDamage: Int,
         val projOwnerId: Int, val projHoming: Boolean, val projBfgTracers: Int, val projLifeTics: Int,
     )
     data class MoverSnap(
@@ -1960,6 +1996,9 @@ class Simulator(
         /** D5 per-thing: stepCounter, stepTics, pendingAttackTics,
          *  pendingAttackKind (4 ints each; empty on pre-v6 saves). */
         val d5Things: List<Int> = emptyList(),
+        /** D5 round 3 per-thing: justHit, justAttacked, moveDir,
+         *  lookTics (4 ints each; empty on pre-v7 saves). */
+        val d5r3Things: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -1975,7 +2014,7 @@ class Simulator(
         things.map { t -> ThingSnap(t.id, t.type, t.flags, t.radius, t.solid, t.xRaw, t.yRaw, t.zRaw,
             t.angleDegrees, t.momXRaw, t.momYRaw, t.momZRaw, t.health, t.phase.ordinal, t.targetId,
             t.lastKnownXRaw, t.lastKnownYRaw, t.reactionTics, t.attackCooldown, t.painTics, t.stateTics,
-            t.eliteGraft, t.splitDone, t.projDamage, t.projSplashRadius, t.projSplashDamage,
+            t.eliteGraft, t.splitDone, t.projDamageMax, t.projSplashRadius, t.projSplashDamage,
             t.projOwnerId, t.projHoming, t.projBfgTracers, t.projLifeTics) },
         movers.map { MoverSnap(it.sector, it.ceiling, it.targetRaw, it.speedRaw, it.waitTics,
             it.returnRaw, it.repeat, it.waiting, it.isDoor) },
@@ -2010,6 +2049,10 @@ class Simulator(
         things.flatMap {
             listOf(it.stepCounter, it.stepTics,
                 it.pendingAttackTics, it.pendingAttackKind)
+        },
+        things.flatMap {
+            listOf(if (it.justHit) 1 else 0,
+                if (it.justAttacked) 1 else 0, it.moveDir, it.lookTics)
         },
     )
 
@@ -2050,7 +2093,7 @@ class Simulator(
             state.reactionTics = t.reactionTics; state.attackCooldown = t.attackCooldown
             state.painTics = t.painTics; state.stateTics = t.stateTics
             state.eliteGraft = t.eliteGraft; state.splitDone = t.splitDone
-            state.projDamage = t.projDamage; state.projSplashRadius = t.projSplashRadius
+            state.projDamageMax = t.projDamageMax; state.projSplashRadius = t.projSplashRadius
             state.projSplashDamage = t.projSplashDamage; state.projOwnerId = t.projOwnerId
             state.projHoming = t.projHoming; state.projBfgTracers = t.projBfgTracers; state.projLifeTics = t.projLifeTics
             things += state
@@ -2158,6 +2201,14 @@ class Simulator(
                 t.pendingAttackKind = snap.d5Things[i * 4 + 3]
             }
         }
+        if (snap.d5r3Things.size == things.size * 4) {
+            things.forEachIndexed { i, t ->
+                t.justHit = snap.d5r3Things[i * 4] != 0
+                t.justAttacked = snap.d5r3Things[i * 4 + 1] != 0
+                t.moveDir = snap.d5r3Things[i * 4 + 2]
+                t.lookTics = snap.d5r3Things[i * 4 + 3]
+            }
+        }
         if (snap.sovereignThings.size == things.size * 2) {
             things.forEachIndexed { i, t ->
                 t.sovereignState = snap.sovereignThings[i * 2]
@@ -2210,6 +2261,9 @@ class Simulator(
             put(thing.phase.ordinal); put(thing.targetId); put(thing.attackCooldown)
                 put(thing.stepCounter); put(thing.stepTics)
             put(thing.pendingAttackTics); put(thing.pendingAttackKind)
+            put(if (thing.justHit) 1 else 0)
+            put(if (thing.justAttacked) 1 else 0)
+            put(thing.moveDir); put(thing.lookTics)
             put(thing.eliteGraft?.hashCode() ?: 0)
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
@@ -2366,26 +2420,33 @@ class Simulator(
         return null
     }
 
-    /** Sectors reachable by sound from [from] (sound-block lines stop it). */
+    /** Sectors reachable by sound from [from]. Documented: sound
+     *  propagates through openings and is stopped only after
+     *  crossing TWO sound-blocking lines (D5 round 3; was one).
+     *  A closed door sector (no opening) blocks (D5 round 2). */
     private fun soundSectors(from: Int): Set<Int> {
         if (from < 0) return emptySet()
-        val seen = mutableSetOf(from)
+        // sector -> fewest sound-block crossings used to reach it.
+        val best = mutableMapOf(from to 0)
         val queue = ArrayDeque<Int>(); queue += from
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
+            val used = best[current] ?: continue
             for (line in map.linedefs) {
-                if (!line.twoSided || line.soundBlock) continue
+                if (!line.twoSided) continue
                 val a = sides[line.side0].sector; val b = sides[line.side1].sector
-                // D5: sound needs a physical opening; a closed door
-                // sector (ceiling == floor) blocks propagation.
                 val opening = minOf(sectors[a].ceilRaw, sectors[b].ceilRaw) -
                     maxOf(sectors[a].floorRaw, sectors[b].floorRaw)
                 if (opening <= 0) continue
                 val next = when (current) { a -> b; b -> a; else -> continue }
-                if (seen.add(next)) queue += next
+                val cost = used + if (line.soundBlock) 1 else 0
+                if (cost > 1) continue
+                if (cost < (best[next] ?: Int.MAX_VALUE)) {
+                    best[next] = cost; queue += next
+                }
             }
         }
-        return seen
+        return best.keys
     }
 
     private fun makeNoise() {
@@ -2393,11 +2454,15 @@ class Simulator(
         noiseTic = tic
     }
 
-    private fun wakeThing(thing: ThingState, targetId: Int) {
+    private fun wakeThing(thing: ThingState, targetId: Int, byDamage: Boolean = false) {
         if (!thing.isMonster || !thing.alive) return
         if (thing.phase == ThingPhase.IDLE) {
             thing.phase = ThingPhase.CHASE
-            thing.reactionTics = thing.definition?.reactionTics ?: 8
+            // Documented: sight/hearing wake delays the first attack
+            // by reaction time (8 tics); damage wake and Nightmare
+            // set reaction to zero (D5 round 3).
+            thing.reactionTics = if (byDamage || skill >= 5) 0
+                else thing.definition?.reactionTics ?: 8
             // Documented: step counter random 0..15 generated on
             // the first successful chase step (-1 = not yet rolled).
             thing.stepCounter = -1
@@ -2596,15 +2661,20 @@ class Simulator(
         val def = thing.definition ?: return
         if (thing.attackCooldown > 0) thing.attackCooldown--
         if (thing.reactionTics > 0) thing.reactionTics--
-        if (thing.thresholdTics > 0) thing.thresholdTics--
+        // D5 round 3: targeting threshold decrements per chase step
+        // (documented), not per tic; see step handling below.
         if (thing.phase == ThingPhase.PAIN) {
             if (--thing.painTics <= 0) thing.phase = ThingPhase.CHASE
             applyThingMomentum(thing)
             return
         }
-        // D5 documented attack states: aim/windup frames elapse
-        // before damage/projectile (zombieman ~10 tics; imp fireball
-        // ~10; melee ~6; labeled approximation per kind).
+        // Attack state: windup frames elapse before damage/projectile
+        // (per-monster registry timing, D5 round 3; was per-kind
+        // windup + invented cooldown dice). Continuous-fire types
+        // re-queue while the target stays in sight (documented
+        // chaingunner/spiderdemon behavior); others enter recovery
+        // for the remainder of the attack state and must take a
+        // chase step before attacking again (justAttacked).
         if (thing.pendingAttackTics > 0) {
             if (--thing.pendingAttackTics == 0) {
                 val kind = thing.pendingAttackKind
@@ -2617,13 +2687,37 @@ class Simulator(
                         3 -> monsterMissile(thing, def, pos.first, pos.second, pos.third)
                     }
                 }
+                if (thing.alive && def.continuousFire && kind == 2 &&
+                    pos != null && lineOfSight(
+                        thing.xRaw, thing.yRaw,
+                        thing.zRaw + ((def.height - 8) shl 16),
+                        pos.first, pos.second, pos.third + (41 shl 16))
+                ) {
+                    thing.pendingAttackKind = 2
+                    thing.pendingAttackTics = def.missileWindupTics
+                } else if (thing.alive) {
+                    val total = if (kind == 1) def.meleeTotalTics
+                        else def.missileTotalTics
+                    val windup = if (kind == 1) def.meleeWindupTics
+                        else def.missileWindupTics
+                    thing.attackCooldown = maxOf(0, total - windup)
+                    thing.justAttacked = true
+                }
             }
             applyThingMomentum(thing)
             return
         }
-        // Sight waking, staggered by id for tic cost. Friendly
-        // monsters wake on sight of a hostile instead (M8-6).
+        // Sight waking on look-state expiry (documented idle frames
+        // ~10 tics, spawn-reduced; D5 round 3 replaces the invented
+        // (tic+id)%4 stagger). Friendly monsters wake on sight of a
+        // hostile instead (M8-6).
         if (thing.phase == ThingPhase.IDLE) {
+            if (thing.lookTics > 0) {
+                thing.lookTics--
+                applyThingMomentum(thing)
+                return
+            }
+            thing.lookTics = 9
             val seesFoe = if (mbf21Active && thing.friendly) {
                 val foe = acquireHostileTarget(thing)
                 foe >= 0 && targetPos(foe)?.let { (fx, fy, fz) ->
@@ -2632,7 +2726,7 @@ class Simulator(
                         fx, fy, fz + (41 shl 16))
                 } == true
             } else false
-            if ((tic + thing.id) % 4 == 0 && !playerDead &&
+            if (!playerDead &&
                 (seesFoe || (!thing.friendly &&
                     canSeePlayer(thing, ignoreFacing = def.attackKind == AttackKind.ICON_SPAWN)))
             ) {
@@ -2647,7 +2741,10 @@ class Simulator(
             spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
         }
         // M6 active sound: deterministic stagger (~every 8s per
-        // monster while chasing), no playsim RNG consumed.
+        // monster while chasing), no playsim RNG consumed. Labeled:
+        // documented active sounds are occasional/random in chase;
+        // exact draw probability not in allowed documentation, so
+        // no draw is modeled (remaining RNG-order gap).
         if (thing.phase == ThingPhase.CHASE && thing.targetId != -1 &&
             (tic + thing.id * 37) % 280 == 0) {
             events += Event.MonsterActive(thing.id, thing.type)
@@ -2692,16 +2789,9 @@ class Simulator(
                 true
             }
         } else (tic + thing.id) % 4 == 0
-        val canAttack = thing.reactionTics <= 0 && thing.attackCooldown <= 0 &&
-            ((stepDue && thing.stepCounter == 0) ||
-                def.attackKind == AttackKind.ICON_SPAWN)
-        // Missile probability threshold out of 64 (documented shapes):
-        // HIGHERMPROB floors at 37.5% (24/64); RANGEHALF halves the
-        // effective distance in the range falloff (approximation —
-        // our cadence model is flat, so it raises the threshold).
-        // D5 documented shape: ranged-attack probability falls with
-        // distance; spider/lost-soul higher, cyberdemon highest.
-        // Byte threshold approximation of that documented curve.
+        // Missile probability threshold (byte scale, documented
+        // shape): falls with distance; spider/lost-soul higher,
+        // cyberdemon highest. HIGHERMPROB/RANGEHALF preserved.
         fun missileThreshold(): Int {
             var distUnits = dist shr 16
             if (mbf21Active && bits and Mbf21ThingBits.RANGEHALF != 0) distUnits /= 2
@@ -2714,9 +2804,24 @@ class Simulator(
         // SHORTMRANGE: no missile attack beyond 14*64 units.
         val missileInRange = bits and Mbf21ThingBits.SHORTMRANGE == 0 ||
             dist <= (896 shl 16)
+        val fast = skill >= 5
+        // Decision gates (D5 round 3): reaction time (justHit skips
+        // it), attack-state recovery, and must-move-before-attacking
+        // again (Nightmare exempt). Melee is checked on every chase
+        // step; missile only at step-counter zero (documented).
+        val reactionOk = thing.reactionTics <= 0 || thing.justHit
+        val canDecide = stepDue && reactionOk && thing.attackCooldown <= 0 &&
+            (!thing.justAttacked || fast)
+        val decisionStep = canDecide && thing.stepCounter == 0
 
+        // Icon of Sin spawner: periodic, not step-counter gated.
+        if (def.attackKind == AttackKind.ICON_SPAWN) {
+            if (sees && tic % 35 == 0) iconSpawn(thing)
+            applyThingMomentum(thing)
+            return
+        }
         // Arch-vile: resurrect a nearby corpse before attacking.
-        if (def.attackKind == AttackKind.ARCHVILE && canAttack) {
+        if (def.attackKind == AttackKind.ARCHVILE && decisionStep && sees) {
             val corpse = things.firstOrNull {
                 it.phase == ThingPhase.DEAD && it.isMonster && it.type != 64 &&
                     distRaw(thing.xRaw, thing.yRaw, it.xRaw, it.yRaw) < (192 shl 16)
@@ -2731,60 +2836,69 @@ class Simulator(
                         ?.let { enterFrame(corpse, it) }
                 }
                 thing.attackCooldown = 35
+                thing.justAttacked = true
+                thing.justHit = false
+                thing.stepCounter = rngPlaysim.nextInt(16)
                 return
             }
         }
-        if (canAttack && sees) {
+        if (canDecide && sees) {
             // Contract Breacher timeline 1: charge pattern (M10).
             val effectiveKind = if (sovereignActive &&
                 def.sovereignBehavior == SovereignBehavior.BREACHER &&
                 thing.sovereignState == 1
             ) AttackKind.CHARGE else def.attackKind
+            // Queue an attack state; decision consumes the step
+            // counter (re-roll 0..15) and justHit (documented).
+            fun queueAttack(kind: Int, windup: Int) {
+                thing.pendingAttackKind = kind
+                thing.pendingAttackTics = windup
+                thing.stepCounter = rngPlaysim.nextInt(16)
+                thing.justHit = false
+            }
+            // Missile gate: justHit auto-passes with NO draw
+            // (documented pain retaliation); otherwise one byte
+            // against the distance threshold.
+            fun missileGate(): Boolean =
+                decisionStep && missileInRange &&
+                    (thing.justHit || rngPlaysim.nextByte() < missileThreshold())
             when (effectiveKind) {
                 AttackKind.MELEE, AttackKind.EXPLODE -> {
                     if (dist <= meleeReach) {
-                        thing.pendingAttackKind = 1; thing.pendingAttackTics = 6
-                        thing.attackCooldown = 18 + rngPlaysim.nextInt(12)
-                        thing.stepCounter = rngPlaysim.nextInt(16)
-                        return
+                        queueAttack(1, def.meleeWindupTics); return
                     }
                 }
                 AttackKind.CHARGE -> {
                     if (dist <= meleeReach) {
                         monsterMelee(thing, def)
                         thing.attackCooldown = 24
+                        thing.justAttacked = true
+                        thing.justHit = false
                         return
                     }
-                    if (dist < (512 shl 16) && rngPlaysim.nextByte() < missileThreshold()) {
+                    if (dist < (512 shl 16) && missileGate()) {
                         chargeAt(thing, tx, ty, tz)
                         thing.attackCooldown = 35
+                        thing.justAttacked = true
+                        thing.stepCounter = rngPlaysim.nextInt(16)
+                        thing.justHit = false
                         return
                     }
                 }
                 AttackKind.HITSCAN -> {
                     if (dist <= meleeReach && def.meleeDamage > 0) {
-                        thing.pendingAttackKind = 1; thing.pendingAttackTics = 6
-                        thing.attackCooldown = 18
-                        thing.stepCounter = rngPlaysim.nextInt(16); return
+                        queueAttack(1, def.meleeWindupTics); return
                     }
-                    if (missileInRange && rngPlaysim.nextByte() < missileThreshold()) {
-                        thing.pendingAttackKind = 2; thing.pendingAttackTics = 10
-                        thing.attackCooldown = 30 + rngPlaysim.nextInt(20)
-                        thing.stepCounter = rngPlaysim.nextInt(16)
-                        return
+                    if (missileGate()) {
+                        queueAttack(2, def.missileWindupTics); return
                     }
                 }
                 AttackKind.PROJECTILE, AttackKind.PAIN_SPAWN, AttackKind.ARCHVILE -> {
                     if (dist <= meleeReach && def.meleeDamage > 0) {
-                        thing.pendingAttackKind = 1; thing.pendingAttackTics = 6
-                        thing.attackCooldown = 18
-                        thing.stepCounter = rngPlaysim.nextInt(16); return
+                        queueAttack(1, def.meleeWindupTics); return
                     }
-                    if (missileInRange && rngPlaysim.nextByte() < missileThreshold()) {
-                        thing.pendingAttackKind = 3; thing.pendingAttackTics = 10
-                        thing.attackCooldown = 26 + rngPlaysim.nextInt(18)
-                        thing.stepCounter = rngPlaysim.nextInt(16)
-                        return
+                    if (missileGate()) {
+                        queueAttack(3, def.missileWindupTics); return
                     }
                 }
                 AttackKind.ICON_SPAWN -> {
@@ -2794,24 +2908,31 @@ class Simulator(
                 AttackKind.NONE -> Unit
             }
         }
-        // Step counter: decrement per chase step; a decision step
-        // (counter at zero, attack or not) re-rolls 0..15, and the
-        // monster moves at least once before deciding again
-        // (documented). Attack returns above skip the move; their
-        // cooldown covers the attack-state duration.
-        if (stepDue) {
-            if (thing.stepCounter < 0) {
-                thing.stepCounter = rngPlaysim.nextInt(16)
-            } else if (thing.stepCounter == 0 && thing.reactionTics <= 0 &&
-                thing.attackCooldown <= 0
-            ) thing.stepCounter = rngPlaysim.nextInt(16)
-            else if (thing.stepCounter > 0) thing.stepCounter--
-        }
-        // Chase last known position.
+        // Chase step: move toward target / last known position, then
+        // step-counter bookkeeping (documented): counter decrements
+        // per chase step; at zero the decision step re-rolls 0..15;
+        // blocked at zero it goes negative (paralysis shape) until a
+        // step succeeds, which re-rolls. A successful step clears
+        // justAttacked and decrements the targeting threshold.
         val goalX = if (sees) tx else thing.lastKnownXRaw
         val goalY = if (sees) ty else thing.lastKnownYRaw
         if (frameTics == 0 || stepDue) {
-            moveMonsterToward(thing, def, goalX, goalY, tz)
+            val counterAtStart = thing.stepCounter
+            val moved = moveMonsterToward(thing, def, goalX, goalY, tz)
+            if (stepDue) {
+                when {
+                    counterAtStart < 0 ->
+                        if (moved) thing.stepCounter = rngPlaysim.nextInt(16)
+                    counterAtStart == 0 ->
+                        thing.stepCounter =
+                            if (moved) rngPlaysim.nextInt(16) else -1
+                    else -> thing.stepCounter--
+                }
+                if (moved) {
+                    thing.justAttacked = false
+                    if (thing.thresholdTics > 0) thing.thresholdTics--
+                }
+            }
         }
         applyThingMomentum(thing)
     }
@@ -2820,9 +2941,10 @@ class Simulator(
         val def = thing.definition ?: return false
         val dist = distRaw(thing.xRaw, thing.yRaw, xRaw, yRaw)
         if (dist > (2048 shl 16)) return false
-        if (powerupTics.containsKey("invisibility") && dist > (256 shl 16) &&
-            rngPlaysim.nextInt(4) != 0
-        ) return false
+        // D5 round 3: partial invisibility does NOT affect sight
+        // (documented); it offsets monster aim at attack execution
+        // (monsterHitscan/monsterMissile). The invented sight draw
+        // is removed.
         // Facing check unless close (documented sight behavior, approx).
         if (!ignoreFacing && dist > (64 shl 16)) {
             val facing = Angles.fromDegrees(thing.angleDegrees.toDouble())
@@ -2834,47 +2956,85 @@ class Simulator(
         return lineOfSight(thing.xRaw, thing.yRaw, eyeZ, xRaw, yRaw, zRaw + (41 shl 16))
     }
 
-    private fun moveMonsterToward(thing: ThingState, def: ThingDefinition, gx: Int, gy: Int, gz: Int) {
+    /** One chase step toward (gx, gy). Returns true if the thing
+     *  actually displaced. D5 round 3 vanilla direction model:
+     *  cadence monsters move in one of 8 directions, keep their
+     *  current direction while it makes progress, and when blocked
+     *  randomly pick another direction (one playsim draw) for a
+     *  short while before reverting toward the target (documented
+     *  monster movement). No axis-slide/sidestep pathfinding.
+     *  Legacy continuous content keeps the pre-D5 slide. */
+    private fun moveMonsterToward(
+        thing: ThingState, def: ThingDefinition, gx: Int, gy: Int, gz: Int,
+    ): Boolean {
         val dx = (gx - thing.xRaw).toLong(); val dy = (gy - thing.yRaw).toLong()
         val distUnits = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16))
-        if (distUnits <= (thing.radius + 24)) return
-        val stepX: Int; val stepY: Int
+        val oldX = thing.xRaw; val oldY = thing.yRaw
+        var moved = false
         if (def.chaseFrameTics > 0) {
-            // D5 documented movement: one step of [speed] units per
-            // chase frame, in one of 8 directions (diagonal steps
-            // move speed on both axes).
             var step = def.speed shl 16
             if (thing.eliteGraft == "Frenzied") step = step * 3 / 2
+            // Desired 8-way direction (diagonal unless one axis
+            // dominates 2:1; threshold labeled approximation).
             val adx = kotlin.math.abs(dx); val ady = kotlin.math.abs(dy)
-            stepX = when {
+            val wantX = when {
                 adx * 2 < ady -> 0
-                dx > 0 -> step; dx < 0 -> -step; else -> 0
+                dx > 0 -> 1; dx < 0 -> -1; else -> 0
             }
-            stepY = when {
+            val wantY = when {
                 ady * 2 < adx -> 0
-                dy > 0 -> step; dy < 0 -> -step; else -> 0
+                dy > 0 -> 1; dy < 0 -> -1; else -> 0
             }
+            val desired = DIR_INDEX[wantX + 1][wantY + 1]
+            // Candidate order: current direction while it does not
+            // move away from the target, then desired, then the
+            // remaining directions from a random start (drawn only
+            // when the first two are blocked).
+            val candidates = mutableListOf<Int>()
+            val current = thing.moveDir
+            if (current >= 0 && desired >= 0 &&
+                DIR_X[current] * wantX + DIR_Y[current] * wantY >= 0
+            ) candidates += current
+            if (desired >= 0 && desired !in candidates) candidates += desired
+            var randomTried = false
+            var index = 0
+            while (!moved) {
+                if (index >= candidates.size) {
+                    if (randomTried) break
+                    randomTried = true
+                    val startDir = rngPlaysim.nextInt(8)
+                    for (i in 0 until 8) {
+                        val d = (startDir + i) % 8
+                        if (d !in candidates) candidates += d
+                    }
+                    if (index >= candidates.size) break
+                }
+                val dir = candidates[index++]
+                val nx = thing.xRaw + DIR_X[dir] * step
+                val ny = thing.yRaw + DIR_Y[dir] * step
+                if (tryMoveEntity(nx, ny, thing)) {
+                    thing.xRaw = nx; thing.yRaw = ny
+                    thing.moveDir = dir
+                    thing.angleDegrees = dir * 45
+                    moved = true
+                }
+            }
+            if (!moved && desired >= 0) thing.angleDegrees = desired * 45
         } else {
+            if (distUnits <= (thing.radius + 24)) return false
             // Legacy continuous scaling for extension content.
             var speedRaw = def.speed * 22937 // ~0.35 * 65536
             if (thing.eliteGraft == "Frenzied") speedRaw = speedRaw * 3 / 2
-            stepX = (dx / distUnits * speedRaw / 65536).toInt()
-            stepY = (dy / distUnits * speedRaw / 65536).toInt()
-        }
-        thing.angleDegrees = Math.toDegrees(
-            kotlin.math.atan2(dy.toDouble(), dx.toDouble())
-        ).toInt().let { if (it < 0) it + 360 else it }
-        val oldX = thing.xRaw; val oldY = thing.yRaw
-        val nx = thing.xRaw + stepX; val ny = thing.yRaw + stepY
-        when {
-            tryMoveEntity(nx, ny, thing) -> { thing.xRaw = nx; thing.yRaw = ny }
-            tryMoveEntity(nx, thing.yRaw, thing) -> thing.xRaw = nx
-            tryMoveEntity(thing.xRaw, ny, thing) -> thing.yRaw = ny
-            else -> {
-                // Blocked: sidestep deterministically (doorway shuffle).
-                val side = if ((tic / 8 + thing.id) % 2 == 0) 1 else -1
-                val sx = thing.xRaw - stepY * side; val sy = thing.yRaw + stepX * side
-                if (tryMoveEntity(sx, sy, thing)) { thing.xRaw = sx; thing.yRaw = sy }
+            val stepX = (dx / distUnits * speedRaw / 65536).toInt()
+            val stepY = (dy / distUnits * speedRaw / 65536).toInt()
+            thing.angleDegrees = Math.toDegrees(
+                kotlin.math.atan2(dy.toDouble(), dx.toDouble())
+            ).toInt().let { if (it < 0) it + 360 else it }
+            val nx = thing.xRaw + stepX; val ny = thing.yRaw + stepY
+            when {
+                tryMoveEntity(nx, ny, thing) -> { thing.xRaw = nx; thing.yRaw = ny; moved = true }
+                tryMoveEntity(nx, thing.yRaw, thing) -> { thing.xRaw = nx; moved = true }
+                tryMoveEntity(thing.xRaw, ny, thing) -> { thing.yRaw = ny; moved = true }
             }
         }
         if (boomActive) checkWalkTriggers(oldX, oldY, thing.xRaw, thing.yRaw, monster = true, actor = thing)
@@ -2888,6 +3048,7 @@ class Simulator(
                 thing.zRaw = sector.floorRaw
             }
         }
+        return moved
     }
 
     private fun tryMoveEntity(nx: Int, ny: Int, self: ThingState): Boolean {
@@ -3000,9 +3161,17 @@ class Simulator(
         // the offset (extension behavior, labeled).
         val targetRadius = if (thing.targetId == -2) PLAYER_RADIUS
             else things.firstOrNull { it.id == thing.targetId }?.radius ?: 20
+        // Documented partial invisibility: monster hitscan aim is
+        // offset by an additional random +-45 degrees (D5 round 3).
+        val invisibleTarget = thing.targetId == -2 &&
+            powerupTics.containsKey("invisibility")
         repeat(pellets) {
             var lateral = dist.toLong() *
                 kotlin.math.abs(rngPlaysim.nextByte() - rngPlaysim.nextByte()) / 652
+            if (invisibleTarget) {
+                lateral += dist.toLong() *
+                    kotlin.math.abs(rngPlaysim.nextByte() - rngPlaysim.nextByte()) / 326
+            }
             if (thing.eliteGraft == "Sniper") lateral /= 2
             if (lateral <= targetRadius) {
                 damageTarget(thing.targetId, rollDamage(perPellet), thing.id)
@@ -3038,8 +3207,15 @@ class Simulator(
                 val id24Thing = thing.type in 36864..36917
                 val polish = !id24Thing || id24Active
                 val count = if (polish) def.burstCount.coerceAtLeast(1) else 1
+                // Documented partial invisibility: monster missile
+                // aim offset by random +-22.5 degrees (not homing,
+                // not arch-vile flame; D5 round 3).
+                val invisSpread = if (thing.targetId == -2 &&
+                    powerupTics.containsKey("invisibility") &&
+                    !def.homingProjectile
+                ) (rngPlaysim.nextByte() - rngPlaysim.nextByte()) * 45 / 512 else 0
                 for (i in 0 until count) {
-                    val spread = (i - (count - 1) / 2) * 8 // degrees, volley spread
+                    val spread = (i - (count - 1) / 2) * 8 + invisSpread
                     spawnProjectile(
                         fromX = thing.xRaw, fromY = thing.yRaw,
                         fromZ = thing.zRaw + ((def.height - 16) shl 16),
@@ -3048,7 +3224,7 @@ class Simulator(
                             def.fastSpeed > 0) def.fastSpeed else def.missileSpeed) *
                             if (thing.eliteGraft == "Sniper") 3 else 2 / 2)
                             .coerceAtLeast(1),
-                        damage = rollDamage(def.missileDamage),
+                        damageMax = def.missileDamage,
                         ownerId = thing.id,
                         splashRadius = if (polish) def.projectileSplashRadius else 0,
                         splashDamage = if (polish) def.projectileSplashDamage else 0,
@@ -3109,7 +3285,7 @@ class Simulator(
     private fun spawnProjectile(
         fromX: Int, fromY: Int, fromZ: Int,
         targetX: Int, targetY: Int, targetZ: Int,
-        speedUnits: Int, damage: Int, ownerId: Int,
+        speedUnits: Int, damageMax: Int, ownerId: Int,
         splashRadius: Int = 0, splashDamage: Int = 0,
         homing: Boolean = false, spreadDegrees: Int = 0, bfgTracers: Int = 0,
         burnTics: Int = 0, lifeTics: Int = 0,
@@ -3133,7 +3309,7 @@ class Simulator(
         }
         proj.momXRaw = momX.toInt(); proj.momYRaw = momY.toInt()
         proj.momZRaw = (dz / dist * speedUnits).toInt()
-        proj.projDamage = damage
+        proj.projDamageMax = damageMax
         proj.projSplashRadius = splashRadius
         proj.projSplashDamage = splashDamage
         proj.projOwnerId = ownerId
@@ -3195,7 +3371,7 @@ class Simulator(
                     if (mbf21Active && proj.projRip) {
                         // RIP: damage and continue through the target.
                         proj.projHitIds += other.id
-                        damageTarget(other.id, proj.projDamage, proj.projOwnerId)
+                        damageTarget(other.id, rollDamage(proj.projDamageMax), proj.projOwnerId)
                         continue
                     }
                     projectileImpact(proj, other.id)
@@ -3248,7 +3424,7 @@ class Simulator(
 
     private fun projectileImpact(proj: ThingState, hitTargetId: Int) {
         proj.phase = ThingPhase.REMOVED
-        if (hitTargetId != -1) damageTarget(hitTargetId, proj.projDamage, proj.projOwnerId)
+        if (hitTargetId != -1) damageTarget(hitTargetId, rollDamage(proj.projDamageMax), proj.projOwnerId)
         if (proj.projBurnTics > 0 && hitTargetId >= 0) {
             things.firstOrNull { it.id == hitTargetId }?.let { hit ->
                 if (hit.alive) {
@@ -3346,7 +3522,7 @@ class Simulator(
             // Wake + infight retarget (documented; arch-vile keeps target
             // approx: only retargets to player).
             val wasIdle = thing.phase == ThingPhase.IDLE
-            wakeThing(thing, attackerId)
+            wakeThing(thing, attackerId, byDamage = true)
             if (mbf21Active) {
                 // MBF21 infighting rules: same infighting group (or
                 // same species) never retargets; DMGIGNORED attackers
@@ -3371,13 +3547,27 @@ class Simulator(
                     thing.thresholdTics = 100
                 }
             } else {
-                if (!wasIdle && attackerId >= 0 && thing.type != 64) thing.targetId = attackerId
+                // Documented targeting threshold (D5 round 3, all
+                // profiles): after retargeting to a monster, the
+                // threshold (100 steps) blocks further monster
+                // retargets until it counts down per chase step.
+                // The player always retargets; arch-vile exempt.
+                if (!wasIdle && attackerId >= 0 && thing.type != 64 &&
+                    thing.thresholdTics <= 0
+                ) {
+                    thing.targetId = attackerId
+                    thing.thresholdTics = 100
+                }
                 if (attackerId == -2) thing.targetId = -2
             }
             val painChance = if (thing.eliteGraft == "Frenzied") 0 else (def?.painChance ?: 0)
             if (rngPlaysim.nextByte() < painChance) {
                 thing.phase = ThingPhase.PAIN
-                thing.painTics = 6
+                // Documented per-monster pain time (registry data)
+                // + justHit retaliation flag (D5 round 3).
+                thing.painTics = def?.painTimeTics ?: 6
+                thing.justHit = true
+                thing.justAttacked = false
                 thing.pendingAttackTics = 0; thing.pendingAttackKind = 0
                 events += Event.MonsterPain(thing.id, thing.type)
                 if (mbf21Active && thing.frameDriven) {
@@ -3604,7 +3794,7 @@ class Simulator(
                         spawnProjectile(
                             xRaw, yRaw, eyeZ, tx, ty, eyeZ,
                             speedUnits = weapon.waveProjectileSpeed,
-                            damage = rollDamage(weapon.waveDamageMax),
+                            damageMax = weapon.waveDamageMax,
                             ownerId = -2,
                         )
                     }
@@ -3619,13 +3809,21 @@ class Simulator(
                 }
             }
             weapon.projectileSpeed > 0 -> {
+                // Documented horizontal+vertical autoaim (D5 round
+                // 3): traces ahead, then +-5.625 degrees, 1024 units;
+                // first shootable thing found becomes the aim point.
+                // No target: level shot along facing.
+                val aim = autoaimTarget()
                 val range = 2048 shl 16
-                val tx = xRaw + (Angles.cos(angle).raw.toLong() * range shr 16).toInt()
-                val ty = yRaw + (Angles.sin(angle).raw.toLong() * range shr 16).toInt()
+                val tx = aim?.first ?: xRaw +
+                    (Angles.cos(angle).raw.toLong() * range shr 16).toInt()
+                val ty = aim?.second ?: yRaw +
+                    (Angles.sin(angle).raw.toLong() * range shr 16).toInt()
+                val tz = aim?.third ?: eyeZ
                 spawnProjectile(
-                    xRaw, yRaw, eyeZ, tx, ty, eyeZ,
+                    xRaw, yRaw, eyeZ, tx, ty, tz,
                     speedUnits = weapon.projectileSpeed,
-                    damage = rollDamage(weapon.damageMax),
+                    damageMax = weapon.damageMax,
                     ownerId = -2,
                     splashRadius = weapon.splashRadius,
                     splashDamage = weapon.splashDamage,
@@ -3642,17 +3840,87 @@ class Simulator(
                 // always disperse; super shotgun wider (approx x2).
                 val accurate = (weapon.id.name == "pistol" && !heldFire) ||
                     (weapon.id.name == "chaingun" && !heldFire)
+                // Documented vertical autoaim slope, computed once
+                // per shot (bullets keep facing, take only slope).
+                val slope = autoaimSlopeRaw()
                 repeat(weapon.pellets) {
                     val dir = if (accurate) angle else angle +
                         spreadAngle(if (weapon.id.name == "super-shotgun") 19 else 18)
-                    hitscanFromPlayer(dir, rollPlayerDamage(weapon), maxRange = 2048)
+                    hitscanFromPlayer(dir, rollPlayerDamage(weapon),
+                        maxRange = 2048, slopeRaw = slope)
                 }
             }
         }
     }
 
+    /** Documented vertical autoaim slope (16.16 raw, clamped to
+     *  +-100/160): nearest shootable thing within 1024 units along
+     *  facing whose height span intersects the slope band; slope
+     *  aims at its center, clamped. 0 = level. No RNG consumed. */
+    private fun autoaimSlopeRaw(): Int {
+        val cos = Angles.cos(angle).raw.toLong()
+        val sin = Angles.sin(angle).raw.toLong()
+        val eyeZ = zRaw + (41 shl 16)
+        val maxSlope = (100 shl 16) / 160
+        var bestAlong = Long.MAX_VALUE
+        var bestSlope = 0
+        for (thing in things) {
+            if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
+            if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
+            if (thing.definition?.killable == false) continue
+            val relX = (thing.xRaw - xRaw).toLong()
+            val relY = (thing.yRaw - yRaw).toLong()
+            val along = (relX * cos + relY * sin) shr 16
+            if (along <= 0 || along > (1024 shl 16)) continue
+            val lateral = kotlin.math.abs((relX * sin - relY * cos) shr 16)
+            if (lateral > (thing.radius shl 16)) continue
+            val height = (thing.definition?.height ?: 56) shl 16
+            val slopeBot = ((thing.zRaw - eyeZ).toLong() shl 16) / along
+            val slopeTop = ((thing.zRaw + height - eyeZ).toLong() shl 16) / along
+            if (slopeTop < -maxSlope || slopeBot > maxSlope) continue
+            if (along < bestAlong) {
+                bestAlong = along
+                val midZ = thing.zRaw + height / 2
+                bestSlope = (((midZ - eyeZ).toLong() shl 16) / along)
+                    .toInt().coerceIn(-maxSlope, maxSlope)
+            }
+        }
+        return bestSlope
+    }
+
+    /** Documented projectile autoaim: traces ahead, left 5.625
+     *  degrees, right 5.625 degrees (1024 units); first trace with
+     *  a shootable thing wins, aim at its center. Null = level. */
+    private fun autoaimTarget(): Triple<Int, Int, Int>? {
+        val side = Angles.fromDegrees(5.625)
+        for (dir in listOf(angle, angle + side, angle - side)) {
+            val cos = Angles.cos(dir).raw.toLong()
+            val sin = Angles.sin(dir).raw.toLong()
+            var best: ThingState? = null
+            var bestAlong = Long.MAX_VALUE
+            for (thing in things) {
+                if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
+                if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
+                if (thing.definition?.killable == false) continue
+                val relX = (thing.xRaw - xRaw).toLong()
+                val relY = (thing.yRaw - yRaw).toLong()
+                val along = (relX * cos + relY * sin) shr 16
+                if (along <= 0 || along > (1024 shl 16)) continue
+                val lateral = kotlin.math.abs((relX * sin - relY * cos) shr 16)
+                if (lateral > (thing.radius shl 16)) continue
+                if (along < bestAlong) { bestAlong = along; best = thing }
+            }
+            val hit = best ?: continue
+            val height = (hit.definition?.height ?: 56) shl 16
+            return Triple(hit.xRaw, hit.yRaw, hit.zRaw + height / 2)
+        }
+        return null
+    }
+
     /** Hitscan ray from player; nearest thing vs wall decides. */
-    private fun hitscanFromPlayer(dirAngle: Int, damage: Int, maxRange: Int) {
+    private fun hitscanFromPlayer(
+        dirAngle: Int, damage: Int, maxRange: Int, slopeRaw: Int = 0,
+    ) {
         val cos = Angles.cos(dirAngle).raw.toLong()
         val sin = Angles.sin(dirAngle).raw.toLong()
         val endX = xRaw + (cos * (maxRange shl 16) shr 16).toInt()
@@ -3671,7 +3939,10 @@ class Simulator(
                 val openingFloor = maxOf(a.floorRaw, b.floorRaw)
                 val openingCeil = minOf(a.ceilRaw, b.ceilRaw)
                 val eyeZ = zRaw + (41 shl 16)
-                if (eyeZ < openingFloor || eyeZ > openingCeil) {
+                // Shot height at the line under the autoaim slope.
+                val alongWall = t.toLong() * (maxRange shl 16) / 65536
+                val shotZ = eyeZ + (slopeRaw.toLong() * alongWall shr 16).toInt()
+                if (shotZ < openingFloor || shotZ > openingCeil) {
                     if (t < wallT) wallT = t
                 }
             }
@@ -3688,6 +3959,12 @@ class Simulator(
             if (lateral > (thing.radius shl 16)) continue
             val t = (along * 65536 / (maxRange shl 16)).toInt()
             if (t >= wallT) continue
+            // Vertical span under the autoaim slope (D5 round 3):
+            // the shot must pass through the thing's height.
+            val eyeZ = zRaw + (41 shl 16)
+            val shotZ = eyeZ + (slopeRaw.toLong() * along shr 16).toInt()
+            val thingHeight = (thing.definition?.height ?: 56) shl 16
+            if (shotZ < thing.zRaw || shotZ > thing.zRaw + thingHeight) continue
             if (along.toInt() < bestDist) { bestDist = along.toInt(); bestThing = thing }
         }
         // Voodoo doll in the line of fire mirrors damage (M8-7).
@@ -4426,7 +4703,7 @@ class Simulator(
             if (!def.monster && (vx != 0 || vy != 0)) {
                 spawned.phase = ThingPhase.PROJECTILE
                 spawned.solid = false
-                spawned.projDamage = rollDamage(def.missileDamage)
+                spawned.projDamageMax = def.missileDamage
                 spawned.projSplashRadius = def.explosionRadius
                 spawned.projSplashDamage = def.explosionDamage
                 spawned.projOwnerId = actorId
@@ -4456,9 +4733,8 @@ class Simulator(
                 fromZ = az + (((t.definition?.height ?: 56) - 16) shl 16) + vOfs,
                 targetX = tx, targetY = ty, targetZ = tz,
                 speedUnits = speed.coerceAtLeast(1),
-                damage = rollDamage(
-                    projDef?.missileDamage?.takeIf { it > 0 }
-                        ?: t.definition?.missileDamage ?: 24),
+                damageMax = projDef?.missileDamage?.takeIf { it > 0 }
+                    ?: t.definition?.missileDamage ?: 24,
                 ownerId = t.id,
                 splashRadius = projDef?.explosionRadius ?: 0,
                 splashDamage = projDef?.explosionDamage ?: 0,
@@ -4602,9 +4878,8 @@ class Simulator(
                 xRaw, yRaw, eyeZ, tx, ty, eyeZ,
                 speedUnits = (projDef?.missileSpeed?.takeIf { it > 0 }
                     ?: weapon?.projectileSpeed?.takeIf { it > 0 } ?: 20),
-                damage = rollDamage(
-                    projDef?.missileDamage?.takeIf { it > 0 }
-                        ?: weapon?.damageMax ?: 24),
+                damageMax = projDef?.missileDamage?.takeIf { it > 0 }
+                    ?: weapon?.damageMax ?: 24,
                 ownerId = -2,
                 splashRadius = projDef?.explosionRadius
                     ?: weapon?.splashRadius ?: 0,

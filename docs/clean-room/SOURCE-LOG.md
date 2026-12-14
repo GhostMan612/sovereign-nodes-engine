@@ -124,3 +124,9 @@ No Doom source consulted for M11.
 
 No GPL Doom source was consulted for D5. Search results that
 surfaced code listings were not used as sources for any constant.
+
+| D5 round 2: player bullet/fist dice bands, chaingun pair, shotgun refire, dispersal scales, chase-frame cadence + step counter, attack windup, sound-opening propagation | DoomWiki weapon/monster behavior prose + data tables (units/sec, damage bands, dispersal) |
+| D5 round 3: pain times per monster (imp/demon/spectre/HK/baron 4; zombie/shotgun/chaingunner/SS/lost soul/caco/mancubus/arachnotron/spider 6; revenant/arch-vile/cyber 10; pain elemental 12), reaction 8 / zero on damage+Nightmare, justHit pain retaliation, targeting threshold 100 steps, must-move-before-attack, continuous fire (chaingunner/spider), 8-way persistent direction + random blocked re-pick, negative step counter, two sound-blocking lines, invisibility aim offsets (+45 hitscan / +22.5 missile), autoaim slope +-100/160 + 1024 trace + 5.625 side traces, fire-flicker 4-tic random steps, projectile damage rolled at impact | DoomWiki monster behavior / pain-stun / lighting effects / partial invisibility / autoaim prose + monster data tables. Search results that surfaced code listings were not used. Attack windup/total tics derived from documented frame counts, per-frame values labeled approximations in code |
+
+No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
+rounds 2-3; documentation and black-box demo evidence only.

@@ -20,18 +20,19 @@ class CombatTest {
         fun monster(
             id: Int, name: String, hp: Int, speed: Int, radius: Int, cost: Int,
             attack: AttackKind, melee: Int = 0, missile: Int = 0, missileSpeed: Int = 0,
-            pain: Int = 200, flying: Boolean = false,
+            pain: Int = 200, flying: Boolean = false, painTime: Int = 6, chase: Int = 0,
         ) = r.things.register(
             ThingDefinition(
                 ThingId(id), name, hp, speed, radius, setOf(CombatRole.FODDER),
                 directorCost = cost, monster = true, flying = flying, painChance = pain,
                 attackKind = attack, meleeDamage = melee, missileDamage = missile,
-                missileSpeed = missileSpeed, solid = true,
+                missileSpeed = missileSpeed, solid = true, painTimeTics = painTime,
+                chaseFrameTics = chase,
             )
         )
         monster(3004, "Zombieman", 20, 8, 20, 10, AttackKind.HITSCAN, missile = 15)
-        monster(3001, "Imp", 60, 8, 20, 25, AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10)
-        monster(3002, "Demon", 150, 10, 30, 40, AttackKind.MELEE, melee = 40, pain = 180)
+        monster(3001, "Imp", 60, 8, 20, 25, AttackKind.PROJECTILE, melee = 24, missile = 24, missileSpeed = 10, painTime = 4)
+        monster(3002, "Demon", 150, 10, 30, 40, AttackKind.MELEE, melee = 40, pain = 180, chase = 2)
         monster(3006, "Lost Soul", 100, 8, 16, 30, AttackKind.CHARGE, melee = 24, flying = true)
         monster(64, "Arch-vile", 700, 15, 20, 220, AttackKind.ARCHVILE, missile = 90, pain = 10)
         monster(71, "Pain Elemental", 400, 8, 31, 120, AttackKind.PAIN_SPAWN, flying = true)
@@ -344,5 +345,54 @@ class CombatTest {
         assertEquals(a.stateHash(), b.stateHash())
         assertTrue(a.things.size >= 120)
         println("M3 tic-cost: 10000 tics x2 sims, 120 things: ${elapsedMs}ms")
+    }
+
+    @Test
+    fun `D5r3 damage wake zeroes reaction, pain sets justHit and pain time`() {
+        // Imp facing away (east) so sight does not wake it first.
+        val s = sim(roomWith(intArrayOf(160, 0, 0, 3001, 7)))
+        val imp = s.things.single { it.type == 3001 }
+        s.damageThing(imp, 1, -2)
+        assertEquals(0, imp.reactionTics, "damage wake must zero reaction")
+        var guard = 0
+        while (imp.phase != Simulator.ThingPhase.PAIN && guard++ < 40) {
+            s.damageThing(imp, 1, -2)
+        }
+        assertEquals(Simulator.ThingPhase.PAIN, imp.phase)
+        assertTrue(imp.justHit, "pain must set justHit retaliation")
+        assertEquals(4, imp.painTics, "imp documented pain time is 4 tics")
+    }
+
+    @Test
+    fun `D5r3 targeting threshold blocks monster retarget`() {
+        val s = sim(
+            roomWith(
+                intArrayOf(96, 32, 180, 3001, 7),
+                intArrayOf(96, -32, 180, 3002, 7),
+                intArrayOf(160, 0, 180, 3004, 7),
+            )
+        )
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        val imp = s.things.single { it.type == 3001 }
+        val demon = s.things.single { it.type == 3002 }
+        val zombie = s.things.single { it.type == 3004 }
+        s.damageThing(demon, 5, imp.id)
+        assertEquals(imp.id, demon.targetId)
+        assertEquals(100, demon.thresholdTics)
+        // Threshold active: a second monster attacker does not steal.
+        s.damageThing(demon, 5, zombie.id)
+        assertEquals(imp.id, demon.targetId, "threshold must block retarget")
+        // Player always retargets.
+        s.damageThing(demon, 5, -2)
+        assertEquals(-2, demon.targetId)
+    }
+
+    @Test
+    fun `D5r3 chase uses persistent 8-way direction`() {
+        val s = sim(roomWith(intArrayOf(256, 64, 180, 3002, 7)))
+        val demon = s.things.single { it.type == 3002 }
+        repeat(35) { s.tick(TicCmd.EMPTY) }
+        assertTrue(demon.moveDir in 0..7, "moveDir=${demon.moveDir}")
+        assertEquals(demon.moveDir * 45, demon.angleDegrees)
     }
 }

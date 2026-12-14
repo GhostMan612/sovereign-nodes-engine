@@ -64,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 6
+    const val VERSION = 7
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -207,7 +207,7 @@ object SaveCodec {
             w.i32(t.phase); w.i32(t.targetId); w.i32(t.lastKnownXRaw); w.i32(t.lastKnownYRaw)
             w.i32(t.reactionTics); w.i32(t.attackCooldown); w.i32(t.painTics); w.i32(t.stateTics)
             w.str(t.eliteGraft ?: ""); w.bool(t.splitDone)
-            w.i32(t.projDamage); w.i32(t.projSplashRadius); w.i32(t.projSplashDamage)
+            w.i32(t.projDamageMax); w.i32(t.projSplashRadius); w.i32(t.projSplashDamage)
             w.i32(t.projOwnerId); w.bool(t.projHoming); w.i32(t.projBfgTracers); w.i32(t.projLifeTics)
         }
         w.i32(s.movers.size)
@@ -245,6 +245,7 @@ object SaveCodec {
         w.intList(s.sovereignThings)
         // v6 D5 cadence fields.
         w.intList(s.d5Things)
+        w.intList(s.d5r3Things)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -351,8 +352,12 @@ object SaveCodec {
             sovereignThings = r.intList("sovereignThings")
         }
         var d5Things = emptyList<Int>()
+        var d5r3Things = emptyList<Int>()
         if (version >= 6) {
             d5Things = r.intList("d5Things")
+        }
+        if (version >= 7) {
+            d5r3Things = r.intList("d5r3Things")
         }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
@@ -367,6 +372,7 @@ object SaveCodec {
             id24Sectors, sectorColormaps, id24Things,
             currentMusicLump, currentMusicLoop, resetInventoryOnExit,
             bossActionsFired, wallScrollerOffsets, sovereignThings, d5Things,
+            d5r3Things,
         )
     }
 

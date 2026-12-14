@@ -61,6 +61,24 @@ data class ThingDefinition(
      *  speed*35/chaseFrameTics). 0 = legacy continuous scaling
      *  (Sovereign/extension content tuned before D5 round 2). */
     val chaseFrameTics: Int = 0,
+    /** D5 round 3: documented pain-state duration in tics
+     *  (DoomWiki monster data tables: imp/demon 4, zombie 6,
+     *  pain elemental 12, arch-vile/revenant 10, cyberdemon 10...).
+     *  Default 6 = labeled approximation for extension content. */
+    val painTimeTics: Int = 6,
+    /** D5 round 3: attack-state timing as data. Windup = tics from
+     *  attack decision to damage/projectile; total = full attack
+     *  state. Derived from documented attack frame counts;
+     *  per-frame tic values are labeled approximations (source log).
+     *  Replaces invented attack-cooldown dice. */
+    val meleeWindupTics: Int = 6,
+    val meleeTotalTics: Int = 16,
+    val missileWindupTics: Int = 10,
+    val missileTotalTics: Int = 24,
+    /** Documented continuous fire: chaingunner/spiderdemon keep
+     *  firing while the target stays in sight, no step-counter
+     *  decision between bursts. */
+    val continuousFire: Boolean = false,
     val pickupKind: PickupKind = PickupKind.NONE,
     val pickupAmount: Int = 0,
     val pickupAmmo: AmmoType = AmmoType.NONE,
