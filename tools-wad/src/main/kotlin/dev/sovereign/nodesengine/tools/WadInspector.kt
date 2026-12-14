@@ -1,0 +1,49 @@
+package dev.sovereign.nodesengine.tools
+
+import dev.sovereign.nodesengine.wad.*
+import java.io.File
+
+/** WAD inspector CLI: header, lump dump, map stats. Read-only. */
+object WadInspector {
+    fun inspect(bytes: ByteArray): String = when (val result = WadParser.parse(bytes)) {
+        is WadResult.Err -> "ERROR: ${result.error}"
+        is WadResult.Ok -> buildString {
+            val wad = result.wad
+            appendLine("kind: ${wad.kind}")
+            appendLine("lumps: ${wad.lumps.size}")
+            appendLine("game mode (heuristic): ${wad.detectGameMode()}")
+            appendLine("maps: ${wad.mapMarkers().joinToString(", ").ifEmpty { "(none)" }}")
+            for (lump in wad.lumps) {
+                appendLine(
+                    "%4d %-8s %8d bytes%s".format(
+                        lump.directoryIndex, lump.name, lump.size,
+                        lump.namespace?.let { "  [$it]" } ?: "",
+                    )
+                )
+            }
+            // Map stats: lump sizes following each map marker.
+            val mapLumps = setOf("THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS",
+                "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP")
+            var currentMap: String? = null
+            for (lump in wad.lumps) {
+                if (WadFile.isMapMarker(lump.name)) {
+                    currentMap = lump.name
+                    appendLine("map $currentMap:")
+                } else if (currentMap != null && lump.name in mapLumps) {
+                    appendLine("  %-8s %8d bytes".format(lump.name, lump.size))
+                }
+            }
+        }
+    }
+}
+
+fun main(args: Array<String>) {
+    if (args.isEmpty()) {
+        println("usage: tools-wad <file.wad> [more.wad ...]")
+        return
+    }
+    for (path in args) {
+        println("== $path")
+        println(WadInspector.inspect(File(path).readBytes()))
+    }
+}

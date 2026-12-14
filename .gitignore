@@ -26,3 +26,7 @@ out/
 *.pem
 # retain placeholder files
 !.gitkeep
+
+.gradle/
+.kotlin/
+local.properties
