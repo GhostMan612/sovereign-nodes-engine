@@ -214,6 +214,56 @@ class SimulatorTest {
     }
 
     @Test
+    fun `D5r6 wall slide preserves tangential momentum`() {
+        val s = sim(SyntheticMapWad.room())
+        s.xRaw = 100 shl 16; s.yRaw = 0
+        s.momXRaw = 14 shl 16; s.momYRaw = 10 shl 16
+        s.tick(TicCmd.EMPTY)
+        // East wall at x=128: slide north, no east penetration,
+        // tangential (y) momentum preserved, normal (x) removed.
+        assertTrue(s.xUnits <= 112.0, "x ${s.xUnits}")
+        assertTrue(s.yUnits > 5.0, "did not slide: y ${s.yUnits}")
+        assertEquals(0, s.momXRaw)
+    }
+
+    @Test
+    fun `D5r6 use ray needs front side and facing`() {
+        // Front side, facing the door line within range: activates.
+        val front = sim(SyntheticMapWad.door())
+        front.xRaw = 80 shl 16
+        front.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        assertTrue(front.events.any {
+            it is Simulator.Event.SpecialActivated && it.special == 1
+        }, "front use did not activate: ${front.events}")
+        // Back side of the same line, facing it: no activation.
+        val back = sim(SyntheticMapWad.door())
+        back.xRaw = 180 shl 16
+        back.angle = Int.MIN_VALUE // facing west, toward divider
+        back.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        assertTrue(back.events.none {
+            it is Simulator.Event.SpecialActivated
+        }, "back-side use activated: ${back.events}")
+        // Front side but facing away: no activation.
+        val away = sim(SyntheticMapWad.door())
+        away.xRaw = 80 shl 16
+        away.angle = Int.MIN_VALUE
+        away.tick(TicCmd(buttons = TicCmd.BUTTON_USE))
+        assertTrue(away.events.none {
+            it is Simulator.Event.SpecialActivated
+        }, "facing-away use activated: ${away.events}")
+    }
+
+    @Test
+    fun `D5r6 solid thing above or below does not block`() {
+        val s = sim(SyntheticMapWad.step())
+        // Imp at (256,0) on floor 32; player passes overhead.
+        s.xRaw = 240 shl 16; s.yRaw = 0; s.zRaw = 200 shl 16
+        s.momXRaw = 10 shl 16
+        s.tick(TicCmd.EMPTY)
+        assertTrue(s.xUnits > 245.0, "blocked by thing below: x ${s.xUnits}")
+    }
+
+    @Test
     fun `M2-3 solid thing blocks, pickup does not`() {
         val wad = SyntheticMapWad.threeRoom(
             midCeil = 128, dividerSpecial = 0,

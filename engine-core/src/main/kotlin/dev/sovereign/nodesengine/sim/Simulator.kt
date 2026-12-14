@@ -1100,11 +1100,45 @@ class Simulator(
         val nx = xRaw + momXRaw; val ny = yRaw + momYRaw
         when {
             tryMove(nx, ny) -> { xRaw = nx; yRaw = ny }
+            // D5 round 6: documented wall sliding — momentum is
+            // projected onto the blocking linedef and the player
+            // slides along it, instead of axis-zeroing (which stuck
+            // the player on diagonal walls; first-stuck trace).
+            slideMove(nx, ny) -> Unit
             tryMove(nx, yRaw) -> { xRaw = nx; momYRaw = 0 }
             tryMove(xRaw, ny) -> { yRaw = ny; momXRaw = 0 }
             else -> { momXRaw = 0; momYRaw = 0; return }
         }
         checkWalkTriggers(oldX, oldY, xRaw, yRaw, monster = false)
+    }
+
+    /** Slide along the nearest blocking linedef at the destination:
+     *  project momentum onto the line direction and retry. Returns
+     *  true when the slide move succeeded (momentum replaced by
+     *  its tangential component). */
+    private fun slideMove(nx: Int, ny: Int): Boolean {
+        var bestLine = -1; var bestDist = Int.MAX_VALUE
+        for (lineIndex in linesNear(nx, ny, nx, ny)) {
+            if (!lineBlocks(lineIndex, nx, ny)) continue
+            val line = map.linedefs[lineIndex]
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            val dist = distanceToSegmentRaw(nx, ny, v1.x, v1.y, v2.x, v2.y)
+            if (dist < bestDist) { bestDist = dist; bestLine = lineIndex }
+        }
+        if (bestLine < 0) return false
+        val line = map.linedefs[bestLine]
+        val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+        val dx = (v2.x - v1.x).toLong(); val dy = (v2.y - v1.y).toLong()
+        val lenSq = dx * dx + dy * dy
+        if (lenSq == 0L) return false
+        val dot = momXRaw.toLong() * dx + momYRaw.toLong() * dy
+        val slideX = (dx * dot / lenSq).toInt()
+        val slideY = (dy * dot / lenSq).toInt()
+        if (slideX == 0 && slideY == 0) return false
+        if (!tryMove(xRaw + slideX, yRaw + slideY)) return false
+        xRaw += slideX; yRaw += slideY
+        momXRaw = slideX; momYRaw = slideY
+        return true
     }
 
     private fun tryMove(nx: Int, ny: Int): Boolean {
@@ -1123,6 +1157,11 @@ class Simulator(
         }
         for (thing in things) {
             if (!thing.solid || !thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
+            // D5 round 6: vertical overlap required — a solid thing
+            // on a ledge above/below does not block (documented
+            // thing collision is a 3D bounding-box test).
+            val thingTop = thing.zRaw + ((thing.definition?.height ?: 56) shl 16)
+            if (thingTop <= zRaw || thing.zRaw >= zRaw + (PLAYER_HEIGHT shl 16)) continue
             val dx = kotlin.math.abs((nx - thing.xRaw).toLong() shr 16)
             val dy = kotlin.math.abs((ny - thing.yRaw).toLong() shr 16)
             val r = (PLAYER_RADIUS + thing.radius).toLong()
@@ -1221,46 +1260,93 @@ class Simulator(
         val pad = padUnits
         val minX = (minOf(ax, bx) shr 16) - pad; val maxX = (maxOf(ax, bx) shr 16) + pad
         val minY = (minOf(ay, by) shr 16) - pad; val maxY = (maxOf(ay, by) shr 16) + pad
+        // D5 round 6: iterate the actual blockmap cells covering
+        // the padded box. The old sampler stepped 128 units from
+        // an arbitrary min corner, which could skip the cell
+        // containing a blocking/trigger line near a cell boundary
+        // (first-stuck trace: lines missed at blockmap seams).
         val seen = LinkedHashSet<Int>()
-        var cy = minY
-        while (cy <= maxY) {
-            var cx = minX
-            while (cx <= maxX) {
-                val cell = blockmap.cellIndex(cx, cy)
-                if (cell >= 0) blockmap.lists.getOrNull(cell)?.forEach { seen += it }
-                cx += 128
+        val colMin = (minX - blockmap.originX) shr 7
+        val colMax = (maxX - blockmap.originX) shr 7
+        val rowMin = (minY - blockmap.originY) shr 7
+        val rowMax = (maxY - blockmap.originY) shr 7
+        for (row in rowMin..rowMax) {
+            if (row !in 0 until blockmap.rows) continue
+            for (col in colMin..colMax) {
+                if (col !in 0 until blockmap.columns) continue
+                blockmap.lists.getOrNull(row * blockmap.columns + col)
+                    ?.forEach { seen += it }
             }
-            cy += 128
         }
-        // Edge cells at the far boundary.
-        val cell = blockmap.cellIndex(maxX, maxY)
-        if (cell >= 0) blockmap.lists.getOrNull(cell)?.forEach { seen += it }
         return seen.toList()
     }
 
     fun sectorIndexAt(xRawPos: Int, yRawPos: Int): Int =
         map.sectorIndexAt(xRawPos shr 16, yRawPos shr 16) ?: -1
 
+    /**
+     * D5 round 6: documented use behavior — a ray along the facing
+     * angle, range [USE_RANGE]. The first linedef the ray crosses
+     * decides: a use/push special on its front side activates;
+     * any other special absorbs the attempt (documented invisible
+     * trigger lines cutting use range); a one-sided wall blocks;
+     * a two-sided line with no special is passed through. The old
+     * model (nearest special within range in the front hemisphere)
+     * activated doors through walls and from behind, and missed
+     * switches whose midpoint was off-axis.
+     */
     private fun tryUse() {
-        val facingX = Angles.cos(angle).raw.toLong()
-        val facingY = Angles.sin(angle).raw.toLong()
-        var bestLine = -1; var bestDist = Int.MAX_VALUE
-        var bestDef: LinedefSpecial? = null
-        for (lineIndex in linesNear(xRaw - (USE_RANGE shl 16), yRaw - (USE_RANGE shl 16), xRaw + (USE_RANGE shl 16), yRaw + (USE_RANGE shl 16))) {
-            val special = lineSpecials[lineIndex]
-            if (special == 0) continue
-            val def = resolveSpecial(special) ?: continue
-            if (def.trigger != SpecialTrigger.USE && def.trigger != SpecialTrigger.PUSH) continue
+        val dirX = Angles.cos(angle).raw.toLong()
+        val dirY = Angles.sin(angle).raw.toLong()
+        // Ray/segment hits: (distance raw, line index).
+        val hits = mutableListOf<Pair<Long, Int>>()
+        for (lineIndex in linesNear(
+            xRaw - (USE_RANGE shl 16), yRaw - (USE_RANGE shl 16),
+            xRaw + (USE_RANGE shl 16), yRaw + (USE_RANGE shl 16),
+        )) {
             val line = map.linedefs[lineIndex]
             val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
-            val dist = distanceToSegmentRaw(xRaw, yRaw, v1.x, v1.y, v2.x, v2.y)
-            if (dist > USE_RANGE shl 16 || dist >= bestDist) continue
-            val midX = ((v1.x + v2.x) / 2 shl 16) - xRaw
-            val midY = ((v1.y + v2.y) / 2 shl 16) - yRaw
-            if (midX.toLong() * facingX + midY.toLong() * facingY <= 0) continue
-            bestLine = lineIndex; bestDist = dist; bestDef = def
+            val sx = ((v2.x - v1.x).toLong()) shl 16
+            val sy = ((v2.y - v1.y).toLong()) shl 16
+            val qx = ((v1.x.toLong()) shl 16) - xRaw
+            val qy = ((v1.y.toLong()) shl 16) - yRaw
+            val denom = dirX * sy - dirY * sx // raw^2 scale
+            if (denom == 0L) continue
+            // t = (q x s)/(dir x s) in raw distance; u = (q x dir)/(dir x s).
+            val tNum = qx * sy - qy * sx
+            val uNum = qx * dirY - qy * dirX
+            // Normalize sign so denom > 0.
+            val d = if (denom < 0) -denom else denom
+            val tN = if (denom < 0) -tNum else tNum
+            val uN = if (denom < 0) -uNum else uNum
+            if (tN <= 0 || uN < 0 || uN > d) continue
+            // tN/d is the ray distance in map units (dir is unit
+            // raw): compare range without dividing.
+            if (tN > USE_RANGE.toLong() * d) continue
+            hits += (tN / d) to lineIndex
         }
-        if (bestLine >= 0 && bestDef != null) activate(bestLine, bestDef)
+        hits.sortBy { it.first }
+        for ((_, lineIndex) in hits) {
+            val line = map.linedefs[lineIndex]
+            val special = lineSpecials[lineIndex]
+            if (special == 0) {
+                if (!line.twoSided) return // wall blocks the ray
+                continue // open two-sided line: ray passes
+            }
+            val def = resolveSpecial(special)
+            if (def != null &&
+                (def.trigger == SpecialTrigger.USE ||
+                    def.trigger == SpecialTrigger.PUSH)
+            ) {
+                // Front side only: player must be on the right of
+                // the linedef direction (documented push/use side).
+                val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+                val cross = (v2.x - v1.x).toLong() * ((yRaw shr 16) - v1.y) -
+                    (v2.y - v1.y).toLong() * ((xRaw shr 16) - v1.x)
+                if (cross < 0) activate(lineIndex, def)
+            }
+            return // first special crossed absorbs the attempt
+        }
     }
 
     private fun activate(
@@ -1779,7 +1865,14 @@ class Simulator(
         }
     }
 
-    private fun neighborSectors(sector: Int): List<Int> = map.neighborSectors(sector)
+    // D5 round 6: cached adjacency (same semantics as
+    // MapData.neighborSectors; was a full linedef scan per sector
+    // per tic in the light update).
+    private fun neighborSectors(sector: Int): List<Int> =
+        if (sector in sectors.indices)
+            sectorAdjacency[sector].map { it.first }
+                .filter { it != sector }.distinct()
+        else emptyList()
 
     private val sectorCenters = HashMap<Int, Pair<Double, Double>?>()
     /** Vertex centroid of a sector in map units (cosmetic audio
@@ -2504,6 +2597,21 @@ class Simulator(
      *  propagates through openings and is stopped only after
      *  crossing TWO sound-blocking lines (D5 round 3; was one).
      *  A closed door sector (no opening) blocks (D5 round 2). */
+    /** Sector adjacency via two-sided linedefs, built once
+     *  (D5 round 6: behavior-identical speed fix — the old flood
+     *  rescanned every linedef for every sector on every shot). */
+    private val sectorAdjacency: List<List<Pair<Int, Boolean>>> by lazy {
+        val adj = List(sectors.size) { mutableListOf<Pair<Int, Boolean>>() }
+        for (line in map.linedefs) {
+            if (!line.twoSided) continue
+            val a = sides[line.side0].sector; val b = sides[line.side1].sector
+            if (a !in sectors.indices || b !in sectors.indices) continue
+            adj[a] += b to line.soundBlock
+            adj[b] += a to line.soundBlock
+        }
+        adj
+    }
+
     private fun soundSectors(from: Int): Set<Int> {
         if (from < 0) return emptySet()
         // sector -> fewest sound-block crossings used to reach it.
@@ -2512,14 +2620,11 @@ class Simulator(
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
             val used = best[current] ?: continue
-            for (line in map.linedefs) {
-                if (!line.twoSided) continue
-                val a = sides[line.side0].sector; val b = sides[line.side1].sector
-                val opening = minOf(sectors[a].ceilRaw, sectors[b].ceilRaw) -
-                    maxOf(sectors[a].floorRaw, sectors[b].floorRaw)
+            for ((next, soundBlock) in sectorAdjacency[current]) {
+                val opening = minOf(sectors[current].ceilRaw, sectors[next].ceilRaw) -
+                    maxOf(sectors[current].floorRaw, sectors[next].floorRaw)
                 if (opening <= 0) continue
-                val next = when (current) { a -> b; b -> a; else -> continue }
-                val cost = used + if (line.soundBlock) 1 else 0
+                val cost = used + if (soundBlock) 1 else 0
                 if (cost > 1) continue
                 if (cost < (best[next] ?: Int.MAX_VALUE)) {
                     best[next] = cost; queue += next

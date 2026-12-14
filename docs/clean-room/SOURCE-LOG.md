@@ -140,3 +140,9 @@ round 4; documentation and black-box demo evidence only.
 
 No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
 round 5; black-box demo evidence only.
+
+| D5 round 6: wall sliding (momentum projected onto blocking linedef), use ray along facing range 64 front-side-only with first-special absorb (invisible trigger lines cutting use range), thing collision vertical overlap, blockmap cell iteration | DoomWiki movement/use behavior prose (use range 64, trigger-line absorb documented in map articles); first-stuck black-box trace of Freedoom demos. No code listings used |
+| D5 round 6 sound-flood check: propagation shape vs map data (sound-blocking line counts, reachable sectors) | Own analysis of Freedoom map lumps (workspace-only) against documented propagation rules from rounds 2-3 |
+
+No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
+round 6; documentation and black-box demo evidence only.

@@ -131,6 +131,12 @@ object Walk {
                     step(TicCmd.EMPTY)
                 }
                 "use" -> {
+                    // D5 round 6 diagnostic: where the use ray fired.
+                    log.appendLine(
+                        "use tic=${sim.tic} x=${"%.1f".format(sim.xUnits)} " +
+                            "y=${"%.1f".format(sim.yUnits)} " +
+                            "angle=${"%.1f".format(sim.angleDegrees)}"
+                    )
                     step(TicCmd(buttons = TicCmd.BUTTON_USE))
                     step(TicCmd.EMPTY)
                 }
