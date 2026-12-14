@@ -130,3 +130,8 @@ surfaced code listings were not used as sources for any constant.
 
 No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
 rounds 2-3; documentation and black-box demo evidence only.
+
+| D5 round 4: ambush full spatial alertness, arch-vile/pain-elemental never monster targets + vile immediate retarget + flame LOS-at-finish + 896 range, melee 64 / revenant 196-decide-64-punch, mancubus 3x2 volley pattern + cyberdemon 3-rocket volley, chaingunner continuous fire, monster door/lift/teleport activation, bbox collision, strobe 15/35 + darkest-neighbor dark + glow, SSG vertical spread | DoomWiki monster behavior / mancubus / cyberdemon / arch-vile / lighting effects / super shotgun prose + data tables. Search results that surfaced code listings were not used. Volley interval/spread, strobe phase, SSG slope magnitude labeled approximations in code |
+
+No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
+round 4; documentation and black-box demo evidence only.

@@ -36,6 +36,7 @@ class CombatTest {
         monster(3006, "Lost Soul", 100, 8, 16, 30, AttackKind.CHARGE, melee = 24, flying = true)
         monster(64, "Arch-vile", 700, 15, 20, 220, AttackKind.ARCHVILE, missile = 90, pain = 10)
         monster(71, "Pain Elemental", 400, 8, 31, 120, AttackKind.PAIN_SPAWN, flying = true)
+        monster(67, "Mancubus", 600, 8, 48, 160, AttackKind.PROJECTILE, missile = 64, missileSpeed = 20, chase = 4)
         monster(88, "Boss Brain", 250, 0, 16, 0, AttackKind.ICON_SPAWN, pain = 0)
         // Warden shape (engine-ext registers the real one).
         r.things.register(
@@ -385,6 +386,59 @@ class CombatTest {
         // Player always retargets.
         s.damageThing(demon, 5, -2)
         assertEquals(-2, demon.targetId)
+    }
+
+    @Test
+    fun `D5r4 ambush hearing alerts, LOS wakes regardless of facing`() {
+        // Zombie east facing away (east); gunshot alerts but does
+        // not wake; alerted sight check ignores facing (documented).
+        val s = sim(roomWith(intArrayOf(256, 0, 0, 3004, 7 or 0x08)))
+        repeat(5) { s.tick(TicCmd(turn = 1800)) }
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        val zombie = s.things.single { it.type == 3004 }
+        assertTrue(zombie.alerted, "ambush monster must enter full alertness")
+        var guard = 0
+        while (zombie.phase == Simulator.ThingPhase.IDLE && guard++ < 35) {
+            s.tick(TicCmd.EMPTY)
+        }
+        assertEquals(Simulator.ThingPhase.CHASE, zombie.phase,
+            "alerted monster must wake on LOS despite facing away")
+    }
+
+    @Test
+    fun `D5r4 arch-vile and pain elemental never monster targets, vile retargets`() {
+        val s = sim(
+            roomWith(
+                intArrayOf(96, 32, 180, 3001, 7),
+                intArrayOf(160, 0, 180, 64, 7),
+                intArrayOf(160, -64, 180, 71, 7),
+            )
+        )
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        val imp = s.things.single { it.type == 3001 }
+        val vile = s.things.single { it.type == 64 }
+        val pain = s.things.single { it.type == 71 }
+        // Pain elemental damaged by imp: never retargets to monster.
+        val painTarget = pain.targetId
+        s.damageThing(pain, 5, imp.id)
+        assertEquals(painTarget, pain.targetId)
+        // Arch-vile retargets immediately to its attacker.
+        s.damageThing(vile, 5, imp.id)
+        assertEquals(imp.id, vile.targetId)
+    }
+
+    @Test
+    fun `D5r4 mancubus fires three staggered bursts of two`() {
+        val s = sim(roomWith(intArrayOf(256, 0, 180, 67, 7)))
+        val projectileIds = mutableSetOf<Int>()
+        var guard = 0
+        while (projectileIds.size < 6 && guard++ < 35 * 10) {
+            s.tick(TicCmd.EMPTY)
+            s.things.filter { it.phase == Simulator.ThingPhase.PROJECTILE }
+                .forEach { projectileIds += it.id }
+        }
+        assertTrue(projectileIds.size >= 6,
+            "mancubus spawned ${projectileIds.size} fireballs, want 6 (3x2)")
     }
 
     @Test

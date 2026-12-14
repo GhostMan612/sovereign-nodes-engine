@@ -84,7 +84,7 @@ object VanillaContent {
             pellets = 3, rWind = 4, rTotal = 8, cont = true)
         // Doom II additions (director from Doom II chapter, index 6)
         monster(65, "Chaingunner", 70, 8, 20, setOf(CombatRole.GUNNER), 45, chapter = 6,
-            pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 11, pellets = 3)
+            pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 11, pellets = 3, cont = true) // documented continuous fire (D5r4)
         monster(64, "Arch-vile", 700, 15, 20, setOf(CombatRole.SUMMONER, CombatRole.TANK), 220, chapter = 6,
             pain = 10, attack = AttackKind.ARCHVILE, missile = 90, painTime = 10, rWind = 30, rTotal = 40,
             bits = Mbf21ThingBits.SHORTMRANGE or Mbf21ThingBits.DMGIGNORED or

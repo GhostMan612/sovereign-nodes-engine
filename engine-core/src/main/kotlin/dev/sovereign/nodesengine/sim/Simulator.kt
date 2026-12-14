@@ -281,6 +281,15 @@ class Simulator(
         /** Idle look-state countdown; sight checked on expiry
          *  (documented idle frames ~10 tics, spawn-reduced). */
         var lookTics: Int = 0
+        // ---- D5 round 4 state (defaults = inert) ----
+        /** Ambush monster heard the player: full spatial alertness,
+         *  wakes on line of sight regardless of facing (documented). */
+        var alerted: Boolean = false
+        /** Staggered volley remaining shots (mancubus/cyberdemon
+         *  documented multi-volley attacks; interval labeled approx). */
+        var volleyLeft: Int = 0
+        var volleyTics: Int = 0
+        var volleyIndex: Int = 0
         var stateTics: Int = 0
         var eliteGraft: String? = null
         var splitDone: Boolean = false
@@ -1062,7 +1071,17 @@ class Simulator(
             val monstersOnly = def.monstersOnly ||
                 def.boom?.staticKind == "monstersOnly"
             if (monster) {
-                if (!monstersOnly && def.boom?.monsterActivate != true) continue
+                // D5 round 4 (documented): monsters activate lifts,
+                // open doors and use teleporters when crossing;
+                // player-only kinds (exits, switches via walk,
+                // floor traps) stay player-only. Boom generalized
+                // lines keep their monsterActivate flag.
+                val vanillaMonsterKind = def.boom == null && def.kind in setOf(
+                    SpecialKind.DOOR, SpecialKind.LIFT,
+                    SpecialKind.TELEPORT, SpecialKind.TELEPORT_SILENT,
+                )
+                if (!monstersOnly && def.boom?.monsterActivate != true &&
+                    !vanillaMonsterKind) continue
             } else if (monstersOnly) continue
             if (segmentsCross(oldX, oldY, newX, newY, lineIndex)) {
                 activate(lineIndex, def, actor)
@@ -1098,10 +1117,10 @@ class Simulator(
         }
         for (thing in things) {
             if (!thing.solid || !thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
-            val dx = (nx - thing.xRaw).toLong() shr 16
-            val dy = (ny - thing.yRaw).toLong() shr 16
+            val dx = kotlin.math.abs((nx - thing.xRaw).toLong() shr 16)
+            val dy = kotlin.math.abs((ny - thing.yRaw).toLong() shr 16)
             val r = (PLAYER_RADIUS + thing.radius).toLong()
-            if (dx * dx + dy * dy < r * r) return false
+            if (dx < r && dy < r) return false
         }
         return true
     }
@@ -1115,7 +1134,7 @@ class Simulator(
         if (px > (maxOf(v1.x, v2.x) shl 16) + radiusRaw) return false
         if (py < (minOf(v1.y, v2.y) shl 16) - radiusRaw) return false
         if (py > (maxOf(v1.y, v2.y) shl 16) + radiusRaw) return false
-        if (distanceToSegmentRaw(px, py, v1.x, v1.y, v2.x, v2.y) >= radiusRaw) return false
+        if (!segmentHitsBox(px, py, radiusRaw, v1.x, v1.y, v2.x, v2.y)) return false
         if (line.impassable) return true
         // MBF21 linedef flag 8192: block players.
         if (mbf21Active && line.flags and 8192 != 0) return true
@@ -1144,6 +1163,28 @@ class Simulator(
         return (kotlin.math.abs(cross) / length).toInt()
     }
 
+    /** D5 round 4: square bounding-box vs segment (documented thing
+     *  shape: radius is half-width; circle model replaced). Segment
+     *  endpoints in map units, box center raw, half-width raw. */
+    private fun segmentHitsBox(
+        px: Int, py: Int, radiusRaw: Int, x1: Int, y1: Int, x2: Int, y2: Int,
+    ): Boolean {
+        var t0 = 0.0; var t1 = 1.0
+        val ax = (x1 shl 16).toDouble(); val ay = (y1 shl 16).toDouble()
+        val dx = ((x2 - x1) shl 16).toDouble(); val dy = ((y2 - y1) shl 16).toDouble()
+        val loX = (px - radiusRaw).toDouble(); val hiX = (px + radiusRaw).toDouble()
+        val loY = (py - radiusRaw).toDouble(); val hiY = (py + radiusRaw).toDouble()
+        fun clip(p: Double, q: Double): Boolean {
+            if (p == 0.0) return q >= 0
+            val r = q / p
+            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r }
+            else { if (r < t0) return false; if (r < t1) t1 = r }
+            return true
+        }
+        return clip(-dx, ax - loX) && clip(dx, hiX - ax) &&
+            clip(-dy, ay - loY) && clip(dy, hiY - ay)
+    }
+
     private fun endpointDistance(px: Int, py: Int, x: Int, y: Int): Int {
         val dx = ((px - (x shl 16)).toLong() shr 16)
         val dy = ((py - (y shl 16)).toLong() shr 16)
@@ -1164,10 +1205,14 @@ class Simulator(
     }
 
     /** Linedef indices near a movement segment, via BLOCKMAP if present. */
-    private fun linesNear(ax: Int, ay: Int, bx: Int, by: Int): List<Int> {
+    private fun linesNear(
+        ax: Int, ay: Int, bx: Int, by: Int, padUnits: Int = PLAYER_RADIUS + 1,
+    ): List<Int> {
         val blockmap = map.blockmap
         if (blockmap == null || blockmap.lists.isEmpty()) return map.linedefs.indices.toList()
-        val pad = PLAYER_RADIUS + 1
+        // D5 round 4: pad by the mover's own radius (large monsters
+        // radius 64-128 were missing lines outside player pad).
+        val pad = padUnits
         val minX = (minOf(ax, bx) shr 16) - pad; val maxX = (maxOf(ax, bx) shr 16) + pad
         val minY = (minOf(ay, by) shr 16) - pad; val maxY = (maxOf(ay, by) shr 16) + pad
         val seen = LinkedHashSet<Int>()
@@ -1837,27 +1882,39 @@ class Simulator(
             val lighting = if (boomActive &&
                 BoomSectorSpecial.isGeneralized(state.special)
             ) BoomSectorSpecial.decode(state.special).lighting else state.special
+            // Documented: light effects alternate between the sector
+            // level and the darkest adjacent sector (D5 round 4;
+            // was baseLight/2 for strobe/glow).
+            val minNeighbor = neighborSectors(index)
+                .minOfOrNull { sectors[it].baseLight } ?: state.baseLight
+            val dark = minOf(state.baseLight, minNeighbor)
             state.light = when (lighting) {
-                // Documented fire flicker / random blink: brightness
-                // changes every 4 tics to a random step of 16 between
-                // the sector level and darkest neighbor + 16. Light
-                // thinkers consume playsim RNG in vanilla (flickering
-                // lights are a documented randomized phenomenon), in
-                // sector order after things (D5 round 3; round 2 had
-                // moved this to cosmetic RNG — reverted on evidence).
-                1, 17 -> if (tic % 4 == 0) {
-                    val minNeighbor = neighborSectors(index)
-                        .minOfOrNull { sectors[it].baseLight } ?: state.baseLight
+                // Fire flicker: every 4 tics, random 16-steps between
+                // base and darkest neighbor + 16, playsim RNG in
+                // sector order (documented; round 3).
+                17 -> if (tic % 4 == 0) {
                     val floorLight = minOf(state.baseLight, minNeighbor + 16)
                     maxOf(floorLight,
                         state.baseLight - (rngPlaysim.nextByte() and 3) * 16)
                 } else state.light
-                2, 4, 12 -> if ((tic / 17) % 2 == 0) state.baseLight else state.baseLight / 2
-                3, 13 -> if ((tic / 35) % 2 == 0) state.baseLight else state.baseLight / 2
+                // Random blink: briefly drops to darkest neighbor.
+                // Exact probability undocumented in allowed sources;
+                // 4-tic cadence + draw kept, shape labeled approx.
+                1 -> if (tic % 4 == 0) {
+                    if (rngPlaysim.nextByte() and 3 == 0) dark else state.baseLight
+                } else state.light
+                // Fast strobe (2, 4 = +damage, 13 synchronized):
+                // dark, flashing bright every 15 tics (documented).
+                // Slow strobe (3, 12 synchronized): every 35 tics.
+                // Unsynchronized initial phase undocumented in
+                // allowed sources; deterministic phase labeled.
+                2, 4, 13 -> if (tic % 15 == 0) state.baseLight else dark
+                3, 12 -> if (tic % 35 == 0) state.baseLight else dark
+                // Glow: oscillates base <-> darkest neighbor.
                 8 -> {
                     val phase = tic % 70
                     val tri = if (phase < 35) phase else 70 - phase
-                    state.baseLight / 2 + state.baseLight / 2 * tri / 35
+                    dark + (state.baseLight - dark) * tri / 35
                 }
                 else -> state.light
             }
@@ -1999,6 +2056,9 @@ class Simulator(
         /** D5 round 3 per-thing: justHit, justAttacked, moveDir,
          *  lookTics (4 ints each; empty on pre-v7 saves). */
         val d5r3Things: List<Int> = emptyList(),
+        /** D5 round 4 per-thing: alerted, volleyLeft, volleyTics,
+         *  volleyIndex (4 ints each; empty on pre-v8 saves). */
+        val d5r4Things: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2053,6 +2113,10 @@ class Simulator(
         things.flatMap {
             listOf(if (it.justHit) 1 else 0,
                 if (it.justAttacked) 1 else 0, it.moveDir, it.lookTics)
+        },
+        things.flatMap {
+            listOf(if (it.alerted) 1 else 0,
+                it.volleyLeft, it.volleyTics, it.volleyIndex)
         },
     )
 
@@ -2209,6 +2273,14 @@ class Simulator(
                 t.lookTics = snap.d5r3Things[i * 4 + 3]
             }
         }
+        if (snap.d5r4Things.size == things.size * 4) {
+            things.forEachIndexed { i, t ->
+                t.alerted = snap.d5r4Things[i * 4] != 0
+                t.volleyLeft = snap.d5r4Things[i * 4 + 1]
+                t.volleyTics = snap.d5r4Things[i * 4 + 2]
+                t.volleyIndex = snap.d5r4Things[i * 4 + 3]
+            }
+        }
         if (snap.sovereignThings.size == things.size * 2) {
             things.forEachIndexed { i, t ->
                 t.sovereignState = snap.sovereignThings[i * 2]
@@ -2264,6 +2336,8 @@ class Simulator(
             put(if (thing.justHit) 1 else 0)
             put(if (thing.justAttacked) 1 else 0)
             put(thing.moveDir); put(thing.lookTics)
+            put(if (thing.alerted) 1 else 0)
+            put(thing.volleyLeft); put(thing.volleyTics); put(thing.volleyIndex)
             put(thing.eliteGraft?.hashCode() ?: 0)
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
@@ -2537,8 +2611,14 @@ class Simulator(
         if (noiseTic == tic && noiseSector >= 0) {
             val heard = soundSectors(noiseSector)
             for (thing in things) {
-                if (!thing.isMonster || thing.flags and 0x08 != 0) continue
-                if (sectorIndexAt(thing.xRaw, thing.yRaw) in heard) wakeThing(thing, -2)
+                if (!thing.isMonster) continue
+                if (sectorIndexAt(thing.xRaw, thing.yRaw) !in heard) continue
+                // Documented ambush: hearing does not wake, but puts
+                // the monster in full spatial alertness — it then
+                // wakes on line of sight regardless of facing
+                // (D5 round 4; was: sound ignored entirely).
+                if (thing.flags and 0x08 != 0) thing.alerted = true
+                else wakeThing(thing, -2)
             }
         }
     }
@@ -2707,6 +2787,24 @@ class Simulator(
             applyThingMomentum(thing)
             return
         }
+        // Staggered volley (D5 round 4): mancubus three bursts of
+        // two, cyberdemon three rockets, fired over the attack
+        // state even if the target leaves sight (documented).
+        // Pain/death cancel (damageThing/killThing clear volley).
+        if (thing.volleyLeft > 0) {
+            if (--thing.volleyTics <= 0) {
+                thing.volleyLeft--
+                thing.volleyIndex++
+                val pos = targetPos(thing.targetId)
+                monsterVolley(thing, def, thing.volleyIndex,
+                    pos?.first ?: thing.lastKnownXRaw,
+                    pos?.second ?: thing.lastKnownYRaw,
+                    pos?.third ?: thing.zRaw)
+                thing.volleyTics = volleyInterval(thing.type)
+            }
+            applyThingMomentum(thing)
+            return
+        }
         // Sight waking on look-state expiry (documented idle frames
         // ~10 tics, spawn-reduced; D5 round 3 replaces the invented
         // (tic+id)%4 stagger). Friendly monsters wake on sight of a
@@ -2728,7 +2826,7 @@ class Simulator(
             } else false
             if (!playerDead &&
                 (seesFoe || (!thing.friendly &&
-                    canSeePlayer(thing, ignoreFacing = def.attackKind == AttackKind.ICON_SPAWN)))
+                    canSeePlayer(thing, ignoreFacing = thing.alerted || def.attackKind == AttackKind.ICON_SPAWN)))
             ) {
                 wakeThing(thing, -2)
             } else {
@@ -2769,7 +2867,9 @@ class Simulator(
         val sees = lineOfSight(thing.xRaw, thing.yRaw, eyeZ, tx, ty, targetEyeZ)
         if (sees) { thing.lastKnownXRaw = tx; thing.lastKnownYRaw = ty }
         val bits = if (mbf21Active) mbf21BitsOf(thing) else 0
-        var meleeReach = (thing.radius + 48) shl 16
+        // Documented (D5 round 4): melee used under 64 units;
+        // revenant decides under 196 but punches under 64.
+        var meleeReach = (if (thing.type == 66) 196 else 64) shl 16
         if (mbf21Active && def.meleeRange > 0) {
             meleeReach = (thing.radius + def.meleeRange) shl 16
         }
@@ -2861,6 +2961,10 @@ class Simulator(
             // against the distance threshold.
             fun missileGate(): Boolean =
                 decisionStep && missileInRange &&
+                    // Documented: arch-vile does not target beyond
+                    // 896 units except in retaliation (justHit).
+                    (def.attackKind != AttackKind.ARCHVILE ||
+                        dist <= (896 shl 16) || thing.justHit) &&
                     (thing.justHit || rngPlaysim.nextByte() < missileThreshold())
             when (effectiveKind) {
                 AttackKind.MELEE, AttackKind.EXPLODE -> {
@@ -3037,7 +3141,12 @@ class Simulator(
                 tryMoveEntity(thing.xRaw, ny, thing) -> { thing.yRaw = ny; moved = true }
             }
         }
-        if (boomActive) checkWalkTriggers(oldX, oldY, thing.xRaw, thing.yRaw, monster = true, actor = thing)
+        checkWalkTriggers(oldX, oldY, thing.xRaw, thing.yRaw, monster = true, actor = thing)
+        // Documented: monsters try to open doors they bump into
+        // (manual non-key doors; locked doors stay locked here —
+        // the documented locked-door opening is a linedef-side
+        // quirk, labeled unmodeled).
+        if (!moved && def.chaseFrameTics > 0) tryMonsterDoor(thing)
         // Vertical: flying things drift toward target height; others floor.
         val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
         if (sector != null) {
@@ -3059,26 +3168,27 @@ class Simulator(
         val sector = sectors[sectorIndex]
         if (sector.ceilRaw - sector.floorRaw < height shl 16) return false
         if (def?.flying != true && sector.floorRaw - self.zRaw > STEP_HEIGHT shl 16) return false
-        for (lineIndex in linesNear(nx, ny, nx, ny)) {
+        for (lineIndex in linesNear(nx, ny, nx, ny, self.radius + 1)) {
             val line = map.linedefs[lineIndex]
             if (line.blockMonsters) {
                 val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
-                if (distanceToSegmentRaw(nx, ny, v1.x, v1.y, v2.x, v2.y) < self.radius shl 16) return false
+                if (segmentHitsBox(nx, ny, self.radius shl 16, v1.x, v1.y, v2.x, v2.y)) return false
             }
             if (entityLineBlocks(lineIndex, nx, ny, self)) return false
         }
         for (other in things) {
             if (other === self || !other.solid || !other.alive) continue
             if (other.phase == ThingPhase.PROJECTILE) continue
-            val ddx = (nx - other.xRaw).toLong() shr 16
-            val ddy = (ny - other.yRaw).toLong() shr 16
+            val ddx = kotlin.math.abs((nx - other.xRaw).toLong() shr 16)
+            val ddy = kotlin.math.abs((ny - other.yRaw).toLong() shr 16)
             val r = (self.radius + other.radius).toLong()
-            if (ddx * ddx + ddy * ddy < r * r) return false
+            if (ddx < r && ddy < r) return false
         }
         // Player blocks monsters (and vice versa handled in tryMove).
-        val pdx = (nx - xRaw).toLong() shr 16; val pdy = (ny - yRaw).toLong() shr 16
+        val pdx = kotlin.math.abs((nx - xRaw).toLong() shr 16)
+        val pdy = kotlin.math.abs((ny - yRaw).toLong() shr 16)
         val pr = (self.radius + PLAYER_RADIUS).toLong()
-        if (pdx * pdx + pdy * pdy < pr * pr) return false
+        if (pdx < pr && pdy < pr) return false
         return true
     }
 
@@ -3090,7 +3200,7 @@ class Simulator(
         if (px > (maxOf(v1.x, v2.x) shl 16) + radiusRaw) return false
         if (py < (minOf(v1.y, v2.y) shl 16) - radiusRaw) return false
         if (py > (maxOf(v1.y, v2.y) shl 16) + radiusRaw) return false
-        if (distanceToSegmentRaw(px, py, v1.x, v1.y, v2.x, v2.y) >= radiusRaw) return false
+        if (!segmentHitsBox(px, py, radiusRaw, v1.x, v1.y, v2.x, v2.y)) return false
         if (line.impassable || !line.twoSided) return true
         // MBF21 linedef flag 4096: block land monsters (flyers pass).
         if (mbf21Active && line.flags and 4096 != 0 &&
@@ -3136,7 +3246,60 @@ class Simulator(
         thing.momZRaw = (((tz - thing.zRaw).toLong() / dist) * 20).toInt()
     }
 
+    /** Monster bump-opens a manual non-key door (documented). */
+    private fun tryMonsterDoor(thing: ThingState) {
+        for (lineIndex in linesNear(
+            thing.xRaw, thing.yRaw, thing.xRaw, thing.yRaw, thing.radius + 17)) {
+            val special = lineSpecials[lineIndex]
+            if (special == 0) continue
+            val def = resolveSpecial(special) ?: continue
+            if (def.trigger != SpecialTrigger.USE) continue
+            if (def.kind != SpecialKind.DOOR || def.tagged || def.key != null) continue
+            val line = map.linedefs[lineIndex]
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            if (distanceToSegmentRaw(thing.xRaw, thing.yRaw, v1.x, v1.y, v2.x, v2.y) <=
+                (thing.radius + 16) shl 16) {
+                activate(lineIndex, def, actor = thing)
+                return
+            }
+        }
+    }
+
+    /** Volley interval tics (frame-derived, labeled approx). */
+    private fun volleyInterval(type: Int): Int = if (type == 67) 10 else 7
+
+    /** One staggered volley burst. Mancubus documented pattern:
+     *  burst 1 straight+right, 2 straight+left, 3 left+right
+     *  (spread magnitude labeled approx). Cyberdemon/tyrant: one
+     *  rocket per burst, three bursts. */
+    private fun monsterVolley(
+        thing: ThingState, def: ThingDefinition, index: Int,
+        tx: Int, ty: Int, tz: Int,
+    ) {
+        val spreads = if (thing.type == 67) when (index) {
+            0 -> listOf(0, -8); 1 -> listOf(0, 8); else -> listOf(8, -8)
+        } else listOf(0)
+        for (spread in spreads) {
+            spawnProjectile(
+                fromX = thing.xRaw, fromY = thing.yRaw,
+                fromZ = thing.zRaw + ((def.height - 16) shl 16),
+                targetX = tx, targetY = ty, targetZ = tz + (32 shl 16),
+                speedUnits = def.missileSpeed.coerceAtLeast(1),
+                damageMax = def.missileDamage,
+                ownerId = thing.id,
+                splashRadius = def.projectileSplashRadius,
+                splashDamage = def.projectileSplashDamage,
+                spreadDegrees = spread,
+            )
+        }
+    }
+
     private fun monsterMelee(thing: ThingState, def: ThingDefinition) {
+        // Documented punch range under 64 units at execution
+        // (revenant decision reach 196 does not extend the punch).
+        val pos = targetPos(thing.targetId)
+        if (pos != null && def.attackKind != AttackKind.EXPLODE &&
+            distRaw(thing.xRaw, thing.yRaw, pos.first, pos.second) > (64 shl 16)) return
         val damage = rollDamage(def.meleeDamage)
         if (def.attackKind == AttackKind.EXPLODE) {
             explodeAt(thing.xRaw, thing.yRaw, thing.zRaw, 96, def.meleeDamage, thing.id)
@@ -3196,11 +3359,27 @@ class Simulator(
                     }
             }
             AttackKind.ARCHVILE -> {
-                // Flame attack: heavy damage if still in sight (approx:
-                // instant, documented 20 + splash band).
-                damageTarget(thing.targetId, 20 + rollDamage(70), thing.id)
+                // Documented: flame always hits only if line of
+                // sight holds when the attack finishes; hiding
+                // behind an obstacle avoids it (D5 round 4).
+                val eyeZ = thing.zRaw + ((def.height - 8) shl 16)
+                if (lineOfSight(thing.xRaw, thing.yRaw, eyeZ,
+                        tx, ty, tz + (41 shl 16))) {
+                    damageTarget(thing.targetId, 20 + rollDamage(70), thing.id)
+                }
             }
             else -> {
+                // Staggered volleys (D5 round 4): mancubus 3 bursts
+                // of 2, cyberdemon/tyrant 3 rockets — first burst
+                // now, rest over the attack state.
+                if (thing.type == 67 || thing.type == 16 ||
+                    thing.type in 36869..36871) {
+                    monsterVolley(thing, def, 0, tx, ty, tz)
+                    thing.volleyLeft = 2
+                    thing.volleyIndex = 0
+                    thing.volleyTics = volleyInterval(thing.type)
+                    return
+                }
                 // Volley/splash/homing/burn are registry data (M9);
                 // ID24-range behavior polish gates on ID24 compat so
                 // lower levels keep M8 behavior for the same map.
@@ -3539,7 +3718,12 @@ class Simulator(
                     mbf21BitsOf(thing) and Mbf21ThingBits.NOTHRESHOLD == 0
                 if (attackerId == -2) {
                     if (!thing.friendly) thing.targetId = -2
-                } else if (!wasIdle && attackerId >= 0 && thing.type != 64 &&
+                } else if (!wasIdle && attackerId >= 0 && thing.type == 64) {
+                    // Documented: arch-vile changes target
+                    // immediately to whoever hurts it.
+                    thing.targetId = attackerId
+                } else if (!wasIdle && attackerId >= 0 &&
+                    thing.type != 64 && thing.type != 71 &&
                     !sameGroup && !sameSpecies && !ignored && !thresholdBlocks &&
                     !(thing.friendly && attacker?.friendly == true)
                 ) {
@@ -3552,7 +3736,13 @@ class Simulator(
                 // threshold (100 steps) blocks further monster
                 // retargets until it counts down per chase step.
                 // The player always retargets; arch-vile exempt.
-                if (!wasIdle && attackerId >= 0 && thing.type != 64 &&
+                // Documented: arch-viles and pain elementals are
+                // never another monster's target; arch-vile itself
+                // retargets immediately to its attacker.
+                if (!wasIdle && attackerId >= 0 && thing.type == 64) {
+                    thing.targetId = attackerId
+                } else if (!wasIdle && attackerId >= 0 &&
+                    thing.type != 64 && thing.type != 71 &&
                     thing.thresholdTics <= 0
                 ) {
                     thing.targetId = attackerId
@@ -3569,6 +3759,7 @@ class Simulator(
                 thing.justHit = true
                 thing.justAttacked = false
                 thing.pendingAttackTics = 0; thing.pendingAttackKind = 0
+                thing.volleyLeft = 0
                 events += Event.MonsterPain(thing.id, thing.type)
                 if (mbf21Active && thing.frameDriven) {
                     def?.injuryFrame?.takeIf { it >= 0 }
@@ -3580,6 +3771,7 @@ class Simulator(
 
     private fun killThing(thing: ThingState, attackerId: Int, gib: Boolean) {
         val def = thing.definition
+        thing.volleyLeft = 0
         thing.phase = ThingPhase.DEAD
         thing.solid = false
         thing.health = minOf(thing.health, 0)
@@ -3846,8 +4038,14 @@ class Simulator(
                 repeat(weapon.pellets) {
                     val dir = if (accurate) angle else angle +
                         spreadAngle(if (weapon.id.name == "super-shotgun") 19 else 18)
+                    // Documented: SSG pellets also spread vertically
+                    // (other hitscans horizontal only). Slope draw
+                    // after horizontal, magnitude labeled approx.
+                    val pelletSlope = if (weapon.id.name == "super-shotgun") {
+                        slope + (rngPlaysim.nextByte() - rngPlaysim.nextByte()) * 101
+                    } else slope
                     hitscanFromPlayer(dir, rollPlayerDamage(weapon),
-                        maxRange = 2048, slopeRaw = slope)
+                        maxRange = 2048, slopeRaw = pelletSlope)
                 }
             }
         }
