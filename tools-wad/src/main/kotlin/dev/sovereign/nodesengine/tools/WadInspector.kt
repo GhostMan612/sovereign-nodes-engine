@@ -38,8 +38,13 @@ object WadInspector {
 }
 
 fun main(args: Array<String>) {
+    if (args.isNotEmpty() && args[0] == "render") {
+        renderMain(args)
+        return
+    }
     if (args.isEmpty()) {
         println("usage: tools-wad <file.wad> [more.wad ...]")
+        println("       tools-wad render <file.wad> <map> <x> <y> <angleDegrees> <out.png|out.ppm>")
         return
     }
     for (path in args) {

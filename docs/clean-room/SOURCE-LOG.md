@@ -11,4 +11,13 @@
 | Campaign order, Master Levels placement, modes, director | Glenn's locked design decisions, 13-14 Dec 2026 (spec Amendments 4-5) |
 | Sovereign roster | Sovereign Nodes canon + Glenn decisions, 14 Dec 2026 |
 
-No GPL Doom source was consulted for any M0 code.
+| Map lump record layouts (THINGS/LINEDEFS/SIDEDEFS/VERTEXES/SEGS/SSECTORS/NODES/SECTORS/REJECT/BLOCKMAP), 0xFFFF no-sidedef, subsector flag 0x8000 | Unofficial Doom Specs map format; DoomWiki map lump articles |
+| PLAYPAL/COLORMAP layout, PNAMES/TEXTURE1/2 composite textures, 64x64 flats, picture column-post format, sprite naming/rotation/mirroring | Unofficial Doom Specs graphics sections; DoomWiki texture/flat/sprite articles |
+| Texture/flat interchange on any surface; sky ceiling semantics | ID24 spec documents (CC0); F_SKY1 documented flat semantics |
+| Linedef pegging flags (upper/lower unpegged 0x0008/0x0010), sidedef offsets | Unofficial Doom Specs linedef section |
+| Eye height 41 units, thing editor numbers -> sprite prefixes (subset) | DoomWiki gameplay/sprite tables |
+| BSP front-to-back rendering, visplanes, drawsegs, solid-segment clipping | Documented renderer architecture (DoomWiki BSP/visplane articles, prose); implementation original |
+| Light diminishing | COLORMAP ramp documented; exact index formula is our approximation, labeled in code |
+| Fixed-point/trig tables | Generated from kotlin.math formulas at init; no copied tables |
+
+No GPL Doom source was consulted for any M0 or M1 code.

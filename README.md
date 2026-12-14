@@ -12,3 +12,16 @@ interfaces), `engine-vanilla`, `engine-ext`, `tools-wad`, and an
 `app-android` placeholder (no Android SDK on the build VM yet — no APK).
 No renderer or gameplay yet; that is M1+. Build: `./gradlew test`
 (JDK 21). Verification: `docs/phase01/M0-VERIFICATION.md`.
+
+## Phase 01 — M1 (static renderer)
+M1 adds the clean-room static renderer on the M0 branch: map lump
+loader, graphics decoders (PLAYPAL/COLORMAP/textures/flats/pictures,
+ID24 texture/flat interchange), fixed-point/angle math, BSP
+front-to-back wall rendering with solid-segment clipping, visplane
+floors/ceilings/sky, masked mid-textures, static thing sprites, and
+`tools-wad render <wad> <map> <x> <y> <angle> <out.png>` headless frame
+export (320x200 indexed framebuffer). Verified against synthetic
+golden-frame fixtures and Freedoom 0.13.0 start views (E1M1/MAP01;
+Freedoom data not committed). No movement/playsim yet (M2/M3);
+app-android remains a placeholder. Verification:
+`docs/phase01/M1-VERIFICATION.md`.

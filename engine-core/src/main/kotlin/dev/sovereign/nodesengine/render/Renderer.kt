@@ -1,0 +1,489 @@
+package dev.sovereign.nodesengine.render
+
+import dev.sovereign.nodesengine.wad.Graphics
+import dev.sovereign.nodesengine.wad.MapData
+import dev.sovereign.nodesengine.wad.Node
+import dev.sovereign.nodesengine.wad.Sector
+import dev.sovereign.nodesengine.wad.Seg
+import dev.sovereign.nodesengine.wad.Surface
+import java.security.MessageDigest
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Clean-room static software renderer (M1-4/5/6): BSP front-to-back
+ * traversal, solid-segment column clipping, drawsegs, visplane
+ * floors/ceilings/sky, masked mid-textures, static thing sprites.
+ * Output is a 320x200 indexed framebuffer only.
+ *
+ * Source log: docs/clean-room/SOURCE-LOG.md. Geometry, pegging flags,
+ * F_SKY1 sky semantics, sprite naming/rotation, and light diminishing
+ * follow format/gameplay documentation; projection is standard
+ * perspective math (focal = half-width, 90-degree horizontal FOV).
+ * Documented simplifications for M1 (not silent): light diminishing is
+ * an approximation of the documented COLORMAP ramp; sprite fuzz/
+ * translucency deferred to playsim; things stand on their sector floor.
+ *
+ * Float paths: camera/seg projection and per-column interpolation use
+ * Double for M1 correctness-first; fixed-point conversion is an M2+
+ * determinism task (playsim, not renderer, owns demo sync).
+ */
+
+class FrameBuffer(val width: Int = 320, val height: Int = 200) {
+    val pixels = ByteArray(width * height)
+    operator fun get(x: Int, y: Int): Int = pixels[y * width + x].toInt() and 0xFF
+    operator fun set(x: Int, y: Int, index: Int) {
+        if (x in 0 until width && y in 0 until height) pixels[y * width + x] = index.toByte()
+    }
+    fun sha256(): String =
+        MessageDigest.getInstance("SHA-256").digest(pixels)
+            .joinToString("") { "%02x".format(it) }
+}
+
+data class Camera(val x: Double, val y: Double, val angleDegrees: Double, val eyeZ: Double? = null)
+
+private class DrawSeg(
+    val x1: Int, val x2: Int,
+    val scales: DoubleArray,
+    val topClip: IntArray, val bottomClip: IntArray,
+)
+
+private class Visplane(
+    val height: Int, val flat: String, val light: Int, val ceiling: Boolean, val sky: Boolean,
+) {
+    val top = IntArray(320) { 200 }
+    val bottom = IntArray(320) { -1 }
+    var minX = 320; var maxX = -1
+}
+
+private class MaskedColumn(
+    val x: Int, val depth: Double, val scale: Double, val u: Double,
+    val top: Int, val bottom: Int, val spanTop: Int, val vTop: Double,
+    val texture: Surface, val shade: Int, val xOffset: Int, val yOffset: Int,
+)
+
+object Renderer {
+    const val WIDTH = 320
+    const val HEIGHT = 200
+    private const val FOCAL = 160.0
+    private const val HORIZON = 100.0
+    private const val VIEW_HEIGHT = 41.0 // documented eye height above floor
+
+    // Documented sprite prefixes for common thing types (subset; full
+    // table lands with playsim). Unknown types render nothing in M1.
+    private val SPRITE_PREFIX = mapOf(
+        3004 to "POSS", 9 to "SPOS", 65 to "CPOS", 3001 to "TROO", 3002 to "SARG",
+        58 to "SARG", 3006 to "SKUL", 3005 to "HEAD", 3003 to "BOSS", 69 to "BOS2",
+        64 to "VILE", 66 to "SKEL", 67 to "FATT", 68 to "BSPI", 71 to "PAIN",
+        84 to "SSWV", 16 to "CYBR", 7 to "SPID", 72 to "KEEN",
+        2001 to "SHOT", 2002 to "MGUN", 2003 to "LAUN", 2004 to "PLAS",
+        2005 to "CSAW", 2006 to "SGN2", 2007 to "BFUG", 2008 to "SHEL",
+        2009 to "ROCK", 2010 to "CELL", 2011 to "STIM", 2012 to "MEDI",
+        2013 to "SOUL", 2014 to "BON1", 2015 to "BON2", 2018 to "ARM1",
+        2019 to "ARM2", 2022 to "PINV", 2023 to "PSTR", 2024 to "PINS",
+        2025 to "SUIT", 2026 to "PMAP", 2045 to "PVIS", 2046 to "BROK",
+        2047 to "CELP", 2048 to "AMMO", 2049 to "SBOX", 17 to "CELP",
+        2035 to "BAR1", 48 to "ELEC", 30 to "COL1", 31 to "COL2", 32 to "COL3",
+        33 to "COL4", 34 to "CAND", 35 to "CBRA", 36 to "COL5", 37 to "COL6",
+        38 to "RSKU", 39 to "YSKU", 40 to "BSKU", 41 to "CEYE", 42 to "FSKU",
+        43 to "TRE1", 44 to "TBLU", 45 to "TGRN", 46 to "TRED", 47 to "SMIT",
+        54 to "TRE2", 55 to "SMBT", 56 to "SMGT", 57 to "SMRT",
+        5 to "BKEY", 6 to "YKEY", 13 to "RKEY", 38 to "RSKU",
+    )
+
+    fun render(map: MapData, graphics: Graphics, camera: Camera): FrameBuffer {
+        val fb = FrameBuffer()
+        val state = State(map, graphics, camera, fb)
+        state.run()
+        return fb
+    }
+
+    private class State(
+        val map: MapData, val gfx: Graphics, val cam: Camera, val fb: FrameBuffer,
+    ) {
+        val angleRad = Math.toRadians(cam.angleDegrees)
+        val fwdX = cos(angleRad); val fwdY = sin(angleRad)
+        val rightX = sin(angleRad); val rightY = -cos(angleRad)
+        val eyeZ: Double = cam.eyeZ
+            ?: ((map.sectorAt(cam.x.roundToInt(), cam.y.roundToInt())?.floorHeight ?: 0) + VIEW_HEIGHT)
+        val ceilingClip = IntArray(WIDTH) { -1 }
+        val floorClip = IntArray(WIDTH) { HEIGHT }
+        val solidRanges = mutableListOf<IntRange>()
+        val drawSegs = mutableListOf<DrawSeg>()
+        val visplanes = mutableListOf<Visplane>()
+        val masked = mutableListOf<MaskedColumn>()
+
+        fun run() {
+            if (map.nodes.isNotEmpty()) {
+                visitNode(map.nodes.size - 1)
+            } else if (map.subsectors.isNotEmpty()) {
+                visitSubsector(0)
+            } else {
+                map.segs.forEach { drawSeg(it) }
+            }
+            drawVisplanes()
+            drawMaskedAndSprites()
+        }
+
+        private fun fullySolid(): Boolean =
+            solidRanges.any { it.first <= 0 && it.last >= WIDTH - 1 }
+
+        private fun visitNode(index: Int) {
+            if (fullySolid()) return
+            val node = map.nodes.getOrNull(index) ?: return
+            val side = node.dx.toLong() * (cam.y.roundToInt() - node.y) -
+                node.dy.toLong() * (cam.x.roundToInt() - node.x)
+            val front = if (side < 0) node.rightChild else node.leftChild
+            val back = if (side < 0) node.leftChild else node.rightChild
+            visitChild(front)
+            if (!fullySolid()) visitChild(back)
+        }
+
+        private fun visitChild(child: Int) {
+            if (child and Node.SUBSECTOR_FLAG != 0) visitSubsector(child and 0x7FFF)
+            else visitNode(child)
+        }
+
+        private fun visitSubsector(index: Int) {
+            val ss = map.subsectors.getOrNull(index) ?: return
+            for (i in ss.firstSeg until ss.firstSeg + ss.segCount) {
+                map.segs.getOrNull(i)?.let { drawSeg(it) }
+                if (fullySolid()) return
+            }
+        }
+
+        /** Screen y for a world height at a column scale. */
+        private fun screenY(z: Double, scale: Double): Int =
+            (HORIZON - (z - eyeZ) * scale).roundToInt()
+
+        private fun shadeIndex(lightLevel: Int, depth: Double): Int {
+            val base = (255 - lightLevel.coerceIn(0, 255)) / 16
+            val dist = (depth / 384.0).toInt().coerceIn(0, 12)
+            return (base + dist).coerceIn(0, 32)
+        }
+
+        private fun clipAgainstSolid(x1: Int, x2: Int): List<IntRange> {
+            var ranges = listOf(x1..x2)
+            for (solid in solidRanges) {
+                ranges = ranges.flatMap { r ->
+                    when {
+                        solid.last < r.first || solid.first > r.last -> listOf(r)
+                        solid.first <= r.first && solid.last >= r.last -> emptyList()
+                        solid.first <= r.first -> listOf((solid.last + 1)..r.last)
+                        solid.last >= r.last -> listOf(r.first..(solid.first - 1))
+                        else -> listOf(r.first..(solid.first - 1), (solid.last + 1)..r.last)
+                    }
+                }
+                if (ranges.isEmpty()) break
+            }
+            return ranges.filter { it.first <= it.last }
+        }
+
+        private fun addSolid(x1: Int, x2: Int) {
+            solidRanges += x1..x2
+            solidRanges.sortBy { it.first }
+            val merged = mutableListOf<IntRange>()
+            for (r in solidRanges) {
+                val last = merged.lastOrNull()
+                if (last != null && r.first <= last.last + 1) {
+                    merged[merged.size - 1] = last.first..max(last.last, r.last)
+                } else merged += r
+            }
+            solidRanges.clear(); solidRanges += merged
+        }
+
+        private fun drawSeg(seg: Seg) {
+            val line = map.linedefs.getOrNull(seg.linedef) ?: return
+            val front = map.frontSector(seg) ?: return
+            val back = map.backSector(seg)
+            val sidedef = map.frontSidedef(seg) ?: return
+            val v1 = map.vertexes.getOrNull(seg.v1) ?: return
+            val v2 = map.vertexes.getOrNull(seg.v2) ?: return
+
+            // View-space transform: depth along forward, lateral along right.
+            fun transform(vx: Int, vy: Int): DoubleArray {
+                val rx = vx - cam.x; val ry = vy - cam.y
+                return doubleArrayOf(rx * fwdX + ry * fwdY, rx * rightX + ry * rightY)
+            }
+            var a = transform(v1.x, v1.y)
+            var b = transform(v2.x, v2.y)
+            val segLength = sqrt(
+                ((v2.x - v1.x) * (v2.x - v1.x) + (v2.y - v1.y) * (v2.y - v1.y)).toDouble()
+            )
+            var uA = seg.offset.toDouble()
+            var uB = seg.offset + segLength
+            // Near-plane clip at depth = 1.
+            if (a[0] < 1.0 && b[0] < 1.0) return
+            if (a[0] < 1.0 || b[0] < 1.0) {
+                val t = (1.0 - a[0]) / (b[0] - a[0])
+                val clipped = doubleArrayOf(1.0, a[1] + t * (b[1] - a[1]))
+                val clippedU = uA + t * (uB - uA)
+                if (a[0] < 1.0) { a = clipped; uA = clippedU } else { b = clipped; uB = clippedU }
+            }
+            val sx1 = (WIDTH / 2 + FOCAL * a[1] / a[0]).roundToInt()
+            val sx2 = (WIDTH / 2 + FOCAL * b[1] / b[0]).roundToInt()
+            if (sx1 >= sx2) return // back-facing or degenerate
+            val x1 = max(sx1, 0); val x2 = min(sx2 - 1, WIDTH - 1)
+            if (x1 > x2) return
+
+            val closed = back == null ||
+                back.ceilingHeight <= front.floorHeight ||
+                back.floorHeight >= front.ceilingHeight
+            val ranges = clipAgainstSolid(x1, x2)
+            if (ranges.isEmpty()) return
+
+            val scales = DoubleArray(x2 - x1 + 1)
+            val topClipArr = IntArray(x2 - x1 + 1)
+            val bottomClipArr = IntArray(x2 - x1 + 1)
+
+            for (range in ranges) {
+                for (x in range) {
+                    val t = (x - sx1).toDouble() / (sx2 - sx1).toDouble()
+                    val invDepth = (1.0 / a[0]) + t * (1.0 / b[0] - 1.0 / a[0])
+                    val depth = 1.0 / invDepth
+                    val scale = FOCAL / depth
+                    val u = ((uA / a[0]) + t * (uB / b[0] - uA / a[0])) * depth
+                    scales[x - x1] = scale
+                    val clipTop = ceilingClip[x] + 1
+                    val clipBottom = floorClip[x] - 1
+                    if (clipTop > clipBottom) {
+                        topClipArr[x - x1] = clipTop; bottomClipArr[x - x1] = clipBottom
+                        continue
+                    }
+                    val shade = shadeIndex(front.lightLevel, depth)
+                    val frontCeilY = screenY(front.ceilingHeight.toDouble(), scale)
+                    val frontFloorY = screenY(front.floorHeight.toDouble(), scale)
+
+                    // Front ceiling/floor visplanes.
+                    addVisplane(front, ceiling = true, x, clipTop, min(frontCeilY - 1, clipBottom))
+                    addVisplane(front, ceiling = false, x, max(frontFloorY, clipTop), clipBottom)
+
+                    if (back == null || closed) {
+                        val top = max(frontCeilY, clipTop)
+                        val bottom = min(frontFloorY - 1, clipBottom)
+                        val texName = sidedef.middleTexture
+                        val vTop = if (line.lowerUnpegged) {
+                            // Texture bottom anchored to floor.
+                            val tex = gfx.texture(texName)
+                            (front.ceilingHeight - front.floorHeight - tex.height).toDouble()
+                        } else 0.0
+                        drawWallColumn(
+                            x, top, bottom, frontCeilY, vTop, scale, u,
+                            gfx.texture(texName), shade, sidedef.xOffset, sidedef.yOffset,
+                        )
+                        topClipArr[x - x1] = frontCeilY
+                        bottomClipArr[x - x1] = frontFloorY - 1
+                        ceilingClip[x] = HEIGHT - 1
+                        floorClip[x] = 0
+                    } else {
+                        val backCeilY = screenY(back.ceilingHeight.toDouble(), scale)
+                        val backFloorY = screenY(back.floorHeight.toDouble(), scale)
+                        val openingTop = max(frontCeilY, backCeilY)
+                        val openingBottom = min(frontFloorY, backFloorY)
+                        topClipArr[x - x1] = openingTop
+                        bottomClipArr[x - x1] = openingBottom - 1
+                        if (back.ceilingHeight < front.ceilingHeight) {
+                            val tex = gfx.texture(sidedef.upperTexture)
+                            val vTop = if (line.upperUnpegged) {
+                                (front.ceilingHeight - back.ceilingHeight - tex.height).toDouble()
+                            } else 0.0
+                            drawWallColumn(
+                                x, max(frontCeilY, clipTop), min(backCeilY - 1, clipBottom),
+                                frontCeilY, vTop, scale, u, tex, shade,
+                                sidedef.xOffset, sidedef.yOffset,
+                            )
+                        }
+                        if (back.floorHeight > front.floorHeight) {
+                            val tex = gfx.texture(sidedef.lowerTexture)
+                            // Lower texture bottom anchored to front floor
+                            // unless lower-unpegged (top anchored to back floor).
+                            val vTopAnchored = if (line.lowerUnpegged) 0.0
+                                else (back.floorHeight - front.floorHeight - tex.height).toDouble()
+                            drawWallColumn(
+                                x, max(backFloorY, clipTop), min(frontFloorY - 1, clipBottom),
+                                backFloorY, vTopAnchored, scale, u, tex, shade,
+                                sidedef.xOffset, sidedef.yOffset,
+                            )
+                        }
+                        if (sidedef.middleTexture.isNotEmpty() && sidedef.middleTexture != "-") {
+                            val tex = gfx.texture(sidedef.middleTexture)
+                            val topZ = min(front.ceilingHeight, back.ceilingHeight)
+                            val spanTop = screenY(topZ.toDouble(), scale)
+                            masked += MaskedColumn(
+                                x, depth, scale, u,
+                                max(openingTop, clipTop), min(openingBottom - 1, clipBottom),
+                                spanTop, 0.0, tex, shade, sidedef.xOffset, sidedef.yOffset,
+                            )
+                        }
+                        if (openingTop - 1 > ceilingClip[x]) ceilingClip[x] = openingTop - 1
+                        if (openingBottom < floorClip[x]) floorClip[x] = openingBottom
+                    }
+                }
+            }
+            drawSegs += DrawSeg(x1, x2, scales, topClipArr, bottomClipArr)
+            if (closed) addSolid(x1, x2)
+        }
+
+        private fun drawWallColumn(
+            x: Int, top: Int, bottom: Int, spanTop: Int, vTop: Double,
+            scale: Double, u: Double, tex: Surface, shade: Int,
+            xOffset: Int, yOffset: Int,
+        ) {
+            if (top > bottom) return
+            val texX = floorMod(floor(u).toInt() + xOffset, tex.width)
+            for (y in top..bottom) {
+                val v = vTop + (y - spanTop) / scale + yOffset
+                val texY = floorMod(floor(v).toInt(), tex.height)
+                if (!tex.isTransparent(texX, texY)) {
+                    fb[x, y] = gfx.shade(tex.pixel(texX, texY), shade)
+                }
+            }
+        }
+
+        private fun addVisplane(sector: Sector, ceiling: Boolean, x: Int, top: Int, bottom: Int) {
+            if (top > bottom) return
+            val flat = if (ceiling) sector.ceilingFlat else sector.floorFlat
+            val height = if (ceiling) sector.ceilingHeight else sector.floorHeight
+            val sky = ceiling && sector.isSkyCeiling
+            var plane = visplanes.firstOrNull { p ->
+                p.height == height && p.flat == flat && p.light == sector.lightLevel &&
+                    p.ceiling == ceiling && p.sky == sky &&
+                    (p.bottom[x] < 0 || (p.top[x] <= bottom + 1 && top <= p.bottom[x] + 1))
+            }
+            if (plane == null) {
+                plane = Visplane(height, flat, sector.lightLevel, ceiling, sky)
+                visplanes += plane
+            }
+            if (top < plane.top[x]) plane.top[x] = top
+            if (bottom > plane.bottom[x]) plane.bottom[x] = bottom
+            if (x < plane.minX) plane.minX = x
+            if (x > plane.maxX) plane.maxX = x
+        }
+
+        private fun drawVisplanes() {
+            for (plane in visplanes) {
+                if (plane.maxX < 0) continue
+                if (plane.sky) {
+                    drawSky(plane)
+                    continue
+                }
+                val flat = gfx.flat(plane.flat)
+                for (x in plane.minX..plane.maxX) {
+                    val top = plane.top[x]; val bottom = plane.bottom[x]
+                    if (bottom < top) continue
+                    for (y in top..bottom) {
+                        val dy = y - HORIZON
+                        if (dy == 0.0) continue
+                        val depth = FOCAL * (eyeZ - plane.height) / dy
+                        if (depth <= 0) continue
+                        val lateral = (x - WIDTH / 2) / FOCAL * depth
+                        val wx = cam.x + fwdX * depth + rightX * lateral
+                        val wy = cam.y + fwdY * depth + rightY * lateral
+                        val shade = shadeIndex(plane.light, depth)
+                        fb[x, y] = gfx.shade(
+                            flat.pixel(floorMod(floor(wx).toInt(), 64), floorMod(floor(wy).toInt(), 64)),
+                            shade,
+                        )
+                    }
+                }
+            }
+        }
+
+        private fun drawSky(plane: Visplane) {
+            val skyTex = listOf("SKY1", "SKY2", "SKY3", "SKY4")
+                .firstOrNull { gfx.wad.has(it) }?.let { gfx.texture(it) }
+                ?: Surface.checker("SKY")
+            for (x in plane.minX..plane.maxX) {
+                val top = plane.top[x]; val bottom = plane.bottom[x]
+                if (bottom < top) continue
+                val viewAngle = cam.angleDegrees +
+                    Math.toDegrees(atan((x - WIDTH / 2) / FOCAL))
+                val u = floorMod(
+                    floor(viewAngle / 360.0 * skyTex.width * 4).toInt(), skyTex.width
+                )
+                for (y in top..bottom) {
+                    val v = (y * skyTex.height / HEIGHT).coerceIn(0, skyTex.height - 1)
+                    fb[x, y] = skyTex.pixel(u, v)
+                }
+            }
+        }
+
+        private fun drawMaskedAndSprites() {
+            data class Drawable(val depth: Double, val draw: () -> Unit)
+            val drawables = mutableListOf<Drawable>()
+            // Group masked columns by (texture, spanTop approx) — draw per column,
+            // sorted far-to-near with sprites.
+            for (m in masked) {
+                drawables += Drawable(m.depth) {
+                    drawWallColumn(
+                        m.x, m.top, m.bottom, m.spanTop, m.vTop, m.scale, m.u,
+                        m.texture, m.shade, m.xOffset, m.yOffset,
+                    )
+                }
+            }
+            for (thing in map.things) {
+                if (thing.type in setOf(1, 2, 3, 4, 11, 14)) continue
+                val prefix = SPRITE_PREFIX[thing.type] ?: continue
+                val rx = thing.x - cam.x; val ry = thing.y - cam.y
+                val depth = rx * fwdX + ry * fwdY
+                if (depth < 8.0) continue
+                val lateral = rx * rightX + ry * rightY
+                val rel = ((thing.angle - (cam.angleDegrees + 180.0)) % 360.0 + 360.0) % 360.0
+                val rotation = (rel / 45.0).roundToInt() % 8 + 1
+                val (surface, mirrored) = gfx.sprite(prefix, 'A', rotation) ?: continue
+                val sector = map.sectorAt(thing.x, thing.y)
+                val floorZ = (sector?.floorHeight ?: 0).toDouble()
+                val light = sector?.lightLevel ?: 255
+                drawables += Drawable(depth) {
+                    drawSprite(surface, mirrored, depth, lateral, floorZ, light)
+                }
+            }
+            drawables.sortByDescending { it.depth }
+            drawables.forEach { it.draw() }
+        }
+
+        private fun drawSprite(
+            surface: Surface, mirrored: Boolean, depth: Double,
+            lateral: Double, floorZ: Double, light: Int,
+        ) {
+            val scale = FOCAL / depth
+            val centerX = WIDTH / 2 + FOCAL * lateral / depth
+            val leftX = centerX - surface.leftOffset * scale
+            val topY = HORIZON - (floorZ + surface.topOffset - eyeZ) * scale
+            val shade = shadeIndex(light, depth)
+            val xStart = max(floor(leftX).toInt(), 0)
+            val xEnd = min((leftX + surface.width * scale).roundToInt() - 1, WIDTH - 1)
+            for (x in xStart..xEnd) {
+                var clipTop = 0; var clipBottom = HEIGHT - 1
+                for (ds in drawSegs) {
+                    if (x !in ds.x1..ds.x2) continue
+                    val dsScale = ds.scales[x - ds.x1]
+                    if (dsScale > scale) { // wall closer than sprite
+                        clipTop = max(clipTop, ds.topClip[x - ds.x1])
+                        clipBottom = min(clipBottom, ds.bottomClip[x - ds.x1])
+                    }
+                }
+                var texX = floor((x - leftX) / scale).toInt()
+                if (mirrored) texX = surface.width - 1 - texX
+                if (texX !in 0 until surface.width) continue
+                val yStart = max(floor(topY).toInt(), clipTop)
+                val yEnd = min((topY + surface.height * scale).roundToInt() - 1, clipBottom)
+                for (y in yStart..yEnd) {
+                    val texY = floor((y - topY) / scale).toInt()
+                    if (texY !in 0 until surface.height) continue
+                    if (!surface.isTransparent(texX, texY)) {
+                        fb[x, y] = gfx.shade(surface.pixel(texX, texY), shade)
+                    }
+                }
+            }
+        }
+
+        private fun floorMod(v: Int, m: Int): Int = ((v % m) + m) % m
+    }
+}
