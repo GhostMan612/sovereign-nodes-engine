@@ -6,27 +6,30 @@ package dev.sovereign.nodesengine.sim
  *
  * Ranges follow the documented demo ticcmd fields (DoomWiki demo
  * format article): forward/side are signed bytes, walk 25 / run 50
- * forward, 24 / 40 strafe. Turn is our extension: hundredths of a
- * degree per tic (vanilla demo angleturn is a coarser byte; byte-level
- * demo compatibility is assessed in docs/phase01/M2-VERIFICATION.md,
- * not claimed here).
+ * forward, 24 / 40 strafe (50 side is SR50, documented). Turn is
+ * hundredths of a degree per tic for live input; [turnByte] carries
+ * the exact vanilla demo angleturn byte (1/256 turn per unit) when
+ * the command came from a demo, and the simulator prefers it (D5).
  *
  * Source log: docs/clean-room/SOURCE-LOG.md.
  */
 data class TicCmd(
     val forward: Int = 0,   // -50..50 (negative = backward)
-    val side: Int = 0,      // -40..40 (positive = strafe right)
+    val side: Int = 0,      // -50..50 (positive = strafe right; 40 run, 50 SR50)
     val turn: Int = 0,      // hundredths of a degree; positive = left (CCW)
     val buttons: Int = 0,
+    /** Exact demo angleturn byte (-128..127), null for live input. */
+    val turnByte: Int? = null,
 ) {
     val use: Boolean get() = buttons and BUTTON_USE != 0
     val fire: Boolean get() = buttons and BUTTON_FIRE != 0
-    /** Weapon slot selected this tic (1..7), 0 = no switch. M3. */
+    /** Weapon slot selected this tic (1..8), 0 = no switch. M3/D5. */
     val weaponSlot: Int get() = (buttons shr BUTTON_WEAPON_SHIFT) and 0x0F
 
     fun clamped(): TicCmd = TicCmd(
-        forward.coerceIn(-50, 50), side.coerceIn(-40, 40),
+        forward.coerceIn(-50, 50), side.coerceIn(-50, 50),
         turn.coerceIn(-1800, 1800), buttons and 0xFF,
+        turnByte?.coerceIn(-128, 127),
     )
 
     companion object {
@@ -39,28 +42,58 @@ data class TicCmd(
 }
 
 /**
- * Deterministic RNG for the playsim. A 32-bit LCG with published
- * Numerical Recipes constants — our own choice, not a copied table.
- * Playsim and cosmetic streams are separate instances; cosmetic draws
- * can never desync the simulation.
+ * Deterministic RNG for the playsim (D5 exact-constant fix).
+ *
+ * Documented behavior (DoomWiki "Pseudorandom number generator"
+ * prose): a fixed 256-byte table walked by an index that advances
+ * by one (wrapping) before each read; separate playsim/cosmetic
+ * indexes; indexes reset to zero at level start so demos replay.
+ * The article also documents that the table values are the output
+ * of an LCG, multiplier 134775813, increment 1, modulo 2^24.
+ *
+ * The table here is GENERATED from that documented LCG (state
+ * starts at 1, each entry is the state's high byte, then the state
+ * steps) — no table was copied from any source. The generated
+ * sequence's first entries (0, 8, 109, 220, ...) match the values
+ * documented in secondary behavioral references, which is how the
+ * seed/output-byte choice was verified (D5-VERIFICATION.md).
+ *
+ * [seed] is the starting index; seed 0 is the documented level
+ * reset. Playsim and cosmetic streams are separate instances.
  */
 class DeterministicRng(seed: Int) {
-    var state: Int = if (seed == 0) 0x2545F491 else seed
+    var state: Int = seed and 0xFF
         private set
 
-    /** Save/load restore (M4-5). */
-    fun restoreState(value: Int) { state = if (value == 0) 0x2545F491 else value }
+    /** Save/load restore (M4-5). Pre-D5 saves stored an LCG state;
+     *  masking to an index keeps them loadable (sequence differs). */
+    fun restoreState(value: Int) { state = value and 0xFF }
 
-    fun next(): Int {
-        state = state * 1664525 + 1013904223
-        return state
+    fun nextByte(): Int {
+        state = (state + 1) and 0xFF
+        return TABLE[state]
     }
 
-    /** 0..255, like the documented byte-sized random draws. */
-    fun nextByte(): Int = (next() ushr 24) and 0xFF
+    fun next(): Int = nextByte()
 
-    fun nextInt(bound: Int): Int =
-        if (bound <= 0) 0 else ((next().toLong() and 0xFFFFFFFFL) % bound).toInt()
+    /** Documented dice shape: byte draw modulo the bound. Bounds
+     *  over 256 (engine extensions only) combine two draws. */
+    fun nextInt(bound: Int): Int = when {
+        bound <= 0 -> 0
+        bound <= 256 -> nextByte() % bound
+        else -> ((nextByte() shl 8) or nextByte()) % bound
+    }
+
+    companion object {
+        /** Generated from the documented LCG; see class doc. */
+        val TABLE: IntArray = IntArray(256).also { table ->
+            var s = 1
+            for (i in 0 until 256) {
+                table[i] = (s shr 16) and 0xFF
+                s = ((134775813L * s + 1) and 0xFFFFFF).toInt()
+            }
+        }
+    }
 }
 
 /**

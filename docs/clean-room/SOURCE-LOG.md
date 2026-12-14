@@ -115,3 +115,12 @@ No Doom source consulted for M10.
 | Modern display modes (parameterized viewport, Hor+ widescreen, integer upscale + 4:3 aspect correction, tic interpolation), gesture pads, SAF import wizard, genealogy trigger wiring, trophy screen | Glenn display spec 14 Dec 2026; standard perspective/presentation math, original to this engine |
 
 No Doom source consulted for M11.
+
+| Vanilla demo format (13-byte post-1.2 header, 7-byte pre-1.4 header, 4 bytes/player/tic, angleturn byte, buttons incl. weapon index + special pause/save, 0x80 quit byte) | DoomWiki "Demo" article tables/prose; Unofficial LMP Format Description v2.1.3 (Girlich) |
+| RNG shape (256-byte table, advance-then-read, wrap, reset 0, separate playsim/cosmetic indexes) + table generation LCG (multiplier 134775813, increment 1, mod 2^24) | DoomWiki "Pseudorandom number generator" prose; table generated in code from documented LCG (seed 1, high byte), first entries verified against documented values — no table copied |
+| Friction 0xE800; strafe SR50 side 50 | DoomWiki "Friction" / "Straferunning" prose |
+| Thrust 2048 raw/unit, thrust-move-friction order, no air thrust, stop speed 1/16, momentum cap 30 | Secondary behavioral movement documentation (mechanics prose); no source code or code listings consulted |
+| D5 corpus harness, constant audit table | Original to this engine; Glenn D5 strict decision 14 Dec 2026 |
+
+No GPL Doom source was consulted for D5. Search results that
+surfaced code listings were not used as sources for any constant.

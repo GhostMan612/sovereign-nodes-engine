@@ -57,10 +57,11 @@ import java.security.MessageDigest
  * Clean-room: behavior constants are documented gameplay values where
  * documentation gives them (player radius 16 / height 56 / view 41 /
  * step 24, walk-run ticcmd ranges, door wait, linedef/sector special
- * meanings — DoomWiki + Unofficial Doom Specs prose/tables). Friction
- * and thrust are tuned to the documented terminal speeds (~8.3 walk,
- * ~16.7 run units/tic) and labeled approximations; exact demo-sync
- * constants are Glenn's D5 decision, testable via TicStream replay.
+ * meanings — DoomWiki + Unofficial Doom Specs prose/tables). D5
+ * (Glenn, strict demo-sync before v1.0): friction/thrust/order, RNG
+ * table generation, and turn conversion fixed to documented exact
+ * values; every remaining approximation is tabled in
+ * docs/phase01/D5-CONSTANT-AUDIT.md with source + confidence.
  * No Doom source was consulted. Source log: docs/clean-room/SOURCE-LOG.md.
  *
  * No floats in playsim state. Head bob is cosmetic and excluded from
@@ -136,8 +137,15 @@ class Simulator(
         const val VIEW_HEIGHT = 41
         const val STEP_HEIGHT = 24
         const val USE_RANGE = 64
-        private const val FRICTION_RAW = 59392 // 0.90625, tuned (see header)
-        private const val THRUST_PER_UNIT_RAW = 2294 // ~0.035 u/tic^2 per ticcmd unit
+        // D5 constant audit (docs/phase01/D5-CONSTANT-AUDIT.md):
+        // friction 0xE800 documented exact (DoomWiki "Friction");
+        // thrust 2048 raw per ticcmd unit (1/32 u/tic) and
+        // move-then-friction order from secondary behavioral
+        // documentation; together they give the documented
+        // ~16.7 run / ~8.3 walk terminal speeds exactly.
+        private const val FRICTION_RAW = 59392 // 0xE800 = 0.90625
+        private const val THRUST_PER_UNIT_RAW = 2048 // 1/32 unit/tic per unit
+        private const val STOP_SPEED_RAW = 4096 // 1/16 unit/tic
         private const val GRAVITY_RAW = 1 shl 16 // 1 unit/tic^2, documented approx
         private const val MAX_MOM_RAW = 30 shl 16
     }
@@ -844,18 +852,28 @@ class Simulator(
             if (deadTics >= 70) respawnPlayer()
             return
         }
-        // Turn: hundredths of a degree -> binary angle.
-        angle += (cmd.turn.toLong() * 119305L).toInt() // 2^32 / 36000 hundredths
+        // Turn: demo angleturn byte is exact (1/256 turn); live
+        // hundredths convert with exact rational 2^32/36000 (D5).
+        angle += if (cmd.turnByte != null) cmd.turnByte shl 24
+            else (cmd.turn.toLong() * 4294967296L / 36000L).toInt()
 
-        // Thrust along facing/right, fixed-point trig.
+        // Thrust along facing/right, fixed-point trig. Documented:
+        // thrust only while on the floor (no air control), friction
+        // applied after the move (D5 constant audit).
         val cos = Angles.cos(angle).raw.toLong()
         val sin = Angles.sin(angle).raw.toLong()
-        val thrustScale = if (onGround) 1L else 8L // limited air control, approx
-        val fwdThrust = cmd.forward.toLong() * THRUST_PER_UNIT_RAW / thrustScale
-        val sideThrust = cmd.side.toLong() * THRUST_PER_UNIT_RAW / thrustScale
-        // right vector = (sin, -cos)
-        momXRaw += ((fwdThrust * cos + sideThrust * sin) shr 16).toInt()
-        momYRaw += ((fwdThrust * sin - sideThrust * cos) shr 16).toInt()
+        if (onGround) {
+            val fwdThrust = cmd.forward.toLong() * THRUST_PER_UNIT_RAW
+            val sideThrust = cmd.side.toLong() * THRUST_PER_UNIT_RAW
+            // right vector = (sin, -cos)
+            momXRaw += ((fwdThrust * cos + sideThrust * sin) shr 16).toInt()
+            momYRaw += ((fwdThrust * sin - sideThrust * cos) shr 16).toInt()
+        }
+        if (boomActive) applyBoomForces()
+        momXRaw = momXRaw.coerceIn(-MAX_MOM_RAW, MAX_MOM_RAW)
+        momYRaw = momYRaw.coerceIn(-MAX_MOM_RAW, MAX_MOM_RAW)
+
+        movePlayer()
         if (onGround) {
             var friction = FRICTION_RAW
             if (boomActive) {
@@ -867,12 +885,13 @@ class Simulator(
             }
             momXRaw = (momXRaw.toLong() * friction shr 16).toInt()
             momYRaw = (momYRaw.toLong() * friction shr 16).toInt()
+            // Documented stop speed: below 1/16 u/tic on both axes
+            // with no move commanded, momentum zeroes.
+            if (cmd.forward == 0 && cmd.side == 0 &&
+                kotlin.math.abs(momXRaw) < STOP_SPEED_RAW &&
+                kotlin.math.abs(momYRaw) < STOP_SPEED_RAW
+            ) { momXRaw = 0; momYRaw = 0 }
         }
-        if (boomActive) applyBoomForces()
-        momXRaw = momXRaw.coerceIn(-MAX_MOM_RAW, MAX_MOM_RAW)
-        momYRaw = momYRaw.coerceIn(-MAX_MOM_RAW, MAX_MOM_RAW)
-
-        movePlayer()
         updateBoomStatics()
         bobPhaseRaw += (kotlin.math.abs(momXRaw) + kotlin.math.abs(momYRaw)) / 16
 

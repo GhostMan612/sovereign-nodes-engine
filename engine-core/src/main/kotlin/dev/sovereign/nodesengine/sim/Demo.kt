@@ -1,0 +1,297 @@
+package dev.sovereign.nodesengine.sim
+
+import dev.sovereign.nodesengine.core.EngineProfile
+import dev.sovereign.nodesengine.core.EngineRegistries
+import dev.sovereign.nodesengine.wad.MapData
+
+/**
+ * Vanilla demo (.lmp) format + D5 corpus harness.
+ *
+ * Format from documentation only: DoomWiki "Demo" article
+ * (header/ticcmd tables, prose) and the Unofficial LMP Format
+ * Description v2.1.3 (Uwe Girlich). No Doom source consulted.
+ *
+ * Header: post-1.2 demos are 13 bytes (version, skill 0-4, episode,
+ * map, deathmatch, respawn, fast, nomonsters, console player, four
+ * player-present bytes); pre-1.4 demos are 7 bytes (skill, episode,
+ * map, four player-present bytes). Then 4 bytes per present player
+ * per tic: forward i8, side i8, angleturn i8 (high byte of the
+ * 16-bit turn; one unit = 1/256 turn), buttons. A 0x80 byte at a
+ * tic boundary ends the stream.
+ *
+ * Buttons: bit0 fire, bit1 use, bit2 weapon change with weapon
+ * index 0-7 in bits 3-5 (slot = index + 1, 8 = super shotgun).
+ * Bit7 set = special event (pause/save) replacing normal buttons.
+ */
+data class DemoHeader(
+    val version: Int?,          // null = pre-1.4 7-byte header
+    val skill: Int,             // 1..5 (stored 0..4)
+    val episode: Int,
+    val map: Int,
+    val deathmatch: Int = 0,
+    val respawn: Boolean = false,
+    val fast: Boolean = false,
+    val noMonsters: Boolean = false,
+    val consolePlayer: Int = 0,
+    val playersPresent: List<Boolean> = listOf(true, false, false, false),
+) {
+    val playerCount: Int get() = playersPresent.count { it }
+    fun mapName(doom2: Boolean): String =
+        if (doom2) "MAP%02d".format(map) else "E${episode}M$map"
+}
+
+sealed interface DemoEvent {
+    data object Pause : DemoEvent
+    data class Save(val slot: Int) : DemoEvent
+    data class Special(val buttons: Int) : DemoEvent
+}
+
+/** One player's command for one tic, plus any special event. */
+data class DemoCmd(val cmd: TicCmd, val event: DemoEvent? = null)
+
+data class VanillaDemo(
+    val header: DemoHeader,
+    /** Per tic, one entry per present player, in player order. */
+    val tics: List<List<DemoCmd>>,
+    val trailingBytes: Int = 0,
+    val quitBytePresent: Boolean = true,
+) {
+    val ticCount: Int get() = tics.size
+    val specialEvents: Int get() = tics.sumOf { tic -> tic.count { it.event != null } }
+
+    /** Console player's command stream (the one a corpus run feeds). */
+    fun consoleCmds(): List<TicCmd> {
+        val present = header.playersPresent.withIndex().filter { it.value }.map { it.index }
+        val idx = present.indexOf(header.consolePlayer).coerceAtLeast(0)
+        return tics.map { it[idx.coerceAtMost(it.lastIndex)].cmd }
+    }
+}
+
+sealed interface DemoResult {
+    data class Ok(val demo: VanillaDemo) : DemoResult
+    data class Err(val message: String) : DemoResult
+}
+
+object DemoCodec {
+    const val VERSION_19 = 109
+    private const val QUIT = 0x80
+
+    fun decode(bytes: ByteArray): DemoResult {
+        if (bytes.size < 7) return DemoResult.Err("demo too small: ${bytes.size}")
+        val b0 = bytes[0].toInt() and 0xFF
+        val header: DemoHeader
+        val headerSize: Int
+        when {
+            // Post-1.2: version byte (106=1.6 .. 109=1.9, 110/111
+            // Final Doom era), skill 0..4 follows.
+            b0 in 100..120 && (bytes[1].toInt() and 0xFF) <= 4 -> {
+                if (bytes.size < 13) return DemoResult.Err("truncated 13-byte header")
+                header = DemoHeader(
+                    version = b0,
+                    skill = (bytes[1].toInt() and 0xFF) + 1,
+                    episode = bytes[2].toInt() and 0xFF,
+                    map = bytes[3].toInt() and 0xFF,
+                    deathmatch = bytes[4].toInt() and 0xFF,
+                    respawn = bytes[5].toInt() != 0,
+                    fast = bytes[6].toInt() != 0,
+                    noMonsters = bytes[7].toInt() != 0,
+                    consolePlayer = bytes[8].toInt() and 0xFF,
+                    playersPresent = (9..12).map { bytes[it].toInt() != 0 },
+                )
+                headerSize = 13
+            }
+            // Pre-1.4: skill first, 7-byte header.
+            b0 <= 4 -> {
+                header = DemoHeader(
+                    version = null,
+                    skill = b0 + 1,
+                    episode = bytes[1].toInt() and 0xFF,
+                    map = bytes[2].toInt() and 0xFF,
+                    playersPresent = (3..6).map { bytes[it].toInt() != 0 },
+                )
+                headerSize = 7
+            }
+            else -> return DemoResult.Err(
+                "unrecognized demo header byte $b0 (not vanilla 7/13-byte; " +
+                    "Boom/MBF extended demos are out of D5 vanilla scope)"
+            )
+        }
+        if (header.playerCount == 0) return DemoResult.Err("no players present")
+        if (header.consolePlayer !in 0..3) {
+            return DemoResult.Err("bad console player ${header.consolePlayer}")
+        }
+        val perTic = 4 * header.playerCount
+        val tics = mutableListOf<List<DemoCmd>>()
+        var pos = headerSize
+        var quit = false
+        while (pos < bytes.size) {
+            if ((bytes[pos].toInt() and 0xFF) == QUIT) { quit = true; pos++; break }
+            if (pos + perTic > bytes.size) {
+                return DemoResult.Err(
+                    "truncated tic at byte $pos (${bytes.size - pos} of $perTic bytes)"
+                )
+            }
+            val tic = (0 until header.playerCount).map { p ->
+                val o = pos + p * 4
+                decodeCmd(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3])
+            }
+            tics += tic
+            pos += perTic
+        }
+        return DemoResult.Ok(
+            VanillaDemo(header, tics, trailingBytes = bytes.size - pos, quitBytePresent = quit)
+        )
+    }
+
+    private fun decodeCmd(forward: Byte, side: Byte, angleTurn: Byte, buttonsB: Byte): DemoCmd {
+        val buttons = buttonsB.toInt() and 0xFF
+        val turnByte = angleTurn.toInt() // signed, 1/256 turn per unit
+        var event: DemoEvent? = null
+        var cmdButtons = 0
+        if (buttons and 0x80 != 0) {
+            event = when (buttons and 0x03) {
+                1 -> DemoEvent.Pause
+                2 -> DemoEvent.Save((buttons shr 2) and 0x07)
+                else -> DemoEvent.Special(buttons)
+            }
+        } else {
+            if (buttons and 0x01 != 0) cmdButtons = cmdButtons or TicCmd.BUTTON_FIRE
+            if (buttons and 0x02 != 0) cmdButtons = cmdButtons or TicCmd.BUTTON_USE
+            if (buttons and 0x04 != 0) {
+                val slot = ((buttons shr 3) and 0x07) + 1
+                cmdButtons = cmdButtons or TicCmd.weaponButton(slot)
+            }
+        }
+        return DemoCmd(
+            TicCmd(
+                forward = forward.toInt(),
+                side = side.toInt(),
+                // Hundredths for display/SNTC; turnByte is exact.
+                turn = (turnByte * 36000 + if (turnByte >= 0) 128 else -128) / 256,
+                buttons = cmdButtons,
+                turnByte = turnByte,
+            ),
+            event,
+        )
+    }
+
+    /** Encode a single-player demo (version 109 header + quit byte). */
+    fun encode(header: DemoHeader, cmds: List<TicCmd>): ByteArray {
+        val out = ByteArray(13 + cmds.size * 4 + 1)
+        out[0] = (header.version ?: VERSION_19).toByte()
+        out[1] = (header.skill - 1).coerceIn(0, 4).toByte()
+        out[2] = header.episode.toByte()
+        out[3] = header.map.toByte()
+        out[4] = header.deathmatch.toByte()
+        out[5] = if (header.respawn) 1 else 0
+        out[6] = if (header.fast) 1 else 0
+        out[7] = if (header.noMonsters) 1 else 0
+        out[8] = header.consolePlayer.toByte()
+        for (i in 0..3) out[9 + i] = if (header.playersPresent.getOrElse(i) { i == 0 }) 1 else 0
+        cmds.forEachIndexed { i, raw ->
+            val cmd = raw.clamped()
+            val o = 13 + i * 4
+            out[o] = cmd.forward.toByte()
+            out[o + 1] = cmd.side.toByte()
+            out[o + 2] = (cmd.turnByte ?: turnToByte(cmd.turn)).toByte()
+            var buttons = 0
+            if (cmd.fire) buttons = buttons or 0x01
+            if (cmd.use) buttons = buttons or 0x02
+            if (cmd.weaponSlot in 1..8) {
+                buttons = buttons or 0x04 or ((cmd.weaponSlot - 1) shl 3)
+            }
+            out[o + 3] = buttons.toByte()
+        }
+        out[out.lastIndex] = QUIT.toByte()
+        return out
+    }
+
+    /** Hundredths of a degree -> nearest demo angleturn byte. */
+    fun turnToByte(turnHundredths: Int): Int {
+        val scaled = turnHundredths * 256
+        val rounded = if (scaled >= 0) (scaled + 18000) / 36000
+            else (scaled - 18000) / 36000
+        return rounded.coerceIn(-128, 127)
+    }
+}
+
+/**
+ * D5 corpus harness: run a demo through the simulator in
+ * VANILLA_STRICT, checkpoint the state hash every [checkpointEvery]
+ * tics, and report completion / death / first divergence against an
+ * expected checkpoint list (from a reference run). A demo "passes"
+ * only when it completes the level in sync; anything else is
+ * reported as-is, never rounded up.
+ */
+object DemoCorpus {
+    data class Report(
+        val ticsRun: Int,
+        val completed: Boolean,
+        val completionTic: Int?,
+        val secretExit: Boolean,
+        val playerDied: Boolean,
+        val health: Int,
+        val kills: Int,
+        val totalMonsters: Int,
+        val items: Int,
+        val secrets: Int,
+        val finalHash: String,
+        val checkpoints: List<String>,
+        val firstDivergentCheckpoint: Int?,
+        val specialEvents: Int,
+        val multiplayer: Boolean,
+    ) {
+        val verdict: String get() = when {
+            firstDivergentCheckpoint != null ->
+                "DIVERGED at checkpoint $firstDivergentCheckpoint"
+            completed -> "COMPLETED"
+            playerDied -> "DIED (no completion)"
+            else -> "ENDED WITHOUT COMPLETION"
+        }
+    }
+
+    fun run(
+        demo: VanillaDemo,
+        map: MapData,
+        registries: EngineRegistries,
+        expectedCheckpoints: List<String>? = null,
+        checkpointEvery: Int = 35,
+        seed: Int = 0,
+    ): Report {
+        val sim = Simulator(
+            map, registries, seed = seed, skill = demo.header.skill,
+            profile = EngineProfile.VANILLA_STRICT,
+        )
+        val cmds = demo.consoleCmds()
+        val checkpoints = mutableListOf<String>()
+        var completionTic: Int? = null
+        var died = false
+        for ((i, cmd) in cmds.withIndex()) {
+            sim.tick(cmd)
+            if (sim.playerDead) died = true
+            if (sim.levelComplete && completionTic == null) completionTic = i + 1
+            if ((i + 1) % checkpointEvery == 0) checkpoints += sim.stateHash()
+            if (sim.levelComplete) break
+        }
+        val divergent = expectedCheckpoints?.let { expected ->
+            checkpoints.indices.firstOrNull { checkpoints[it] != expected.getOrNull(it) }
+        }
+        return Report(
+            ticsRun = sim.tic,
+            completed = sim.levelComplete,
+            completionTic = completionTic,
+            secretExit = sim.secretExit,
+            playerDied = died,
+            health = sim.health,
+            kills = sim.killCount,
+            totalMonsters = sim.totalMonsters,
+            items = sim.itemCount,
+            secrets = sim.secretCount,
+            finalHash = sim.stateHash(),
+            checkpoints = checkpoints,
+            firstDivergentCheckpoint = divergent,
+            specialEvents = demo.specialEvents,
+            multiplayer = demo.header.playerCount > 1,
+        )
+    }
+}

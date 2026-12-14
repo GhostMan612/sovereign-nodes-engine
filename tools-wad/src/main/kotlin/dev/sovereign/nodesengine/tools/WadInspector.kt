@@ -50,6 +50,10 @@ fun main(args: Array<String>) {
         campaignMain(args)
         return
     }
+    if (args.isNotEmpty() && args[0] == "demo") {
+        demoMain(args)
+        return
+    }
     if (args.isNotEmpty() && args[0] == "audio") {
         audioMain(args)
         return
