@@ -79,3 +79,14 @@ emulator source (Nuked, DBOPL, or any other) was consulted for M6.
 No Boom, PrBoom, MBF, or GZDoom source was consulted for M7; only
 the documentation above. No GPL Doom source was consulted for any
 M0-M7 code.
+
+| MBF21 thing bits (LOGRAV..FULLVOLSOUND), weapon bits, thing/weapon fields (groups, melee range, fast speed, ammo per shot, frame entries), SKILL5FAST, Args1-8 + excess-args error | MBF21 specification document (spec prose/tables only, verified 14 Dec 2026) |
+| MBF21 codepointer set + documented arg layouts (SpawnObject, Monster/WeaponProjectile/Bullet/Melee, RadiusDamage, NoiseAlert, HealChase, Seek/Find/ClearTracer, JumpIf*, Add/RemoveFlags, LineEffect, WeaponSound/Alert/Jump, ConsumeAmmo, CheckAmmo, RefireTo, GunFlashTo) | MBF21 specification document codepointer section (prose/tables) |
+| DEHEXTRA ranges (states 1089-3999, things 151-250, sprites 145-244, sounds 500-699 DSFRE000-199) | DoomWiki DEHEXTRA article (format prose/tables) |
+| MBF21 sector bits 4096 alternate damage / 8192 kill grounded, linedef flags 4096 block land monsters / 8192 block players, scrollers 1024-1026, friendly monster flag 0x80, beta Lost Soul option shape | MBF21 specification + DoomWiki MBF21 article (prose); scroller 1024-1026 exact assignment labeled approximation in code |
+| Boss triggers MAP07 tag 666/667, E1M8/E4M6 tag 666, E2M8/E3M8/E4M8 exit; documented MBF21 bits per vanilla monster (arch-vile SHORTMRANGE etc.), DeHackEd thing/weapon numbering | DoomWiki boss/MBF21/DeHackEd articles (prose/tables) |
+| Frame-machine execution shape, action registry, compat gating (VANILLA/BOOM/MBF21), MBF21 hash section, SNSV v3, key card/skull split, voodoo damage mirroring, transfer-light/scroll rendering | Original to this engine; documented behaviors above, scaling approximations labeled in code |
+
+No MBF, DSDA-Doom, PrBoom, or GZDoom source was consulted for M8;
+only the specification/documentation above. No GPL Doom source was
+consulted for any M0-M8 code.

@@ -25,6 +25,9 @@ data class Linedef(
     val lowerUnpegged: Boolean get() = flags and 0x0010 != 0
     val secret: Boolean get() = flags and 0x0020 != 0
     val soundBlock: Boolean get() = flags and 0x0040 != 0
+    /** MBF21 flags (M8): block land monsters / block players. */
+    val blockLandMonsters: Boolean get() = flags and 4096 != 0
+    val blockPlayers: Boolean get() = flags and 8192 != 0
 }
 data class Sidedef(
     val xOffset: Int, val yOffset: Int,
@@ -38,6 +41,15 @@ data class Sector(
     /** Boom/MBF sky transfer (271/272); set by simulator render copy. */
     val skyTexture: String? = null,
     val skyFlipped: Boolean = false,
+    /** Boom transfer floor/ceiling light (213/261); -1 = sector
+     *  light. Set by simulator render copy (M8-7). */
+    val floorLight: Int = -1,
+    val ceilLight: Int = -1,
+    /** Floor/ceiling scroll offsets in map units (M8-7). */
+    val scrollFloorX: Double = 0.0,
+    val scrollFloorY: Double = 0.0,
+    val scrollCeilX: Double = 0.0,
+    val scrollCeilY: Double = 0.0,
 ) {
     val isSkyCeiling: Boolean get() = ceilingFlat.equals("F_SKY1", ignoreCase = true)
 }

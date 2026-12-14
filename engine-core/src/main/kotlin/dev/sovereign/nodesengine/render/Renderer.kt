@@ -57,6 +57,8 @@ private class DrawSeg(
 private class Visplane(
     val height: Int, val flat: String, val light: Int, val ceiling: Boolean, val sky: Boolean,
     val skyTexture: String? = null, val skyFlipped: Boolean = false,
+    /** Floor/ceiling scroll offset, map units (M8-7). */
+    val scrollX: Double = 0.0, val scrollY: Double = 0.0,
 ) {
     val top = IntArray(320) { 200 }
     val bottom = IntArray(320) { -1 }
@@ -361,14 +363,24 @@ object Renderer {
             val flat = if (ceiling) sector.ceilingFlat else sector.floorFlat
             val height = if (ceiling) sector.ceilingHeight else sector.floorHeight
             val sky = ceiling && sector.isSkyCeiling
+            // Transfer lights override sector light per plane (M8-7).
+            val light = if (ceiling) {
+                if (sector.ceilLight >= 0) sector.ceilLight else sector.lightLevel
+            } else {
+                if (sector.floorLight >= 0) sector.floorLight else sector.lightLevel
+            }
+            val scrollX = if (ceiling) sector.scrollCeilX else sector.scrollFloorX
+            val scrollY = if (ceiling) sector.scrollCeilY else sector.scrollFloorY
             var plane = visplanes.firstOrNull { p ->
-                p.height == height && p.flat == flat && p.light == sector.lightLevel &&
+                p.height == height && p.flat == flat && p.light == light &&
                     p.ceiling == ceiling && p.sky == sky &&
                     p.skyTexture == sector.skyTexture && p.skyFlipped == sector.skyFlipped &&
+                    p.scrollX == scrollX && p.scrollY == scrollY &&
                     (p.bottom[x] < 0 || (p.top[x] <= bottom + 1 && top <= p.bottom[x] + 1))
             }
             if (plane == null) {
-                plane = Visplane(height, flat, sector.lightLevel, ceiling, sky, sector.skyTexture, sector.skyFlipped)
+                plane = Visplane(height, flat, light, ceiling, sky,
+                    sector.skyTexture, sector.skyFlipped, scrollX, scrollY)
                 visplanes += plane
             }
             if (top < plane.top[x]) plane.top[x] = top
@@ -394,8 +406,9 @@ object Renderer {
                         val depth = FOCAL * (eyeZ - plane.height) / dy
                         if (depth <= 0) continue
                         val lateral = (x - WIDTH / 2) / FOCAL * depth
-                        val wx = cam.x + fwdX * depth + rightX * lateral
-                        val wy = cam.y + fwdY * depth + rightY * lateral
+                        // Scroll offsets shift the sampled flat (M8-7).
+                        val wx = cam.x + fwdX * depth + rightX * lateral - plane.scrollX
+                        val wy = cam.y + fwdY * depth + rightY * lateral - plane.scrollY
                         val shade = shadeIndex(plane.light, depth)
                         fb[x, y] = gfx.shade(
                             flat.pixel(floorMod(floor(wx).toInt(), 64), floorMod(floor(wy).toInt(), 64)),

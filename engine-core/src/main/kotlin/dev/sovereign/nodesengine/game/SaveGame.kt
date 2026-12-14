@@ -15,8 +15,8 @@ import java.io.File
 import java.util.zip.CRC32
 
 /**
- * M4-5 save/load. Own versioned format "SNSV" v2 (M7 Boom snapshot
- * fields; v1 saves still decode with Boom defaults) (original to this
+ * M4-5 save/load. Own versioned format "SNSV" v3 (M8 MBF21 snapshot
+ * fields; v1/v2 saves still decode with defaults) (original to this
  * engine): header (profile, mode, campaign position, map, skill, seed),
  * full playsim snapshot, director decisions, extension blobs keyed by
  * registry namespace, CRC32 trailer. Corruption is a typed error,
@@ -64,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 2
+    const val VERSION = 3
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -226,6 +226,9 @@ object SaveCodec {
         w.intList(s.sectorSpecial); w.intList(s.boomScroll); w.intList(s.voodoo)
         w.i32(s.stairsDirection.size)
         for ((k, v) in s.stairsDirection.toSortedMap()) { w.i32(k); w.i32(v) }
+        // v3 MBF21 fields (M8).
+        w.strList(s.keyKinds); w.intList(s.mbf21Things)
+        w.i32(s.weaponFrame); w.i32(s.weaponFrameTics)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -298,6 +301,16 @@ object SaveCodec {
             }
             stairsDirection = stairs
         }
+        var keyKinds = emptyList<String>()
+        var mbf21Things = emptyList<Int>()
+        var weaponFrame = -1
+        var weaponFrameTics = 0
+        if (version >= 3) {
+            keyKinds = r.strList("keyKinds")
+            mbf21Things = r.intList("mbf21Things")
+            weaponFrame = r.i32("weaponFrame")
+            weaponFrameTics = r.i32("weaponFrameTics")
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -307,6 +320,7 @@ object SaveCodec {
             decisions, triggersFired, secretsFound, explored, nextThingId,
             deadTics, prevUse, noiseSector, noiseTic, muzzleFlash, onGround,
             sectorSpecial, boomScroll, voodoo, stairsDirection,
+            keyKinds, mbf21Things, weaponFrame, weaponFrameTics,
         )
     }
 

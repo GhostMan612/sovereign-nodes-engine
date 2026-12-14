@@ -13,8 +13,11 @@ package dev.sovereign.nodesengine.core
  *
  * Application is gated: [DehackedPatch.applyTo] is inert unless Boom
  * features are active (profile + compat), so VANILLA_STRICT hashes
- * cannot change. Frame/codepointer/sound/sprite overrides are stored
- * as registry data; the full frame-state machine is M8 territory.
+ * cannot change. M8: MBF21-only fields (MBF21 Bits, thing groups,
+ * frame-machine entry points, DEHEXTRA thing creation, weapon bits)
+ * apply only at MBF21 compat; Boom-compat application is exactly the
+ * M7 behavior. Frame definitions are built as registry data and
+ * executed by the simulator only when MBF21 features are active.
  */
 
 sealed interface DehError {
@@ -33,6 +36,16 @@ data class DehApplyReport(
     val weaponsChanged: Int = 0,
     val blocksStored: Int = 0,
     val skippedUnknownThings: Int = 0,
+    /** DEHEXTRA things created as new definitions (M8, MBF21 only). */
+    val dehExtraThingsCreated: Int = 0,
+    /** Executable frame definitions built (M8). */
+    val framesBuilt: Int = 0,
+    /** Non-zero args beyond a codepointer's documented count.
+     *  The MBF21 spec makes excess args an error; we count and
+     *  ignore them rather than rejecting the whole patch (labeled). */
+    val excessArgs: Int = 0,
+    /** DEHEXTRA sprite/sound numbers outside the documented ranges. */
+    val outOfRangeExtra: Int = 0,
 )
 
 class DehackedPatch {
@@ -96,15 +109,36 @@ class DehackedPatch {
         if (!boomFeaturesActive(profile, compat)) {
             return DehApplyReport(applied = false)
         }
+        val mbf21 = mbf21FeaturesActive(profile, compat)
         var thingsChanged = 0
         var skipped = 0
+        var dehExtraCreated = 0
         for ((dehNumber, fields) in things) {
-            val editor = THING_EDITOR[dehNumber]
-            if (editor == null) { skipped++; continue }
-            val def = registries.things[ThingId(editor)]
-            if (def == null) { skipped++; continue }
-            var next: ThingDefinition = def
             fun intField(name: String): Int? = fields[name]?.trim()?.toIntOrNull()
+            fun argsArray(): IntArray? {
+                if ((1..8).none { fields.containsKey("Args$it") }) return null
+                return IntArray(8) { intField("Args${it + 1}") ?: 0 }
+            }
+            argsArray()?.let { registries.dehacked.thingArgs[dehNumber] = it }
+            val editor = THING_EDITOR[dehNumber]
+            val existing = editor?.let { registries.things[ThingId(it)] }
+            // DEHEXTRA: a thing block in 151..250 with no vanilla
+            // counterpart creates a new definition (MBF21 only).
+            val isExtra = dehNumber in DehExtra.THING_RANGE
+            if (existing == null && !(mbf21 && isExtra)) { skipped++; continue }
+            var next: ThingDefinition = existing ?: ThingDefinition(
+                id = ThingId(
+                    intField("ID #")?.takeIf { it > 0 }
+                        ?: DehExtra.fallbackEditorNumber(dehNumber)
+                ),
+                name = "dehextra-$dehNumber",
+                hitPoints = 100, speed = 8, radius = 20,
+                roles = setOf(CombatRole.FODDER),
+            )
+            // Reserved-range guard: never replace Sovereign/ID24 defs.
+            if (existing == null &&
+                registries.things[next.id] != null
+            ) { skipped++; continue }
             intField("Hit points")?.let { next = next.copy(hitPoints = it.coerceAtLeast(1)) }
             intField("Speed")?.let {
                 next = next.copy(speed = if (it > 1000) it shr 16 else it)
@@ -126,18 +160,54 @@ class DehackedPatch {
                 if (has(0x2, "SOLID")) next = next.copy(solid = true)
                 if (has(0x200, "NOGRAVITY") || has(0x4000, "FLOAT")) next = next.copy(flying = true)
                 if (has(0x400000, "COUNTKILL")) next = next.copy(monster = true)
+                // MBF friendly flag (name form; sign bit numeric).
+                if (mbf21 && has(0x80000000L, "FRIEND")) next = next.copy(friendly = true)
+            }
+            if (mbf21) {
+                // MBF21-only thing fields (documented names).
+                fields["MBF21 Bits"]?.let {
+                    next = next.copy(mbf21Bits = parseFlagSet(it, Mbf21ThingBits.BY_NAME))
+                }
+                intField("Infighting group")?.let { next = next.copy(infightingGroup = it) }
+                intField("Projectile group")?.let { next = next.copy(projectileGroup = it) }
+                intField("Splash group")?.let { next = next.copy(splashGroup = it) }
+                intField("Melee range")?.let {
+                    next = next.copy(meleeRange = (if (it > 1000) it shr 16 else it).coerceAtLeast(0))
+                }
+                intField("Fast speed")?.let {
+                    next = next.copy(fastSpeed = (if (it > 1000) it shr 16 else it).coerceAtLeast(0))
+                }
+                intField("Initial frame")?.let { next = next.copy(initialFrame = it) }
+                intField("First moving frame")?.let { next = next.copy(firstMovingFrame = it) }
+                intField("Injury frame")?.let { next = next.copy(injuryFrame = it) }
+                intField("Close attack frame")?.let { next = next.copy(closeAttackFrame = it) }
+                intField("Far attack frame")?.let { next = next.copy(farAttackFrame = it) }
+                intField("Death frame")?.let { next = next.copy(deathFrame = it) }
+                intField("Exploding frame")?.let { next = next.copy(explodingFrame = it) }
+                intField("Respawn frame")?.let { next = next.copy(respawnFrame = it) }
+                if (next.dehNumber < 0) next = next.copy(dehNumber = dehNumber)
+                // A frame-driven extra with attack frames is a monster
+                // even without COUNTKILL (documented shape, labeled).
+                if (existing == null && !next.monster &&
+                    (next.farAttackFrame >= 0 || next.closeAttackFrame >= 0)
+                ) next = next.copy(monster = true, solid = true)
             }
             val newId = intField("ID #")
-            if (newId != null && newId != editor && newId > 0) {
-                registries.things.remove(ThingId(editor))
-                next = next.copy(id = ThingId(newId))
-                if (registries.things[ThingId(newId)] == null) {
+            when {
+                existing == null -> {
                     registries.things.register(next)
-                } else {
-                    registries.things.replace(next)
+                    dehExtraCreated++
                 }
-            } else {
-                registries.things.replace(next)
+                newId != null && editor != null && newId != editor && newId > 0 -> {
+                    registries.things.remove(ThingId(editor))
+                    next = next.copy(id = ThingId(newId))
+                    if (registries.things[ThingId(newId)] == null) {
+                        registries.things.register(next)
+                    } else {
+                        registries.things.replace(next)
+                    }
+                }
+                else -> registries.things.replace(next)
             }
             thingsChanged++
         }
@@ -154,6 +224,23 @@ class DehackedPatch {
             }
             fields["Ammo per shot"]?.trim()?.toIntOrNull()?.let {
                 next = next.copy(ammoPerShot = it.coerceAtLeast(0))
+            }
+            if (mbf21) {
+                fields["MBF21 Bits"]?.let {
+                    next = next.copy(mbf21Bits = parseFlagSet(it, Mbf21WeaponBits.BY_NAME))
+                }
+                fun frameField(name: String): Int? =
+                    fields[name]?.trim()?.toIntOrNull()
+                frameField("Bobbing frame")?.let { next = next.copy(bobbingFrame = it) }
+                frameField("Select frame")?.let { next = next.copy(selectFrame = it) }
+                frameField("Deselect frame")?.let { next = next.copy(deselectFrame = it) }
+                frameField("Shooting frame")?.let { next = next.copy(shootingFrame = it) }
+                frameField("Flash frame")?.let { next = next.copy(flashFrame = it) }
+                if (next.dehIndex < 0) next = next.copy(dehIndex = index)
+                if ((1..8).any { fields.containsKey("Args$it") }) {
+                    registries.dehacked.weaponArgs[index] =
+                        IntArray(8) { fields["Args${it + 1}"]?.trim()?.toIntOrNull() ?: 0 }
+                }
             }
             if (registries.weapons.replace(next)) weaponsChanged++
         }
@@ -191,6 +278,51 @@ class DehackedPatch {
             for ((k, v) in fields) data.cheats["$index:$k"] = v
         }
         helperThing?.let { data.misc["Helper Thing"] = it }
+        // MBF helper: the [HELPER] thing fights for the player.
+        if (mbf21) {
+            helperThing?.let { deh ->
+                val editor = THING_EDITOR[deh]
+                val def = editor?.let { registries.things[ThingId(it)] }
+                    ?: registries.things.all().firstOrNull { it.dehNumber == deh }
+                if (def != null) {
+                    registries.things.replace(def.copy(friendly = true, monster = true))
+                }
+            }
+        }
+
+        // Build executable frame definitions (M8). Stored at any Boom+
+        // application; executed only when MBF21 features are active.
+        var framesBuilt = 0
+        var excessArgs = 0
+        for ((frame, fields) in frames) {
+            fun f(name: String): Int? = fields[name]?.trim()?.toIntOrNull()
+            val action = data.codePointers[frame]
+                ?.takeIf { !it.startsWith("frame:") }
+            val args = IntArray(8) { f("Args${it + 1}") ?: 0 }
+            if (action != null) {
+                val known = registries.actions[action]
+                if (known != null) {
+                    excessArgs += (known.argCount until 8).count { args[it] != 0 }
+                }
+            }
+            data.frameDefs[frame] = FrameDef(
+                number = frame,
+                sprite = f("Sprite number") ?: 0,
+                subnumber = f("Sprite subnumber") ?: 0,
+                duration = f("Duration") ?: 1,
+                next = f("Next frame") ?: 0,
+                action = action,
+                args = args,
+                mbf21Bits = fields["MBF21 Bits"]?.let {
+                    parseFlagSet(it, Mbf21FrameBits.BY_NAME)
+                } ?: 0,
+            )
+            framesBuilt++
+        }
+        val outOfRangeExtra =
+            spriteNames.keys.count { it > 144 && it !in DehExtra.SPRITE_RANGE } +
+                soundNames.keys.count { it > 499 && it !in DehExtra.SOUND_RANGE } +
+                sounds.keys.count { it > 499 && it !in DehExtra.SOUND_RANGE }
         data.appliedPatches++
         return DehApplyReport(
             applied = true,
@@ -198,6 +330,10 @@ class DehackedPatch {
             weaponsChanged = weaponsChanged,
             blocksStored = blockCount,
             skippedUnknownThings = skipped,
+            dehExtraThingsCreated = dehExtraCreated,
+            framesBuilt = framesBuilt,
+            excessArgs = excessArgs,
+            outOfRangeExtra = outOfRangeExtra,
         )
     }
 }

@@ -79,11 +79,12 @@ class EngineHost(
         BoomContent.registerInto(r)
         if (shell.config.profile == EngineProfile.SOVEREIGN_EXTENDED) {
             SovereignContent.registerInto(r)
-            // M7: DEHACKED lump auto-apply (gated inside applyTo).
+            // M7/M8: DEHACKED lump auto-apply at MBF21 compat
+            // (gated inside applyTo; strict profile never reaches here).
             wad?.lump("DEHACKED")?.let { lump ->
                 val parsed = DehackedParser.parse(lump.data)
                 if (parsed is DehResult.Ok) {
-                    parsed.patch.applyTo(r, shell.config.profile, CompatLevel.BOOM)
+                    parsed.patch.applyTo(r, shell.config.profile, CompatLevel.MBF21)
                 }
             }
         }
@@ -117,6 +118,7 @@ class EngineHost(
                     profile = shell.config.profile,
                     settings = shell.config.settings,
                     chapterIndex = shell.position.chapterIndex,
+                    compatLevel = CompatLevel.MBF21,
                 )
                 val carry = shell.carryover
                 simulator.applyCarryover(

@@ -290,6 +290,17 @@ object BoomContent {
         staticLine(271, "transfer sky texture", SpecialKind.SKY_TRANSFER, "sky")
         staticLine(272, "transfer sky texture flipped", SpecialKind.SKY_TRANSFER, "skyFlipped")
 
+        // MBF21 scrollers 1024-1026 (M8): static scroll by linedef
+        // vector, gated to MBF21 compat via BoomParams.mbf21.
+        // 1024 floor, 1025 ceiling, 1026 floor + carry objects
+        // (documented shapes; vector scaling as Boom scrollers).
+        reg(1024, "scroll floor (MBF21)", walk, SpecialKind.STATIC_SCROLL, true,
+            boom = BoomParams(staticKind = "scrollFloor", mbf21 = true))
+        reg(1025, "scroll ceiling (MBF21)", walk, SpecialKind.STATIC_SCROLL, true,
+            boom = BoomParams(staticKind = "scrollCeiling", mbf21 = true))
+        reg(1026, "scroll floor carry (MBF21)", walk, SpecialKind.STATIC_SCROLL, true,
+            boom = BoomParams(staticKind = "scrollFloorCarry", mbf21 = true))
+
         // Generalized sector specials as data (decode in core).
         for (n in listOf(32, 64, 96, 128, 256, 512)) {
             if (r.sectorSpecials[n] == null) {

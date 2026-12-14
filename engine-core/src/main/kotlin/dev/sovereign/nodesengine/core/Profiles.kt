@@ -5,15 +5,19 @@ package dev.sovereign.nodesengine.core
 enum class EngineProfile { VANILLA_STRICT, SOVEREIGN_EXTENDED }
 
 /**
- * Compatibility level plumbing (M7 stub; M8 extends with MBF21/ID24).
- * Boom features are active only when BOTH gates pass: profile is
- * SOVEREIGN_EXTENDED and compat level is at least BOOM. VANILLA_STRICT
- * therefore stays bit-identical no matter what a map contains.
+ * Compatibility level plumbing (M7 Boom; M8 MBF21; ID24 lands M9).
+ * Features are active only when BOTH gates pass: profile is
+ * SOVEREIGN_EXTENDED and compat level reaches the feature's level.
+ * VANILLA_STRICT therefore stays bit-identical no matter what a map
+ * contains, and Boom-compat behavior is unchanged by MBF21 content.
  */
-enum class CompatLevel { VANILLA, BOOM }
+enum class CompatLevel { VANILLA, BOOM, MBF21 }
 
 fun boomFeaturesActive(profile: EngineProfile, compat: CompatLevel): Boolean =
     profile == EngineProfile.SOVEREIGN_EXTENDED && compat.ordinal >= CompatLevel.BOOM.ordinal
+
+fun mbf21FeaturesActive(profile: EngineProfile, compat: CompatLevel): Boolean =
+    profile == EngineProfile.SOVEREIGN_EXTENDED && compat.ordinal >= CompatLevel.MBF21.ordinal
 
 enum class CampaignMode(val directorEnabled: Boolean, val carryover: Boolean) {
     CLASSIC(directorEnabled = false, carryover = false),

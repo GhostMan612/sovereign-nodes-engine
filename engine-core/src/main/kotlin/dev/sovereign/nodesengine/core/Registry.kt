@@ -54,6 +54,8 @@ data class ThingDefinition(
     /** WeaponId granted when pickupKind == WEAPON. */
     val pickupWeapon: String? = null,
     val pickupKey: KeyColor? = null,
+    /** Card vs skull (M8-7 split; vanilla doors accept either). */
+    val pickupKeyKind: KeyKind = KeyKind.CARD,
     /** Powerup name when pickupKind == POWERUP. */
     val pickupPowerup: String? = null,
     /** Solid even when not a monster (barrels, decorations). */
@@ -62,6 +64,37 @@ data class ThingDefinition(
     val explodesOnDeath: Boolean = false,
     val explosionDamage: Int = 0,
     val explosionRadius: Int = 0,
+    // ---- M8 MBF21/DEHEXTRA fields (defaults = inert vanilla shape;
+    // behavior gated on mbf21FeaturesActive in the simulator) ----
+    /** MBF21 thing bits (see Mbf21ThingBits); 0 = vanilla. */
+    val mbf21Bits: Int = 0,
+    /** Thing groups (MBF21): 0 = ungrouped. Same infighting group
+     *  never infights; same projectile group is immune to each
+     *  other's projectiles (negative = harms species); same splash
+     *  group takes no radius damage from each other. */
+    val infightingGroup: Int = 0,
+    val projectileGroup: Int = 0,
+    val splashGroup: Int = 0,
+    /** MBF friendly monster: fights hostiles, never the player. */
+    val friendly: Boolean = false,
+    /** Melee reach override in map units; 0 = default radius+48. */
+    val meleeRange: Int = 0,
+    /** Fast (Nightmare) projectile speed; 0 = use missileSpeed. */
+    val fastSpeed: Int = 0,
+    /** DeHackEd thing number this definition answers to; -1 = none.
+     *  SpawnObject/MonsterProjectile args address things by this. */
+    val dehNumber: Int = -1,
+    /** Frame-state machine entry points (DeHackEd frame numbers);
+     *  -1 = behavior-table AI (vanilla shape). Executed only when
+     *  MBF21 features are active and the frame is defined. */
+    val initialFrame: Int = -1,
+    val firstMovingFrame: Int = -1,
+    val injuryFrame: Int = -1,
+    val closeAttackFrame: Int = -1,
+    val farAttackFrame: Int = -1,
+    val deathFrame: Int = -1,
+    val explodingFrame: Int = -1,
+    val respawnFrame: Int = -1,
 )
 
 data class WeaponDefinition(
@@ -82,6 +115,17 @@ data class WeaponDefinition(
     val meleeRange: Int = 0,
     /** BFG tracer count (0 = not a BFG). */
     val tracers: Int = 0,
+    // ---- M8 MBF21 weapon fields (gated like thing fields) ----
+    /** MBF21 weapon bits (see Mbf21WeaponBits); 0 = vanilla. */
+    val mbf21Bits: Int = 0,
+    /** DeHackEd weapon index 0..8; -1 = not DEH-addressable. */
+    val dehIndex: Int = -1,
+    /** Weapon frame chain entry points; -1 = table-driven fire. */
+    val bobbingFrame: Int = -1,
+    val selectFrame: Int = -1,
+    val deselectFrame: Int = -1,
+    val shootingFrame: Int = -1,
+    val flashFrame: Int = -1,
 )
 
 /** How a linedef special is triggered (documented W/S/D/G prefixes). */
@@ -138,9 +182,16 @@ data class BoomParams(
     val reversed: Boolean = false,
     /** Elevator target: 0 higher, 1 lower, 2 current floor. */
     val elevatorTarget: Int = 0,
+    /** MBF21-only special (scrollers 1024-1026): inert below MBF21. */
+    val mbf21: Boolean = false,
 )
 
 enum class KeyColor { BLUE, YELLOW, RED }
+
+/** Keycard vs skull key (M8-7). Vanilla locked doors accept either
+ *  kind of the color; Boom generalized locks distinguish them unless
+ *  the skull-equals-card bit is set. */
+enum class KeyKind { CARD, SKULL }
 
 /** Target-height rule for floor/ceiling movers (documented descriptions). */
 enum class MoveTarget {
@@ -176,13 +227,24 @@ data class SectorSpecial(val number: Int, val name: String)
 
 /** Boom generalized sector special decode (documented bitfields):
  *  bits 0-4 lighting code, bits 5-6 damage (5/10/20), bit 7 secret,
- *  bit 8 friction enable, bit 9 pusher/puller enable. Values below 32
- *  are the vanilla sector types and decode to lighting-only here;
- *  callers keep vanilla handling for those. */
+ *  bit 8 friction enable, bit 9 pusher/puller enable. MBF21 adds
+ *  bit 12 alternate (instant-death) damage mode — bits 5-6 then mean
+ *  00 kill unless radsuit/invuln, 01 kill regardless, 10 kill+exit
+ *  normal, 11 kill+exit secret — and bit 13 instant grounded-monster
+ *  death. Values below 32 are the vanilla sector types and decode to
+ *  lighting-only here; callers keep vanilla handling for those. The
+ *  MBF21 bits are decoded always but only acted on at MBF21 compat. */
 data class BoomSectorSpecial(
     val lighting: Int, val damagePercent: Int, val secret: Boolean,
     val friction: Boolean, val pusher: Boolean,
+    val alternateDamage: Boolean = false,
+    val killGroundedMonsters: Boolean = false,
 ) {
+    /** Alternate-damage sub-mode 0..3 (bits 5-6), valid when
+     *  [alternateDamage] is set. */
+    val alternateMode: Int get() = when (damagePercent) {
+        5 -> 1; 10 -> 2; 20 -> 3; else -> 0
+    }
     companion object {
         fun decode(special: Int): BoomSectorSpecial = BoomSectorSpecial(
             lighting = special and 0x1F,
@@ -192,6 +254,8 @@ data class BoomSectorSpecial(
             secret = special and 0x80 != 0,
             friction = special and 0x100 != 0,
             pusher = special and 0x200 != 0,
+            alternateDamage = special and 4096 != 0,
+            killGroundedMonsters = special and 8192 != 0,
         )
         fun isGeneralized(special: Int): Boolean = special >= 32
     }
@@ -241,6 +305,14 @@ class DehackedData {
     val ammoMax = LinkedHashMap<Int, Int>()
     val ammoPer = LinkedHashMap<Int, Int>()
     var appliedPatches: Int = 0
+    // ---- M8 frame machine data (built by DEH application; executed
+    // only when MBF21 features are active) ----
+    /** Frame number -> executable frame definition. */
+    val frameDefs = LinkedHashMap<Int, FrameDef>()
+    /** DeHackEd thing number -> Args1..8 defaults from its block. */
+    val thingArgs = LinkedHashMap<Int, IntArray>()
+    /** DeHackEd weapon index -> Args1..8 defaults from its block. */
+    val weaponArgs = LinkedHashMap<Int, IntArray>()
 }
 
 class EngineRegistries {
@@ -248,5 +320,14 @@ class EngineRegistries {
     val weapons = Registry<WeaponDefinition, WeaponId> { it.id }
     val linedefSpecials = Registry<LinedefSpecial, Int> { it.number }
     val sectorSpecials = Registry<SectorSpecial, Int> { it.number }
+    /** Frame codepointers by mnemonic (M8). MBF21 defaults register
+     *  here; Sovereign content adds its own through the same API —
+     *  the frame machine dispatches through this registry, never a
+     *  hardcoded switch. */
+    val actions = Registry<ActionDefinition, String> { it.name }
     val dehacked = DehackedData()
+
+    init {
+        Mbf21Actions.registerInto(actions)
+    }
 }
