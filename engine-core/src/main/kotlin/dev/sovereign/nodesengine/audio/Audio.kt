@@ -483,6 +483,14 @@ class AudioEngine(
                 // M9 ID24: music-change specials switch the score
                 // immediately (no MUSINFO delay); ambient emitters
                 // play their lump positionally when present.
+                // M10 Sovereign: emergence/wail positional, split quiet.
+                is Simulator.Event.SovereignEmerged -> thingPos(sim, e.thingId)?.let { (x, y) ->
+                    playAt("monster.sight.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
+                }
+                is Simulator.Event.SovereignWail -> thingPos(sim, e.thingId)?.let { (x, y) ->
+                    playAt("monster.active.sovereign", sim.tic, listener, x, y, e.thingId)
+                }
+                is Simulator.Event.SovereignSplit -> Unit
                 is Simulator.Event.MusicChange ->
                     e.lump?.let { startMusic(wad, it) }
                 is Simulator.Event.AmbientSound -> {

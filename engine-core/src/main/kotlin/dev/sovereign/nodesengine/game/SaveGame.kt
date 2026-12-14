@@ -64,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 4
+    const val VERSION = 5
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -85,6 +85,7 @@ object SaveCodec {
         w.strSet(save.position.discoveredBranches)
         w.strSet(save.position.completedBranches)
         w.bool(save.position.newGamePlus)
+        w.strSet(save.position.trophies) // v5 (M10)
         w.str(save.mapName); w.i32(save.skill); w.i32(save.seed)
         encodeSnapshot(w, save.snapshot)
         val blobs = if (save.profile == EngineProfile.VANILLA_STRICT) emptyMap() else save.extensionBlobs
@@ -125,9 +126,13 @@ object SaveCodec {
             val branchName = r.str("branch")
             val branch = dev.sovereign.nodesengine.core.Campaign.secretBranches
                 .firstOrNull { it.masterLevel == branchName }
+            val discovered = r.strSet("discovered")
+            val completed = r.strSet("completed")
+            val ngPlus = r.bool("newGamePlus")
+            val trophies = if (version >= 5) r.strSet("trophies") else emptySet()
             val position = CampaignPosition(
-                chapterIndex, mapIndex, branch, r.strSet("discovered"), r.strSet("completed"),
-                r.bool("newGamePlus"),
+                chapterIndex, mapIndex, branch, discovered, completed,
+                ngPlus, trophies,
             )
             val mapName = r.str("mapName"); val skill = r.i32("skill"); val seed = r.i32("seed")
             val snapshot = decodeSnapshot(r, version)
@@ -236,6 +241,8 @@ object SaveCodec {
         w.str(s.currentMusicLump ?: ""); w.bool(s.currentMusicLoop)
         w.bool(s.resetInventoryOnExit)
         w.intList(s.bossActionsFired); w.intList(s.wallScrollerOffsets)
+        // v5 Sovereign fields (M10).
+        w.intList(s.sovereignThings)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -326,6 +333,7 @@ object SaveCodec {
         var resetInventoryOnExit = false
         var bossActionsFired = emptyList<Int>()
         var wallScrollerOffsets = emptyList<Int>()
+        var sovereignThings = emptyList<Int>()
         if (version >= 4) {
             id24Sectors = r.intList("id24Sectors")
             sectorColormaps = r.strList("sectorColormaps")
@@ -336,6 +344,9 @@ object SaveCodec {
             resetInventoryOnExit = r.bool("resetInventoryOnExit")
             bossActionsFired = r.intList("bossActionsFired")
             wallScrollerOffsets = r.intList("wallScrollerOffsets")
+        }
+        if (version >= 5) {
+            sovereignThings = r.intList("sovereignThings")
         }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
@@ -349,7 +360,7 @@ object SaveCodec {
             keyKinds, mbf21Things, weaponFrame, weaponFrameTics,
             id24Sectors, sectorColormaps, id24Things,
             currentMusicLump, currentMusicLoop, resetInventoryOnExit,
-            bossActionsFired, wallScrollerOffsets,
+            bossActionsFired, wallScrollerOffsets, sovereignThings,
         )
     }
 

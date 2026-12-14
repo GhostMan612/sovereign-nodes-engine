@@ -18,6 +18,14 @@ enum class AttackKind {
 
 enum class AmmoType { NONE, BULLETS, SHELLS, ROCKETS, CELLS, FUEL }
 
+/** Sovereign roster behavior (M10): genealogy-defect demons. Behavior
+ *  lives in the simulator, gated on SOVEREIGN_EXTENDED; NONE = every
+ *  vanilla/Boom/MBF21/ID24 definition, inert by construction. */
+enum class SovereignBehavior {
+    NONE, GRAVER, WAILER, BREACHER, TWIN_SHADE, CHAINBREAKER,
+    ARCHIVIST, WARDEN, TRUSTBOUND,
+}
+
 enum class PickupKind { NONE, HEALTH, ARMOR, AMMO, WEAPON, KEY, POWERUP, BACKPACK }
 
 data class ThingDefinition(
@@ -128,6 +136,20 @@ data class ThingDefinition(
     val ambientSound: String = "",
     /** Pickup ammo category (ID24HACKED); -1 = pickupAmmo rules. */
     val pickupAmmoCategory: Int = -1,
+    // ---- M10 Sovereign fields (defaults = inert; behavior gated on
+    // SOVEREIGN_EXTENDED in the simulator) ----
+    val sovereignBehavior: SovereignBehavior = SovereignBehavior.NONE,
+    /** Twin Shade: editor number spawned on death, count, HP percent. */
+    val splitEditor: Int = -1,
+    val splitCount: Int = 0,
+    val splitHealthPercent: Int = 50,
+    /** Trustbound: leash radius around spawn (parcel sector), units. */
+    val anchorRadiusUnits: Int = 0,
+    /** Wailer/Warden aura radius + max aura damage (Warden: 0). */
+    val auraRadiusUnits: Int = 0,
+    val auraDamage: Int = 0,
+    /** Archivist: editor number dropped on death (record pickup). */
+    val recordDropEditor: Int = -1,
 )
 
 data class WeaponDefinition(

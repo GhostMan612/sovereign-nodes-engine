@@ -105,3 +105,9 @@ No KEX, GZDoom/UZDoom, DSDA-Doom, or other GPL Doom source was
 consulted for M9; only the CC0 ID24 specification documentation and
 DoomWiki format/gameplay prose above. No GPL Doom source was
 consulted for any M0-M9 code.
+
+| Sovereign roster grammar (Graver/Wailer/Breacher/Twin Shade/Chainbreaker/Archivist/Warden/Trustbound), named elites, Hell Escalates, NG+ | Glenn design 13-14 Dec 2026 roster doc; numbers original, labeled |
+| Node ingestion concordance shape, kinds never merged, tiers, sealed counted/unnamed, URL refused, 4 MiB | WO-RV contract shape in workspace specs; synthetic only, Mantle untouched |
+| Genealogy director, chapter fixture, trophy case, SNSV v5 | Original to this engine |
+
+No Doom source consulted for M10.

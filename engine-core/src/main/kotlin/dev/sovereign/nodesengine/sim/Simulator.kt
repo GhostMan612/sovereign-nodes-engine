@@ -25,6 +25,7 @@ import dev.sovereign.nodesengine.core.UmapInfoMap
 import dev.sovereign.nodesengine.core.id24FeaturesActive
 import dev.sovereign.nodesengine.core.PickupKind
 import dev.sovereign.nodesengine.core.PrototypeDirector
+import dev.sovereign.nodesengine.core.SovereignBehavior
 import dev.sovereign.nodesengine.core.SpawnAnchor
 import dev.sovereign.nodesengine.core.ThingDefinition
 import dev.sovereign.nodesengine.core.WeaponDefinition
@@ -100,6 +101,11 @@ class Simulator(
      *  MBF21-compat behavior is bit-identical to M8. */
     val id24Active: Boolean get() = id24FeaturesActive(profile, compatLevel)
 
+    /** Sovereign content active only in SOVEREIGN_EXTENDED (M10);
+     *  VANILLA_STRICT is inert regardless of map content. */
+    val sovereignActive: Boolean
+        get() = profile == EngineProfile.SOVEREIGN_EXTENDED
+
     /** Resolve a linedef special: registry first, then generalized
      *  decode; Boom defs are inert unless [boomActive]. */
     /** DEHACKED [PARS] seconds for a map, when a patch applied. */
@@ -155,6 +161,10 @@ class Simulator(
             val lump: String?, val loop: Boolean, val resetToDefault: Boolean,
         ) : Event
         data class AmbientSound(val lump: String, val emitterId: Int) : Event
+        // M10 Sovereign events (playsim-visible, hashed via section).
+        data class SovereignEmerged(val thingId: Int, val type: Int) : Event
+        data class SovereignWail(val thingId: Int) : Event
+        data class SovereignSplit(val thingId: Int, val spawned: Int) : Event
     }
 
     enum class ThingPhase { IDLE, CHASE, PAIN, DEAD, REMOVED, PROJECTILE }
@@ -260,6 +270,11 @@ class Simulator(
         var projOwnerDef: ThingDefinition? = null
         // ---- M9 ID24 runtime state (defaults = inert) ----
         /** Burn damage-over-time remaining (flamethrower/Vassago). */
+        // ---- M10 Sovereign runtime state (defaults = inert) ----
+        /** Behavior state: Graver 0 burrowed/1 emerged; Breacher
+         *  timeline 0/1; Chainbreaker charge tics remaining. */
+        var sovereignState: Int = 0
+        var sovereignTics: Int = 0
         var burnTics: Int = 0
         var burnSourceId: Int = -1
         var projBurnTics: Int = 0
@@ -330,6 +345,9 @@ class Simulator(
     val wallScrollers = mutableListOf<WallScroller>()
     val ambientEmitters = mutableListOf<AmbientEmitter>()
     /** Current music from ID24 music-change specials (M9). */
+    /** True when Sovereign content is in play; gates hash section. */
+    var sovereignStatePresent: Boolean = false
+        private set
     var currentMusicLump: String? = null
         private set
     var currentMusicLoop: Boolean = true
@@ -365,6 +383,7 @@ class Simulator(
                 continue
             }
             if (id24Active && thing.type in 36864..36917) id24StatePresent = true
+            if (sovereignActive && thing.type in 3101..3109) sovereignStatePresent = true
             if (thing.flags and 0x10 != 0) continue // not in single player
             val skillBit = when (skill) { 1, 2 -> 0x01; 3 -> 0x02; else -> 0x04 }
             if (!(thing.flags and skillBit != 0 || thing.flags and 0x07 == 0)) continue
@@ -1886,6 +1905,9 @@ class Simulator(
         val resetInventoryOnExit: Boolean = false,
         val bossActionsFired: List<Int> = emptyList(),
         val wallScrollerOffsets: List<Int> = emptyList(),
+        // M10 Sovereign state (empty/default on pre-M10 saves).
+        /** Per-thing sovereign state+tics (2 ints each). */
+        val sovereignThings: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -1932,6 +1954,7 @@ class Simulator(
         currentMusicLump, currentMusicLoop, resetInventoryOnExit,
         bossActionsFired.sorted(),
         wallScrollers.map { it.offsetRaw },
+        things.flatMap { listOf(it.sovereignState, it.sovereignTics) },
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2071,6 +2094,16 @@ class Simulator(
                 sc.offsetRaw = snap.wallScrollerOffsets[i]
             }
         }
+        if (snap.sovereignThings.size == things.size * 2) {
+            things.forEachIndexed { i, t ->
+                t.sovereignState = snap.sovereignThings[i * 2]
+                t.sovereignTics = snap.sovereignThings[i * 2 + 1]
+                if (sovereignActive &&
+                    t.definition?.sovereignBehavior != null &&
+                    t.definition.sovereignBehavior != SovereignBehavior.NONE
+                ) sovereignStatePresent = true
+            }
+        }
         lastPlayerSector = playerSector
         return true
     }
@@ -2172,6 +2205,14 @@ class Simulator(
                 put(thing.burnTics); put(thing.deadTics)
             }
             put(ambientEmitters.size)
+        }
+        if (sovereignActive && sovereignStatePresent) {
+            // Sovereign section: only when Sovereign content is in
+            // play, so strict/vanilla hashes never move (M10).
+            put(0x5010)
+            for (thing in things) {
+                put(thing.sovereignState); put(thing.sovereignTics)
+            }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
@@ -2324,9 +2365,13 @@ class Simulator(
                         thing.phase == ThingPhase.PROJECTILE
                     ) updateFrameThing(thing)
                 }
-                else -> if (thing.isMonster) {
-                    if (mbf21Active && thing.frameDriven) updateFrameThing(thing)
-                    else updateMonster(thing)
+                else -> {
+                    val skip = sovereignActive && sovereignTick(thing)
+                    if (!skip && thing.isMonster) {
+                        if (mbf21Active && thing.frameDriven) updateFrameThing(thing)
+                        else updateMonster(thing)
+                    }
+                    if (sovereignActive) sovereignPostMove(thing)
                 }
             }
         }
@@ -2338,6 +2383,120 @@ class Simulator(
                 if (!thing.isMonster || thing.flags and 0x08 != 0) continue
                 if (sectorIndexAt(thing.xRaw, thing.yRaw) in heard) wakeThing(thing, -2)
             }
+        }
+    }
+
+    /** M10 Sovereign behavior tick. Returns true to skip normal AI
+     *  this tic (burrowed Graver). All gated by caller. */
+    private fun sovereignTick(thing: ThingState): Boolean {
+        val def = thing.definition ?: return false
+        val distUnits = distRaw(thing.xRaw, thing.yRaw, xRaw, yRaw) shr 16
+        when (def.sovereignBehavior) {
+            SovereignBehavior.GRAVER -> {
+                if (thing.sovereignState == 0) {
+                    thing.solid = false
+                    if (!playerDead && (distUnits < 192 ||
+                            thing.health < def.hitPoints)
+                    ) {
+                        thing.sovereignState = 1
+                        thing.solid = true
+                        thing.targetId = -2
+                        thing.phase = ThingPhase.CHASE
+                        events += Event.SovereignEmerged(thing.id, thing.type)
+                    } else return true
+                }
+            }
+            SovereignBehavior.WAILER -> {
+                if (thing.phase == ThingPhase.CHASE && thing.targetId == -2 &&
+                    !playerDead && def.auraRadiusUnits > 0 &&
+                    distUnits < def.auraRadiusUnits &&
+                    (tic + thing.id) % 105 == 0 &&
+                    lineOfSight(thing.xRaw, thing.yRaw,
+                        thing.zRaw + ((def.height - 8) shl 16),
+                        xRaw, yRaw, zRaw + (41 shl 16))
+                ) {
+                    val dmg = def.auraDamage *
+                        (def.auraRadiusUnits - distUnits) / def.auraRadiusUnits
+                    damagePlayer(maxOf(1, dmg), thing.id)
+                    // Sonic knockback away from the Wailer.
+                    val dx = (xRaw - thing.xRaw).toLong()
+                    val dy = (yRaw - thing.yRaw).toLong()
+                    val d = isqrt((dx shr 16) * (dx shr 16) +
+                        (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+                    momXRaw += (dx / d * 6).toInt()
+                    momYRaw += (dy / d * 6).toInt()
+                    events += Event.SovereignWail(thing.id)
+                }
+            }
+            SovereignBehavior.BREACHER -> {
+                if (thing.phase == ThingPhase.CHASE &&
+                    ++thing.sovereignTics >= 175
+                ) {
+                    thing.sovereignTics = 0
+                    thing.sovereignState = 1 - thing.sovereignState
+                }
+            }
+            SovereignBehavior.CHAINBREAKER -> {
+                if (thing.phase == ThingPhase.CHASE && thing.targetId == -2 &&
+                    !playerDead && distUnits in 96..640 &&
+                    (tic + thing.id * 13) % 140 == 0
+                ) {
+                    chargeAt(thing, xRaw, yRaw, zRaw)
+                    // Breaks formations: nearby monsters shoved aside.
+                    for (other in things) {
+                        if (other === thing || !other.isMonster || !other.alive) continue
+                        val od = distRaw(thing.xRaw, thing.yRaw,
+                            other.xRaw, other.yRaw) shr 16
+                        if (od < 128) {
+                            other.momXRaw += (other.xRaw - thing.xRaw) / 16
+                            other.momYRaw += (other.yRaw - thing.yRaw) / 16
+                        }
+                    }
+                }
+            }
+            SovereignBehavior.ARCHIVIST -> {
+                // Enraged while the player nears a guarded record.
+                val recordNear = things.any {
+                    it.type == def.recordDropEditor && it.alive &&
+                        (distRaw(it.xRaw, it.yRaw, xRaw, yRaw) shr 16) < 160
+                }
+                if (recordNear && thing.attackCooldown > 4) {
+                    thing.attackCooldown = 4
+                }
+            }
+            SovereignBehavior.WARDEN -> {
+                // Consent aura: pushes the player around, never harms.
+                if (!playerDead && def.auraRadiusUnits > 0 &&
+                    distUnits < def.auraRadiusUnits
+                ) {
+                    val dx = (xRaw - thing.xRaw).toLong()
+                    val dy = (yRaw - thing.yRaw).toLong()
+                    val d = isqrt((dx shr 16) * (dx shr 16) +
+                        (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+                    momXRaw += (dx / d * 4).toInt()
+                    momYRaw += (dy / d * 4).toInt()
+                }
+            }
+            else -> Unit
+        }
+        return false
+    }
+
+    /** Trustbound leash: never leaves its parcel radius (M10). */
+    private fun sovereignPostMove(thing: ThingState) {
+        val def = thing.definition ?: return
+        if (def.sovereignBehavior != SovereignBehavior.TRUSTBOUND ||
+            def.anchorRadiusUnits <= 0 || !thing.alive
+        ) return
+        val dx = ((thing.xRaw - thing.spawnXRaw).toLong() shr 16)
+        val dy = ((thing.yRaw - thing.spawnYRaw).toLong() shr 16)
+        val dist = isqrt(dx * dx + dy * dy)
+        if (dist > def.anchorRadiusUnits) {
+            thing.xRaw = thing.spawnXRaw +
+                (dx * def.anchorRadiusUnits / dist shl 16).toInt()
+            thing.yRaw = thing.spawnYRaw +
+                (dy * def.anchorRadiusUnits / dist shl 16).toInt()
+            thing.momXRaw = 0; thing.momYRaw = 0
         }
     }
 
@@ -2444,7 +2603,12 @@ class Simulator(
             }
         }
         if (canAttack && sees) {
-            when (def.attackKind) {
+            // Contract Breacher timeline 1: charge pattern (M10).
+            val effectiveKind = if (sovereignActive &&
+                def.sovereignBehavior == SovereignBehavior.BREACHER &&
+                thing.sovereignState == 1
+            ) AttackKind.CHARGE else def.attackKind
+            when (effectiveKind) {
                 AttackKind.MELEE, AttackKind.EXPLODE -> {
                     if (dist <= meleeReach) {
                         monsterMelee(thing, def)
@@ -2659,7 +2823,8 @@ class Simulator(
         val pellets = if (thing.type in 36864..36917 && !id24Active) 1
             else def.hitscanPellets.coerceAtLeast(1)
         val perPellet = maxOf(5, def.missileDamage / pellets)
-        val hitChance = (115 - dist / 5).coerceIn(20, 125)
+        var hitChance = (115 - dist / 5).coerceIn(20, 125)
+        if (thing.eliteGraft == "Sniper") hitChance = minOf(125, hitChance + 30)
         repeat(pellets) {
             if (rngPlaysim.nextByte() < hitChance) {
                 damageTarget(thing.targetId, rollDamage(perPellet), thing.id)
@@ -2701,8 +2866,9 @@ class Simulator(
                         fromX = thing.xRaw, fromY = thing.yRaw,
                         fromZ = thing.zRaw + ((def.height - 16) shl 16),
                         targetX = tx, targetY = ty, targetZ = tz + (32 shl 16),
-                        speedUnits = (if (mbf21Active && skill >= 5 &&
-                            def.fastSpeed > 0) def.fastSpeed else def.missileSpeed)
+                        speedUnits = ((if (mbf21Active && skill >= 5 &&
+                            def.fastSpeed > 0) def.fastSpeed else def.missileSpeed) *
+                            if (thing.eliteGraft == "Sniper") 3 else 2 / 2)
                             .coerceAtLeast(1),
                         damage = rollDamage(def.missileDamage),
                         ownerId = thing.id,
@@ -2742,6 +2908,11 @@ class Simulator(
         if (def.flying) thing.zRaw += 24 shl 16
         thing.eliteGraft = elite
         thing.splitDone = split
+        if (sovereignActive && def.sovereignBehavior != SovereignBehavior.NONE) {
+            sovereignStatePresent = true
+            // Director/fixture spawns arrive emerged, not burrowed.
+            if (def.sovereignBehavior == SovereignBehavior.GRAVER) thing.sovereignState = 1
+        }
         if (elite != null) thing.health = def.hitPoints * 3 / 2
         if (mbf21Active) {
             thing.friendly = def.friendly
@@ -3066,17 +3237,28 @@ class Simulator(
                 thing.id,
             )
         }
-        // Twin Shade splits once into two weaker copies.
-        if (thing.type == 3104 && !thing.splitDone) {
-            repeat(2) { i ->
+        // Twin Shade splits once into weaker copies (M10, data-driven;
+        // gated so VANILLA_STRICT never splits).
+        if (sovereignActive && def != null && def.splitCount > 0 &&
+            def.splitEditor > 0 && !thing.splitDone
+        ) {
+            var spawned = 0
+            repeat(def.splitCount) { i ->
                 spawnMonster(
-                    3104, thing.xRaw + ((i * 48 - 24) shl 16), thing.yRaw,
+                    def.splitEditor,
+                    thing.xRaw + ((i * 48 - 24) shl 16), thing.yRaw,
                     elite = null, split = true,
                 )?.also {
-                    it.health = (def?.hitPoints ?: 120) / 2
+                    it.health = def.hitPoints * def.splitHealthPercent / 100
                     it.targetId = -2; it.phase = ThingPhase.CHASE
+                    spawned++
                 }
             }
+            if (spawned > 0) events += Event.SovereignSplit(thing.id, spawned)
+        }
+        // Hollow Archivist drops the record it guarded (M10).
+        if (sovereignActive && def != null && def.recordDropEditor > 0) {
+            dropPickup(def.recordDropEditor, thing)
         }
         // Dropped ammo from former humans (documented). ID24HACKED
         // dropped-item override wins at ID24 compat (M9).

@@ -91,6 +91,9 @@ data class CampaignPosition(
     val discoveredBranches: Set<String> = emptySet(),
     val completedBranches: Set<String> = emptySet(),
     val newGamePlus: Boolean = false,
+    /** Named-elite trophy kills (M10): finale champions + branch
+     *  wardens, Glenn 14 Dec named elites everywhere. */
+    val trophies: Set<String> = emptySet(),
 ) {
     val chapter get() = Campaign.chapters[chapterIndex]
     /** Normal finale: E#M8 / MAP30 (secret maps sit after it in lump order). */
@@ -134,6 +137,21 @@ data class CampaignPosition(
         branch != null -> "Warden of ${branch.masterLevel}"
         isFinaleMap -> "Champion of ${chapter.title}"
         else -> null
+    }
+
+    /** Record the current map's named-elite kill, if any (M10 hook:
+     *  host calls on elite death; finale/branch only). */
+    fun recordNamedEliteKill(): CampaignPosition {
+        val name = namedElite() ?: return this
+        return copy(trophies = trophies + name)
+    }
+
+    /** Trophy case for chapter select: every finale champion and
+     *  branch warden, claimed or not, never hidden. */
+    fun trophyCase(): List<Pair<String, Boolean>> {
+        val names = Campaign.chapters.map { "Champion of ${it.title}" } +
+            Campaign.secretBranches.map { "Warden of ${it.masterLevel}" }
+        return names.map { it to (it in trophies) }
     }
 }
 
