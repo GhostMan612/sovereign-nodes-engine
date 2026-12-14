@@ -68,5 +68,19 @@ and a code-complete Android shell (Compose/SurfaceView/SAF/touch/
 gamepad/DataStore) that is NOT compiled on the VM (no Android SDK;
 laptop/device leg in `docs/phase01/ANDROID-LAPTOP-LEG.md`).
 Headless Freedoom E1M1->E1M2 campaign run verified with carryover.
-No sound/music yet (M5). Verification:
-`docs/phase01/M4-VERIFICATION.md`.
+Verification: `docs/phase01/M4-VERIFICATION.md`.
+
+## Phase 01 — M5 (sound + music)
+M5 makes it audible (D3 decided B, Glenn 14 Dec 2026: pluggable
+voices, clean-room OPL+GENMIDI later): positional SFX from DS*
+lumps (DMX parser, priority channel stealing, singular sounds,
+distance/pan model), MUS + Standard MIDI sequencer (Freedoom ships
+MIDI, commercial IWADs MUS — both play) with designed FM voices and
+synthesized drums behind a voice-bank interface, map->music catalog,
+music/SFX volume + mute/pause settings, Android AudioTrack sink
+(ring-buffer writer thread, audio focus; code-complete, NOT
+compiled — no SDK on VM) and optional desktop viewer sound.
+Audio is cosmetic: playsim hashes identical with audio on/off,
+proven in tests and the Freedoom E1M1 audio run. Every render
+passes a soft limiter at the fleet -1.5 dBTP ceiling. Verification:
+`docs/phase01/M5-VERIFICATION.md`.

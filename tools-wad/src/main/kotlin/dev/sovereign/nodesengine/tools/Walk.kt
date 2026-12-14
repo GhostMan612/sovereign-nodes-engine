@@ -1,5 +1,7 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.audio.AudioEngine
+import dev.sovereign.nodesengine.audio.WavEncoder
 import dev.sovereign.nodesengine.core.EngineRegistries
 import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
@@ -50,6 +52,10 @@ object Walk {
         val kills: Int = 0, val totalMonsters: Int = 0,
         val health: Int = 100, val items: Int = 0, val secrets: Int = 0,
         val skill: Int = 4,
+        // M5: populated only when an AudioEngine is passed to walk().
+        val soundLog: List<String> = emptyList(),
+        val audioWav: ByteArray = ByteArray(0),
+        val audioPeak: Float = 0f,
     )
 
     sealed interface Outcome {
@@ -62,7 +68,7 @@ object Walk {
         SovereignContent.registerInto(it)
     }
 
-    fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42): Outcome {
+    fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null): Outcome {
         val wad = when (val r = WadParser.parse(wadBytes)) {
             is WadResult.Err -> return Outcome.Err("WAD parse error: ${r.error}")
             is WadResult.Ok -> r.wad
@@ -82,9 +88,16 @@ object Walk {
         val pngs = LinkedHashMap<String, ByteArray>()
         val log = StringBuilder()
 
+        val audioFrames = mutableListOf<FloatArray>()
         fun step(cmd: TicCmd) {
             cmds += cmd.clamped()
             sim.tick(cmd)
+            if (audio != null) {
+                // M5 cosmetic: drain events + render one tic of audio
+                // (44100/35 = 1260 frames). Never feeds back into sim.
+                audio.consumeSimEvents(sim)
+                audioFrames += audio.render(audio.sampleRate / Simulator.TICS_PER_SECOND)
+            }
         }
         fun markFrame(name: String) {
             val frame = Renderer.render(sim.toMapData(), graphics, sim.camera())
@@ -243,6 +256,17 @@ object Walk {
                 sim.events.map { it.toString() }, sim.xUnits, sim.yUnits, sim.zUnits,
                 sim.killCount, sim.totalMonsters, sim.health, sim.itemCount, sim.secretCount,
                 skill,
+                soundLog = audio?.eventLog?.map {
+                    "tic=${it.tic} ${it.logical} gain=${"%.3f".format(it.gain)} " +
+                        "pan=${"%.3f".format(it.pan)}${if (it.missing) " MISSING" else ""}"
+                } ?: emptyList(),
+                audioWav = if (audio != null) WavEncoder.encode(
+                    FloatArray(audioFrames.sumOf { it.size }).also { all ->
+                        var at = 0
+                        for (chunk in audioFrames) { chunk.copyInto(all, at); at += chunk.size }
+                    }, audio.sampleRate) else ByteArray(0),
+                audioPeak = audioFrames.maxOfOrNull { chunk ->
+                    chunk.maxOfOrNull { kotlin.math.abs(it) } ?: 0f } ?: 0f,
             ),
             pngs,
         )

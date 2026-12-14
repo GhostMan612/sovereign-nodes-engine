@@ -50,4 +50,12 @@
 | Campaign order, branch overlay, toll band, NG+, dual-mode flavors | Glenn's locked design decisions, 13-14 Dec 2026 |
 | SNSV save format, 3x5 HUD font, menu/state machine, Android shell | Original to this engine |
 
-No GPL Doom source was consulted for any M0, M1, M2, M3, or M4 code.
+| DMX sound lump layout (u16 format=3, u16 rate, u32 count, unsigned 8-bit samples), DS* lump naming | Unofficial Doom Specs sound section; DoomWiki sound lump articles |
+| MUS format (header, event types, base-128 delays, controller numbers, percussion channel 15) | DoomWiki MUS article (format prose); 140 ticks/sec delay rate labeled approximation |
+| Standard MIDI File (MThd/MTrk, VLQ, running status, meta tempo, GM percussion notes) | SMF specification (general format documentation) |
+| D_E#M# / Doom II D_ music lump naming table | DoomWiki music lump articles (names only) |
+| Positional attenuation/pan curve, channel stealing, singular sounds | Original to this engine; documented approximation, labeled in code |
+| Simple FM voice parameters + synthesized drums (B voices, D3) | Original design; no GENMIDI data read. OPL+GENMIDI bank is a later milestone behind the same interface |
+| True-peak ceiling -1.5 dBTP | Fleet Audio D2 pin (Glenn, 9 Dec 2026); soft limiter original |
+
+No GPL Doom source was consulted for any M0, M1, M2, M3, M4, or M5 code.

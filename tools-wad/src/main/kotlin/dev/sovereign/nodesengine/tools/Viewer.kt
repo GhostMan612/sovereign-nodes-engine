@@ -1,5 +1,8 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.audio.AudioEngine
+import dev.sovereign.nodesengine.audio.AudioSettings
+import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.game.Automap
 import dev.sovereign.nodesengine.game.AutomapState
 import dev.sovereign.nodesengine.game.Hud
@@ -47,6 +50,18 @@ fun viewMain(args: Array<String>) {
     }
     val graphics = Graphics(wad)
     val sim = Simulator(map, Walk.registries(), seed = 42)
+    // M5 desktop sound (optional): javax.sound line if available,
+    // M toggles mute. Headless/no-device = silent, never fatal.
+    val audio = AudioEngine(wad)
+    MusicCatalog.lumpForMap(args[2])?.let { audio.startMusic(wad, it) }
+    val soundLine = runCatching {
+        val format = javax.sound.sampled.AudioFormat(
+            audio.sampleRate.toFloat(), 16, 2, true, false)
+        javax.sound.sampled.AudioSystem.getSourceDataLine(format).apply {
+            open(format, audio.sampleRate); start()
+        }
+    }.getOrNull()
+    var muted = false
     val keys = mutableSetOf<Int>()
     val automapState = AutomapState()
     var showAutomap = false
@@ -61,7 +76,7 @@ fun viewMain(args: Array<String>) {
                 g.drawImage(image, 0, 0, width, height, null)
             }
         }
-        val frame = JFrame("Sovereign Nodes Engine — dev viewer (${args[2]}) WASD move, Q/E turn, F use, Space fire, 1-7 weapons, Tab automap, P pause")
+        val frame = JFrame("Sovereign Nodes Engine — dev viewer (${args[2]}) WASD move, Q/E turn, F use, Space fire, 1-7 weapons, Tab automap, P pause, M mute")
         frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
         frame.add(panel)
         frame.pack()
@@ -77,6 +92,7 @@ fun viewMain(args: Array<String>) {
                     KeyEvent.VK_EQUALS -> automapState.zoomIn()
                     KeyEvent.VK_MINUS -> automapState.zoomOut()
                     KeyEvent.VK_G -> automapState.grid = !automapState.grid
+                    KeyEvent.VK_M -> muted = !muted
                 }
             }
             override fun keyReleased(e: KeyEvent) { keys -= e.keyCode }
@@ -107,7 +123,20 @@ fun viewMain(args: Array<String>) {
             for (slot in 1..7) {
                 if (KeyEvent.VK_0 + slot in keys) buttons = buttons or TicCmd.weaponButton(slot)
             }
-            if (!paused) sim.tick(TicCmd(forward, side, turn, buttons))
+            if (!paused) {
+                sim.tick(TicCmd(forward, side, turn, buttons))
+                audio.settings = AudioSettings(muted = muted)
+                audio.consumeSimEvents(sim)
+                val block = audio.render(audio.sampleRate / Simulator.TICS_PER_SECOND)
+                soundLine?.let { line ->
+                    val pcm = ByteArray(block.size * 2)
+                    block.forEachIndexed { i, v ->
+                        val sample = (v.coerceIn(-1f, 1f) * 32767f).toInt()
+                        pcm[i * 2] = sample.toByte(); pcm[i * 2 + 1] = (sample shr 8).toByte()
+                    }
+                    if (line.available() >= pcm.size) line.write(pcm, 0, pcm.size)
+                }
+            }
             val fb = if (showAutomap) {
                 FrameBuffer().also { Automap.draw(it, sim, automapState) }
             } else {

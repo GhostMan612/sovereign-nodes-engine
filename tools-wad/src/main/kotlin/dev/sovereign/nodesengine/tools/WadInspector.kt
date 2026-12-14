@@ -50,6 +50,10 @@ fun main(args: Array<String>) {
         campaignMain(args)
         return
     }
+    if (args.isNotEmpty() && args[0] == "audio") {
+        audioMain(args)
+        return
+    }
     if (args.isNotEmpty() && args[0] == "view") {
         viewMain(args)
         return
@@ -60,6 +64,7 @@ fun main(args: Array<String>) {
         println("       tools-wad walk <file.wad> <map> <script.txt> <outdir>")
         println("       tools-wad view <file.wad> <map>   (desktop dev viewer)")
         println("       tools-wad campaign <file.wad> <script.txt> <outdir>")
+        println("       tools-wad audio <file.wad> <map> <script.txt> <outdir>")
         return
     }
     for (path in args) {

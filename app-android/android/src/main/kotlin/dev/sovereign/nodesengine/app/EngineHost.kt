@@ -1,5 +1,8 @@
 package dev.sovereign.nodesengine.app
 
+import dev.sovereign.nodesengine.audio.AudioEngine
+import dev.sovereign.nodesengine.audio.AudioSettings
+import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.core.CampaignSettings
 import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
@@ -51,6 +54,13 @@ class EngineHost(
     var status: String = "No WAD loaded"
         private set
 
+    /** M5 audio: cosmetic, drained per tic, rendered to sink blocks. */
+    var audio: AudioEngine? = null
+        private set
+    val audioSink = AudioTrackSink()
+    var audioSettings: AudioSettings = AudioSettings()
+        set(value) { field = value; audio?.settings = value }
+
     private var accumulatorNanos: Long = 0
     private var lastFrameNanos: Long = 0
     @Volatile var paused: Boolean = false
@@ -70,6 +80,7 @@ class EngineHost(
             is WadResult.Ok -> {
                 wad = result.wad
                 graphics = Graphics(result.wad)
+                audio = AudioEngine(result.wad, audioSettings)
                 status = "WAD loaded: ${result.wad.lumps.size} lumps"
                 true
             }
@@ -97,6 +108,10 @@ class EngineHost(
                     carry.ammo, carry.weapons, carry.currentWeapon,
                 )
                 sim = simulator
+                // M5: map music from catalog (MUSINFO-shaped overrides later).
+                MusicCatalog.lumpForMap(mapName)?.let { lump ->
+                    audio?.startMusic(currentWad, lump)
+                }
                 status = "Playing $mapName"
                 true
             }
@@ -129,6 +144,15 @@ class EngineHost(
                 GamePhase.PLAYING, GamePhase.AUTOMAP -> {
                     val simulator = sim ?: break
                     simulator.tick(input())
+                    // M5 cosmetic drain + one tic of audio to the sink
+                    // (queue drops rather than stalling pacing).
+                    audio?.let { engine ->
+                        engine.settings = audioSettings.copy(
+                            paused = shell.phase == GamePhase.PAUSED)
+                        engine.consumeSimEvents(simulator)
+                        engine.renderToSink(
+                            engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
+                    }
                     if (simulator.levelComplete) {
                         shell.onLevelComplete(simulator)
                     }

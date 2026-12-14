@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -63,10 +64,17 @@ private val android.content.Context.dataStore by preferencesDataStore(name = "se
 class MainActivity : ComponentActivity() {
     private lateinit var host: EngineHost
     private val input = InputState()
+    private var audioFocus: AudioFocusHandler? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         host = EngineHost(filesDir)
+        // M5: audio focus loss pauses audio (not sim); gain resumes.
+        audioFocus = AudioFocusHandler(this) { gained ->
+            host.audioSettings = host.audioSettings.copy(paused = !gained)
+        }
+        audioFocus?.request()
+        host.audioSink.start()
         // Public flavor: Freedoom campaign pack if bundled/imported;
         // personal flavor WADs arrive only via SAF on the owner's device.
         val bundled = File(filesDir, "wads/freedoom1.wad")
@@ -78,12 +86,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (::host.isInitialized) host.paused = true
+        if (::host.isInitialized) {
+            host.paused = true
+            host.audioSettings = host.audioSettings.copy(paused = true)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::host.isInitialized) host.paused = false
+        if (::host.isInitialized) {
+            host.paused = false
+            audioFocus?.request()
+            host.audioSettings = host.audioSettings.copy(paused = false)
+        }
+    }
+
+    override fun onDestroy() {
+        if (::host.isInitialized) host.audioSink.stop()
+        audioFocus?.abandon()
+        super.onDestroy()
     }
 
     /** SAF import: copy picked WAD into app-private filesDir/wads/. */
@@ -223,6 +244,11 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
             val prefs = context.dataStore.data.first()
             val skill = prefs[intPreferencesKey("skill")] ?: 3
             val door = prefs[stringPreferencesKey("door")] ?: "CAMPAIGN"
+            // M5 volumes persisted alongside skill/door.
+            host.audioSettings = host.audioSettings.copy(
+                musicVolume = (prefs[floatPreferencesKey("musicVolume")] ?: 0.8f).toDouble(),
+                sfxVolume = (prefs[floatPreferencesKey("sfxVolume")] ?: 0.9f).toDouble(),
+            )
             host.shell.config = host.shell.config.copy(
                 skill = skill,
                 door = runCatching {
@@ -234,10 +260,15 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
     }
 }
 
-suspend fun saveSettings(context: android.content.Context, skill: Int, door: String) {
+suspend fun saveSettings(
+    context: android.content.Context, skill: Int, door: String,
+    musicVolume: Float = 0.8f, sfxVolume: Float = 0.9f,
+) {
     context.dataStore.edit { prefs ->
         prefs[intPreferencesKey("skill")] = skill
         prefs[stringPreferencesKey("door")] = door
+        prefs[floatPreferencesKey("musicVolume")] = musicVolume
+        prefs[floatPreferencesKey("sfxVolume")] = sfxVolume
     }
 }
 
