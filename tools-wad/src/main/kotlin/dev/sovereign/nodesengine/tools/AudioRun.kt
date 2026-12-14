@@ -1,6 +1,8 @@
 package dev.sovereign.nodesengine.tools
 
 import dev.sovereign.nodesengine.audio.AudioEngine
+import dev.sovereign.nodesengine.audio.AudioSettings
+import dev.sovereign.nodesengine.audio.MusicBankKind
 import dev.sovereign.nodesengine.audio.Limiter
 import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.audio.ScoreParser
@@ -22,7 +24,7 @@ import java.security.MessageDigest
  */
 fun audioMain(args: Array<String>) {
     if (args.size < 5) {
-        println("usage: tools-wad audio <file.wad> <map> <script.txt> <outdir>")
+        println("usage: tools-wad audio <file.wad> <map> <script.txt> <outdir> [opl]")
         return
     }
     val wadBytes = File(args[1]).readBytes()
@@ -34,8 +36,12 @@ fun audioMain(args: Array<String>) {
         is WadResult.Ok -> r.wad
     }
 
+    // M6: optional 6th arg "opl" runs SFX+music through OPL bank;
+    // A/B music hashes for both banks are always printed/written.
+    val useOpl = args.getOrNull(5) == "opl"
+    val bankKind = if (useOpl) MusicBankKind.OPL else MusicBankKind.SIMPLE_FM
     val off = Walk.walk(wadBytes, mapName, script)
-    val engine = AudioEngine(wad)
+    val engine = AudioEngine(wad, AudioSettings(musicBank = bankKind))
     val musicLump = MusicCatalog.lumpForMap(mapName)
     val musicStarted = musicLump != null && engine.startMusic(wad, musicLump)
     val on = Walk.walk(wadBytes, mapName, script, audio = engine)
@@ -57,24 +63,37 @@ fun audioMain(args: Array<String>) {
         val data = wad.lump(musicLump)?.data
         val score = data?.let { (ScoreParser.parse(it) as? ScoreResult.Ok)?.score }
         if (score != null) {
-            val musicEngine = AudioEngine(wad)
-            musicEngine.startMusic(wad, musicLump)
-            val frames = musicEngine.sampleRate * 10
-            val rendered = FloatArray(frames * 2)
-            var done = 0
-            while (done < frames) {
-                val n = minOf(1260, frames - done)
-                musicEngine.render(n).copyInto(rendered, done * 2)
-                done += n
+            fun renderMusic(kind: MusicBankKind): Triple<ByteArray, Float, String> {
+                val e = AudioEngine(wad, AudioSettings(musicBank = kind))
+                e.startMusic(wad, musicLump)
+                val frames = e.sampleRate * 10
+                val rendered = FloatArray(frames * 2)
+                var done = 0
+                while (done < frames) {
+                    val n = minOf(1260, frames - done)
+                    e.render(n).copyInto(rendered, done * 2)
+                    done += n
+                }
+                val wav = WavEncoder.encode(rendered, e.sampleRate)
+                return Triple(wav, rendered.maxOf { kotlin.math.abs(it) },
+                    e.activeMusicBankName)
             }
-            val wav = WavEncoder.encode(rendered, musicEngine.sampleRate)
-            File(outDir, "music.wav").writeBytes(wav)
-            val peak = rendered.maxOf { kotlin.math.abs(it) }
+            val (wavB, peakB, nameB) = renderMusic(MusicBankKind.SIMPLE_FM)
+            val (wavOpl, peakOpl, nameOpl) = renderMusic(MusicBankKind.OPL)
+            File(outDir, "music.wav").writeBytes(if (useOpl) wavOpl else wavB)
+            File(outDir, "music-b.wav").writeBytes(wavB)
+            File(outDir, "music-opl.wav").writeBytes(wavOpl)
+            val peak = if (useOpl) peakOpl else peakB
             musicInfo = "music: $musicLump format=${score.format} " +
                 "duration=${"%.1f".format(score.durationSeconds)}s " +
                 "events=${score.events.size} channels=${score.channelsUsed} " +
-                "render10sSha256=${sha(wav)} peak=${"%.4f".format(peak)} " +
-                "(${ "%.2f".format(Limiter.peakDbfs(peak)) } dBFS) loops=${musicEngine.music.loops}"
+                "genMidi=${engine.oplAvailable} selectedBank=${engine.activeMusicBankName} " +
+                "render10sSha256=${sha(if (useOpl) wavOpl else wavB)} " +
+                "peak=${"%.4f".format(peak)} " +
+                "(${ "%.2f".format(Limiter.peakDbfs(peak)) } dBFS)\n" +
+                "musicAB: B[$nameB] sha256=${sha(wavB)} peak=${"%.4f".format(peakB)} " +
+                "OPL[$nameOpl] sha256=${sha(wavOpl)} peak=${"%.4f".format(peakOpl)} " +
+                "ceiling=${Limiter.CEILING}"
         } else {
             musicInfo = "music: $musicLump present but unparseable/missing"
         }
@@ -82,6 +101,7 @@ fun audioMain(args: Array<String>) {
 
     val (dsTotal, dsOk) = engine.bank.census()
     println("dsLumps: $dsOk/$dsTotal parseable")
+    println("genMidiAvailable=${engine.oplAvailable} bank=${engine.activeMusicBankName}")
     println(musicInfo)
     println("musicStarted=$musicStarted")
     println("soundEvents: ${onResult.soundLog.size} " +

@@ -248,6 +248,11 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
             host.audioSettings = host.audioSettings.copy(
                 musicVolume = (prefs[floatPreferencesKey("musicVolume")] ?: 0.8f).toDouble(),
                 sfxVolume = (prefs[floatPreferencesKey("sfxVolume")] ?: 0.9f).toDouble(),
+                // M6 B/OPL bank; OPL falls back to B without GENMIDI.
+                musicBank = runCatching {
+                    dev.sovereign.nodesengine.audio.MusicBankKind.valueOf(
+                        prefs[stringPreferencesKey("musicBank")] ?: "SIMPLE_FM")
+                }.getOrDefault(dev.sovereign.nodesengine.audio.MusicBankKind.SIMPLE_FM),
             )
             host.shell.config = host.shell.config.copy(
                 skill = skill,

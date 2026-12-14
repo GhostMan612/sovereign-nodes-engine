@@ -24,12 +24,17 @@ import kotlin.math.tanh
  * [Limiter] on every rendered frame before any sink sees it.
  */
 
+/** Music voice bank selection (M6): B designed voices or OPL+GENMIDI. */
+enum class MusicBankKind { SIMPLE_FM, OPL }
+
 data class AudioSettings(
     val musicVolume: Double = 0.8,
     val sfxVolume: Double = 0.9,
     val muted: Boolean = false,
     /** Pause/focus-loss: render silence, freeze music position. */
     val paused: Boolean = false,
+    /** M6: OPL falls back to SIMPLE_FM when the WAD has no GENMIDI. */
+    val musicBank: MusicBankKind = MusicBankKind.SIMPLE_FM,
 ) {
     fun clamped(): AudioSettings = copy(
         musicVolume = musicVolume.coerceIn(0.0, 1.0),
@@ -223,6 +228,28 @@ class SoundBank(private val wad: WadFile?) {
             d("monster.death.spider", "DSSPIDTH", 95),
             d("monster.death.generic", "DSPODTH2", 71, listOf("DSBGDTH1"), pitch = 0.06),
             d("director.wave", "DSTELEPT", 80),
+            // M6 door/platform/pain/active (documented lump names;
+            // generic fallbacks where a group has no own lump).
+            d("door.blaze-open", "DSBDOPN", 62, listOf("DSDOROPN")),
+            d("door.blaze-close", "DSBDCLS", 57, listOf("DSDORCLS")),
+            d("platform.start", "DSPSTART", 58),
+            d("platform.move", "DSSTNMOV", 52, singular = true),
+            d("monster.pain.zombie", "DSPOPAIN", 74, pitch = 0.05),
+            d("monster.pain.imp", "DSDMPAIN", 74, listOf("DSPOPAIN"), pitch = 0.05),
+            d("monster.pain.demon", "DSDMPAIN", 75, pitch = 0.04),
+            d("monster.pain.generic", "DSPOPAIN", 72, pitch = 0.05),
+            d("monster.active.zombie", "DSPOSACT", 66, pitch = 0.06),
+            d("monster.active.imp", "DSBGACT", 66, pitch = 0.06),
+            d("monster.active.demon", "DSDMACT", 67, pitch = 0.05),
+            d("monster.active.generic", "DSPOSACT", 64, listOf("DSBGACT"), pitch = 0.06),
+            d("monster.pain.baron", "DSDMPAIN", 76, listOf("DSPOPAIN")),
+            d("monster.pain.caco", "DSDMPAIN", 74, listOf("DSPOPAIN")),
+            d("monster.pain.cyber", "DSDMPAIN", 80, listOf("DSPOPAIN")),
+            d("monster.pain.spider", "DSDMPAIN", 80, listOf("DSPOPAIN")),
+            d("monster.active.baron", "DSDMACT", 70, listOf("DSPOSACT")),
+            d("monster.active.caco", "DSBGACT", 68, listOf("DSPOSACT")),
+            d("monster.active.cyber", "DSDMACT", 74, listOf("DSPOSACT")),
+            d("monster.active.spider", "DSDMACT", 74, listOf("DSPOSACT")),
         )
     }
 }
@@ -353,6 +380,27 @@ class AudioEngine(
     val bank = SoundBank(wad)
     val mixer = Mixer(sampleRate)
     val music = MusicPlayer(sampleRate)
+    /** M6: parsed GENMIDI if the WAD carries one (typed error kept). */
+    val genMidi: GenMidiResult? = GenMidiParser.fromWad(wad)
+    val oplAvailable: Boolean get() = genMidi is GenMidiResult.Ok
+    private var activeBankKind: MusicBankKind = MusicBankKind.SIMPLE_FM
+    val activeMusicBankName: String get() = music.voiceBank.name
+
+    /** Apply settings.musicBank; OPL without GENMIDI falls back to
+     *  B voices (never silent-by-accident). Switching stops current
+     *  notes (documented) but keeps score position. */
+    fun applyMusicBankSelection() {
+        val wanted = if (settings.musicBank == MusicBankKind.OPL && oplAvailable)
+            MusicBankKind.OPL else MusicBankKind.SIMPLE_FM
+        if (wanted == activeBankKind) return
+        music.voiceBank.allNotesOff()
+        music.voiceBank = when (wanted) {
+            MusicBankKind.OPL -> OplVoiceBank(
+                (genMidi as GenMidiResult.Ok).bank, sampleRate)
+            MusicBankKind.SIMPLE_FM -> SimpleFmVoiceBank()
+        }
+        activeBankKind = wanted
+    }
     private val rng = DeterministicRng(seed) // cosmetic only, never sim
     val eventLog = mutableListOf<SoundEvent>()
     private var drainedEvents = 0
@@ -404,6 +452,34 @@ class AudioEngine(
                 is Simulator.Event.SecretFound -> play("secret", sim.tic)
                 is Simulator.Event.LevelComplete -> play("level.complete", sim.tic)
                 is Simulator.Event.DirectorWave -> play("director.wave", sim.tic)
+                is Simulator.Event.DoorMoving -> {
+                    val logical = when {
+                        e.blaze && e.opening -> "door.blaze-open"
+                        e.blaze -> "door.blaze-close"
+                        e.opening -> "door.open"
+                        else -> "door.close"
+                    }
+                    val center = sim.sectorCenterUnits(e.sector)
+                    if (center != null) playAt(logical, sim.tic, listener,
+                        center.first, center.second, sourceId = e.sector)
+                    else play(logical, sim.tic, gain = 0.8)
+                }
+                is Simulator.Event.PlatformMoving -> {
+                    val center = sim.sectorCenterUnits(e.sector)
+                    if (center != null) {
+                        playAt("platform.start", sim.tic, listener,
+                            center.first, center.second, sourceId = e.sector)
+                        playAt("platform.move", sim.tic, listener,
+                            center.first, center.second, sourceId = e.sector)
+                    } else play("platform.start", sim.tic, gain = 0.8)
+                }
+                is Simulator.Event.MonsterPain -> thingPos(sim, e.thingId)?.let { (x, y) ->
+                    playAt("monster.pain.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
+                }
+                is Simulator.Event.MonsterActive -> thingPos(sim, e.thingId)?.let { (x, y) ->
+                    playAt("monster.active.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
+                }
+                is Simulator.Event.PlayerPain -> play("player.pain", sim.tic)
             }
         }
     }
@@ -414,6 +490,8 @@ class AudioEngine(
     /** Editor number -> sound group (documented roster; subset with
      *  generic fallback for ID24/Sovereign types). */
     private fun monsterGroup(type: Int): String = when (type) {
+        // pain/active definitions exist for zombie/imp/demon/generic;
+        // other groups fall back through SoundBank definitions below.
         3004, 9, 84 -> "zombie"          // former human/sergeant/chaingunner
         3001 -> "imp"
         3002, 58 -> "demon"              // demon/spectre
@@ -424,12 +502,16 @@ class AudioEngine(
         else -> "generic"
     }
 
-    fun startMusic(wad: WadFile?, lump: String): Boolean = music.load(wad, lump)
+    fun startMusic(wad: WadFile?, lump: String): Boolean {
+        applyMusicBankSelection()
+        return music.load(wad, lump)
+    }
     fun stopMusic() = music.stop()
 
     /** Render one block: music + SFX summed, volumes, mute/pause,
      *  limiter last. Paused/muted = silence and music frozen. */
     fun render(frames: Int): FloatArray {
+        applyMusicBankSelection()
         val s = settings.clamped()
         if (s.muted || s.paused) return FloatArray(frames * 2)
         val out = FloatArray(frames * 2)

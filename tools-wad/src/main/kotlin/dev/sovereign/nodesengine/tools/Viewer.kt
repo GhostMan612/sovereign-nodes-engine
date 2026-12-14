@@ -2,6 +2,7 @@ package dev.sovereign.nodesengine.tools
 
 import dev.sovereign.nodesengine.audio.AudioEngine
 import dev.sovereign.nodesengine.audio.AudioSettings
+import dev.sovereign.nodesengine.audio.MusicBankKind
 import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.game.Automap
 import dev.sovereign.nodesengine.game.AutomapState
@@ -62,6 +63,7 @@ fun viewMain(args: Array<String>) {
         }
     }.getOrNull()
     var muted = false
+    var oplBank = false // M6: O key toggles B/OPL music bank
     val keys = mutableSetOf<Int>()
     val automapState = AutomapState()
     var showAutomap = false
@@ -93,6 +95,7 @@ fun viewMain(args: Array<String>) {
                     KeyEvent.VK_MINUS -> automapState.zoomOut()
                     KeyEvent.VK_G -> automapState.grid = !automapState.grid
                     KeyEvent.VK_M -> muted = !muted
+                    KeyEvent.VK_O -> oplBank = !oplBank // M6 B/OPL toggle
                 }
             }
             override fun keyReleased(e: KeyEvent) { keys -= e.keyCode }
@@ -125,7 +128,8 @@ fun viewMain(args: Array<String>) {
             }
             if (!paused) {
                 sim.tick(TicCmd(forward, side, turn, buttons))
-                audio.settings = AudioSettings(muted = muted)
+                audio.settings = AudioSettings(muted = muted,
+                    musicBank = if (oplBank) MusicBankKind.OPL else MusicBankKind.SIMPLE_FM)
                 audio.consumeSimEvents(sim)
                 val block = audio.render(audio.sampleRate / Simulator.TICS_PER_SECOND)
                 soundLine?.let { line ->

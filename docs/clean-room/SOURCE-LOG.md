@@ -58,4 +58,10 @@
 | Simple FM voice parameters + synthesized drums (B voices, D3) | Original design; no GENMIDI data read. OPL+GENMIDI bank is a later milestone behind the same interface |
 | True-peak ceiling -1.5 dBTP | Fleet Audio D2 pin (Glenn, 9 Dec 2026); soft limiter original |
 
-No GPL Doom source was consulted for any M0, M1, M2, M3, M4, or M5 code.
+| GENMIDI lump layout (#OPL_II# header, 175x36-byte records, 175x32-byte names, DMX operator fields, fixed-pitch/double-voice flags) | Format documentation (DoomWiki GENMIDI article prose); verified against Freedoom GENMIDI data inspection |
+| OPL operator register semantics (0x20 AM/VIB/EG/KSR/MULT, 0x40 KSL/TL, 0x60 AR/DR, 0x80 SL/RR, 0xC0 feedback/connection, 0xE0 waveform), multiplier table, waveform shapes 0-7, rhythm-mode instrument set | Yamaha OPL family (YM3812/YMF262) chip documentation; waveforms/envelopes generated from math in code |
+| Envelope rate curves, KSL dB/octave fit, feedback gain, tremolo/vibrato depth, fine-tune mapping, double-voice detune | Documented nominal values + exponential fits; labeled approximations in Opl.kt, not cycle-exact silicon |
+| Door/platform/pain/active sound lump naming (DSDOROPN/CLS, DSBDOPN/CLS, DSPSTART, DSSTNMOV, DSPOPAIN, DSPOSACT, DSBGACT, DSDMACT) | DoomWiki sound lump articles (names only) |
+
+No GPL Doom source was consulted for any M0-M6 code. No existing OPL
+emulator source (Nuked, DBOPL, or any other) was consulted for M6.

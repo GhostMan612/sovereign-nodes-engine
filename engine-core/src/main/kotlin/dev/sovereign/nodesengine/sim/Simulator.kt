@@ -83,6 +83,13 @@ class Simulator(
         data object PlayerRespawned : Event
         data class DirectorWave(val trigger: DirectorTrigger, val spawned: Int) : Event
         data class SecretFound(val sector: Int) : Event
+        // M6 cosmetic sound events (never read by playsim; not in
+        // state hash): door/platform movement, pain, active sounds.
+        data class DoorMoving(val sector: Int, val opening: Boolean, val blaze: Boolean) : Event
+        data class PlatformMoving(val sector: Int) : Event
+        data class MonsterPain(val thingId: Int, val type: Int) : Event
+        data class MonsterActive(val thingId: Int, val type: Int) : Event
+        data object PlayerPain : Event
     }
 
     enum class ThingPhase { IDLE, CHASE, PAIN, DEAD, REMOVED, PROJECTILE }
@@ -576,11 +583,13 @@ class Simulator(
             existing.waiting = 0
             existing.waitTics = def.waitTics
             existing.returnRaw = if (def.waitTics >= 0) state.floorRaw else null
+            events += Event.DoorMoving(sector, opening = true, blaze = def.speedRaw >= (4 shl 16))
             return
         }
         if (def.waitTics < 0 && state.ceilRaw >= openTarget) return // already open, stays
         addMover(Mover(sector, true, openTarget, def.speedRaw, def.waitTics,
             if (def.waitTics >= 0) state.floorRaw else null, isDoor = true))
+        events += Event.DoorMoving(sector, opening = true, blaze = def.speedRaw >= (4 shl 16))
     }
 
     private fun startLift(sector: Int, def: LinedefSpecial) {
@@ -590,6 +599,7 @@ class Simulator(
             .minOfOrNull { sectors[it].floorRaw } ?: state.floorRaw
         addMover(Mover(sector, false, lowestNeighborFloor, def.speedRaw,
             if (def.waitTics >= 0) def.waitTics else 105, state.floorRaw))
+        events += Event.PlatformMoving(sector)
     }
 
     private fun moveTarget(sector: Int, def: LinedefSpecial, ceiling: Boolean): Int {
@@ -618,6 +628,24 @@ class Simulator(
     }
 
     private fun neighborSectors(sector: Int): List<Int> = map.neighborSectors(sector)
+
+    private val sectorCenters = HashMap<Int, Pair<Double, Double>?>()
+    /** Vertex centroid of a sector in map units (cosmetic audio
+     *  positioning for door/platform sounds; labeled approximation). */
+    fun sectorCenterUnits(sector: Int): Pair<Double, Double>? =
+        sectorCenters.getOrPut(sector) {
+            var sx = 0.0; var sy = 0.0; var n = 0
+            for (line in map.linedefs) {
+                val touches = listOf(line.side0, line.side1).any { side ->
+                    side >= 0 && map.sidedefs.getOrNull(side)?.sector == sector
+                }
+                if (!touches) continue
+                for (v in listOf(line.v1, line.v2)) {
+                    map.vertexes.getOrNull(v)?.let { sx += it.x; sy += it.y; n++ }
+                }
+            }
+            if (n == 0) null else (sx / n) to (sy / n)
+        }
     private fun neighborLights(sector: Int): List<Int> =
         neighborSectors(sector).map { sectors[it].baseLight }
 
@@ -638,8 +666,13 @@ class Simulator(
                     if (back == null) iterator.remove()
                     else {
                         mover.returnRaw = if (mover.repeat) mover.targetRaw else null
+                        val wasTarget = mover.targetRaw
                         mover.targetRaw = back
                         mover.waitTics = if (mover.repeat) 0 else -1
+                        if (mover.isDoor) events += Event.DoorMoving(
+                            mover.sector, opening = back > wasTarget,
+                            blaze = mover.speedRaw >= (4 shl 16))
+                        else if (!mover.ceiling) events += Event.PlatformMoving(mover.sector)
                     }
                 }
                 continue
@@ -663,6 +696,8 @@ class Simulator(
                 mover.targetRaw = lowestNeighborCeil - (4 shl 16)
                 mover.waitTics = 150
                 mover.returnRaw = state.floorRaw
+                events += Event.DoorMoving(mover.sector, opening = true,
+                    blaze = mover.speedRaw >= (4 shl 16))
                 continue
             }
             if (mover.ceiling) state.ceilRaw = next else state.floorRaw = next
@@ -1048,6 +1083,12 @@ class Simulator(
         // Summoner elite graft: periodic Lost Soul (capped, deterministic).
         if (thing.eliteGraft == "Summoner" && tic % 175 == 0 && thing.targetId == -2) {
             spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
+        }
+        // M6 active sound: deterministic stagger (~every 8s per
+        // monster while chasing), no playsim RNG consumed.
+        if (thing.phase == ThingPhase.CHASE && thing.targetId != -1 &&
+            (tic + thing.id * 37) % 280 == 0) {
+            events += Event.MonsterActive(thing.id, thing.type)
         }
         val target = targetPos(thing.targetId)
         if (target == null) {
@@ -1531,6 +1572,7 @@ class Simulator(
             if (rngPlaysim.nextByte() < painChance) {
                 thing.phase = ThingPhase.PAIN
                 thing.painTics = 6
+                events += Event.MonsterPain(thing.id, thing.type)
             }
         }
     }
@@ -1597,6 +1639,7 @@ class Simulator(
         }
         health -= dealt
         damageFlashTics = minOf(18, 4 + dealt / 4)
+        if (dealt > 0 && health > 0) events += Event.PlayerPain
         if (health <= 0) {
             health = 0
             playerDead = true
