@@ -40,3 +40,18 @@ scripted Freedoom 0.13.0 E1M1 walkthrough through a manual door
 (Freedoom data not committed). No combat/monster AI yet (M3);
 app-android remains a placeholder. Verification:
 `docs/phase01/M2-VERIFICATION.md`.
+
+## Phase 01 — M3 (combat + monster AI)
+M3 adds combat on the M0/M1/M2 branch: registry/data-driven full
+Doom I+II monster roster plus ID24/Legacy and Sovereign rosters,
+sight/sound waking (REJECT + sound-block lines), infighting, pain/
+death/gib, Arch-vile resurrection, Pain Elemental/Icon spawners,
+all vanilla weapons (fist..BFG tracers) plus ID24 flamethrower/
+Calamity Blade data, pickups/armor/powerups, barrels/splash,
+projectiles with sub-stepping, and the director prototype
+(SOVEREIGN_EXTENDED only; VANILLA_STRICT provably inert by test).
+Scripted Freedoom 0.13.0 E1M1 completion at skill 2
+(`docs/phase01/scripts/e1m1-complete.txt`), replay bit-exact.
+Combat constants are documented approximations, not demo-sync
+exact (D5 is Glenn's call). No status bar/automap/sound/saves/
+Android shell yet. Verification: `docs/phase01/M3-VERIFICATION.md`.

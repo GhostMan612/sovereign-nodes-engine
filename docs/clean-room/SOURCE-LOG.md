@@ -33,4 +33,14 @@
 | Closed-door face on upper texture | Observed from Freedoom sidedef data + documented door construction |
 | RNG, tic-stream format, goto controller | Original to this engine |
 
-No GPL Doom source was consulted for any M0, M1, or M2 code.
+| Full Doom I+II monster roster: editor numbers, HP, speed, radius, pain chance, attack kind/damage bands | DoomWiki monster articles (gameplay tables, prose); damage bands are documented ranges, exact dice are our approximation |
+| ID24/Legacy roster (Ghoul/Banshee/Shocktrooper/Mindweaver/Vassago/Tyrant) HP/roles | DoomWiki Legacy of Rust + ID24 articles; ID24 spec docs CC0 |
+| Weapon roster, damage/pellets/ammo per shot, refire cadence | DoomWiki weapon articles (tables); cadence/spread approximated, labeled in code |
+| Pickup editor numbers/amounts (health/armor/ammo/keys/powerups/backpack), armor absorption 1/3 green, 1/2 blue | DoomWiki item/armor articles |
+| Thing flags: skill bits, ambush 0x0008, not-in-single-player 0x0010, sound-block linedef flag 0x0040, REJECT table layout | Unofficial Doom Specs THINGS/LINEDEFS/REJECT sections; DoomWiki thing-flag article |
+| Monster behavior: sight/sound waking, ambush ignores sound, infighting, pain/death/gib, Arch-vile resurrection, Pain Elemental Lost Soul spawn, Icon of Sin spawner, Revenant homing, Mancubus/Cyberdemon spread, former-human drops | DoomWiki monster behavior prose; probabilities/cooldowns/accuracy are our approximations, labeled in code |
+| Barrel explosion radius/damage, splash falloff, BFG tracer fan | DoomWiki weapon/barrel articles (prose); falloff curve approximated |
+| Director, elite grafts, Sovereign roster combat fields, Warden non-hostile | Glenn's locked design (spec Amendment 5, roster doc 14 Dec 2026); original to this engine |
+| SNTC v2 tic-stream (skill byte), walk shoot/aim controllers | Original to this engine |
+
+No GPL Doom source was consulted for any M0, M1, M2, or M3 code.
