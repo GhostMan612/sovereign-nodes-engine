@@ -230,6 +230,7 @@ object DemoCorpus {
         val completionTic: Int?,
         val secretExit: Boolean,
         val playerDied: Boolean,
+        val deathTic: Int? = null,
         val health: Int,
         val kills: Int,
         val totalMonsters: Int,
@@ -240,6 +241,9 @@ object DemoCorpus {
         val firstDivergentCheckpoint: Int?,
         val specialEvents: Int,
         val multiplayer: Boolean,
+        val playerDamageByType: Map<Int, Int> = emptyMap(),
+        val stuckTics: Int = 0,
+        val awakeAtDeath: Int = 0,
     ) {
         val verdict: String get() = when {
             firstDivergentCheckpoint != null ->
@@ -266,9 +270,22 @@ object DemoCorpus {
         val checkpoints = mutableListOf<String>()
         var completionTic: Int? = null
         var died = false
+        var deathTic: Int? = null
+        var stuck = 0
+        var awakeAtDeath = 0
         for ((i, cmd) in cmds.withIndex()) {
+            val px = sim.xRaw; val py = sim.yRaw
             sim.tick(cmd)
-            if (sim.playerDead) died = true
+            if (deathTic == null && (cmd.forward != 0 || cmd.side != 0) &&
+                kotlin.math.abs(sim.xRaw - px) < 6553 &&
+                kotlin.math.abs(sim.yRaw - py) < 6553
+            ) stuck++
+            if (sim.playerDead && deathTic == null) {
+                awakeAtDeath = sim.things.count {
+                    it.isMonster && it.alive && it.phase.name != "IDLE"
+                }
+            }
+            if (sim.playerDead && !died) { died = true; deathTic = i + 1 }
             if (sim.levelComplete && completionTic == null) completionTic = i + 1
             if ((i + 1) % checkpointEvery == 0) checkpoints += sim.stateHash()
             if (sim.levelComplete) break
@@ -282,6 +299,7 @@ object DemoCorpus {
             completionTic = completionTic,
             secretExit = sim.secretExit,
             playerDied = died,
+            deathTic = deathTic,
             health = sim.health,
             kills = sim.killCount,
             totalMonsters = sim.totalMonsters,
@@ -292,6 +310,9 @@ object DemoCorpus {
             firstDivergentCheckpoint = divergent,
             specialEvents = demo.specialEvents,
             multiplayer = demo.header.playerCount > 1,
+            playerDamageByType = sim.playerDamageByType.toMap(),
+            stuckTics = stuck,
+            awakeAtDeath = awakeAtDeath,
         )
     }
 }

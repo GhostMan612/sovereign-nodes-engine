@@ -64,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 5
+    const val VERSION = 6
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -243,6 +243,8 @@ object SaveCodec {
         w.intList(s.bossActionsFired); w.intList(s.wallScrollerOffsets)
         // v5 Sovereign fields (M10).
         w.intList(s.sovereignThings)
+        // v6 D5 cadence fields.
+        w.intList(s.d5Things)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -348,6 +350,10 @@ object SaveCodec {
         if (version >= 5) {
             sovereignThings = r.intList("sovereignThings")
         }
+        var d5Things = emptyList<Int>()
+        if (version >= 6) {
+            d5Things = r.intList("d5Things")
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -360,7 +366,7 @@ object SaveCodec {
             keyKinds, mbf21Things, weaponFrame, weaponFrameTics,
             id24Sectors, sectorColormaps, id24Things,
             currentMusicLump, currentMusicLoop, resetInventoryOnExit,
-            bossActionsFired, wallScrollerOffsets, sovereignThings,
+            bossActionsFired, wallScrollerOffsets, sovereignThings, d5Things,
         )
     }
 

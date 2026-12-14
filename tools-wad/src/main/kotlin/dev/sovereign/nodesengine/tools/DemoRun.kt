@@ -49,10 +49,10 @@ fun demoMain(args: Array<String>) {
         println(
             "$name map=$mapName skill=${h.skill} version=${h.version} " +
                 "players=${h.playerCount} tics=${demo.ticCount} run=${report.ticsRun} " +
-                "verdict=${report.verdict} completionTic=${report.completionTic} " +
+                "verdict=${report.verdict} completionTic=${report.completionTic} deathTic=${report.deathTic} " +
                 "health=${report.health} kills=${report.kills}/${report.totalMonsters} " +
                 "items=${report.items} secrets=${report.secrets} " +
-                "specialEvents=${report.specialEvents} hash=${report.finalHash}"
+                "stuck=${report.stuckTics} awake=${report.awakeAtDeath} dmgBy=${report.playerDamageByType} hash=${report.finalHash}"
         )
     }
 }

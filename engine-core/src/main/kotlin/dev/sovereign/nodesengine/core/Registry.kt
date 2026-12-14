@@ -56,6 +56,11 @@ data class ThingDefinition(
     val missileSpeed: Int = 0,
     /** Tics between attack decisions; reaction delay after waking. */
     val reactionTics: Int = 8,
+    /** D5: chase-state frame duration in tics; monster moves
+     *  [speed] units per chase frame (documented units/sec =
+     *  speed*35/chaseFrameTics). 0 = legacy continuous scaling
+     *  (Sovereign/extension content tuned before D5 round 2). */
+    val chaseFrameTics: Int = 0,
     val pickupKind: PickupKind = PickupKind.NONE,
     val pickupAmount: Int = 0,
     val pickupAmmo: AmmoType = AmmoType.NONE,
