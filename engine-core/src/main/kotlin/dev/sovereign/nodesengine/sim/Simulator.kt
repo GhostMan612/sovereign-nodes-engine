@@ -3546,7 +3546,24 @@ class Simulator(
                 // sectors/stuck/items worsened and FULL
                 // eight-death collapsed 6977->4334; mixed WAKE
                 // signal does not carry it. Center settle stands.
-                thing.zRaw = sector.floorRaw
+                // D5 round 17 experiments, reverted: gravity
+                // fall over tics (center step-up/footprint
+                // landing FULL 6977->5510; center landing
+                // 6977->5886; footprint fall with step-up only
+                // on sector crossing 6977->5510) — WAKE kills
+                // rose 40->47/50/48 and contact came earlier
+                // on MAP10/MAP22, but WAKE sectors/stuck/items
+                // worsened every form; mixed WAKE does not
+                // carry it. Kept: center settle only when the
+                // chase step actually displaced (ladder
+                // identical), rise capped at documented step
+                // height per chase step (ladder identical).
+                if (moved) {
+                    thing.zRaw = if (sector.floorRaw > thing.zRaw) {
+                        minOf(sector.floorRaw,
+                            thing.zRaw + (STEP_HEIGHT shl 16))
+                    } else sector.floorRaw
+                }
             }
         }
         return moved

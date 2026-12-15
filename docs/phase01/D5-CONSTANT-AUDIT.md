@@ -85,3 +85,11 @@ destination/momentum/flying/charge footprint bounds (opening
 form) kept, FULL eight-death identical 6977, WAKE contact
 identical; chase settle on footprint floor reverted (WAKE
 kills 45->57, FULL 6977->4334, mixed WAKE). See D5-ROUND16.md.
+
+Round 17 (monster z gravity/step-up, WAKE judged): gravity-fall
+forms reverted (center step-up/footprint landing FULL
+6977->5510; center landing 6977->5886; footprint fall with
+step-up only on sector crossing 6977->5510 — WAKE kills rose
+but sectors/stuck/items worsened); moved-only center settle
+plus step-height rise cap kept, ladder identical 6977.
+See D5-ROUND17.md.

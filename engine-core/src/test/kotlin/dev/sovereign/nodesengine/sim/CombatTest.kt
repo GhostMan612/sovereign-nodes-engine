@@ -648,4 +648,22 @@ class CombatTest {
         assertEquals(32 shl 16, imp.zRaw,
             "momentum support fell to center floor: z=${imp.zRaw shr 16}")
     }
+
+    @Test
+    fun `D5r17 chase settle only on displacement`() {
+        // Step map: imp east on floor 32. Placed below that
+        // floor, its chase destination step check fails, so it
+        // does not displace and must not snap up to the center
+        // floor (round 17 moved-only settle, ladder identical).
+        val s = sim(SyntheticMapWad.step())
+        val imp = s.things.single { it.type == 3001 }
+        imp.zRaw = 0
+        imp.phase = Simulator.ThingPhase.CHASE
+        imp.targetId = -2
+        imp.reactionTics = 0
+        imp.attackCooldown = 100
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        assertEquals(0, imp.zRaw,
+            "blocked chase step snapped z to floor: z=${imp.zRaw shr 16}")
+    }
 }
