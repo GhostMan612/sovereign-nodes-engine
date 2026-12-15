@@ -3735,17 +3735,33 @@ class Simulator(
     private fun monsterMissile(thing: ThingState, def: ThingDefinition, tx: Int, ty: Int, tz: Int) {
         when (def.attackKind) {
             AttackKind.PAIN_SPAWN -> {
-                spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
+                // D5 round 12: documented pain-elemental spawn —
+                // the lost soul begins its existence with a charge
+                // forward at the elemental's target (DoomWiki pain
+                // elemental prose), in vanilla, not only under the
+                // MBF beta emulation. Spawned just clear of the
+                // elemental's bbox toward the target (offset form
+                // labeled approximation) at the elemental's height.
+                // Documented cap: with 21 or more lost souls in the
+                // level the attack produces nothing.
+                if (things.count { it.type == 3006 && it.alive } >= 21) return
+                val goal = targetPos(thing.targetId)
+                val (sx, sy) = if (goal != null) {
+                    val dx = (goal.first - thing.xRaw).toLong()
+                    val dy = (goal.second - thing.yRaw).toLong()
+                    val dist = isqrt((dx shr 16) * (dx shr 16) +
+                        (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+                    val off = (thing.radius + 17).toLong() shl 16
+                    (thing.xRaw + (dx / dist * off / 65536).toInt()) to
+                        (thing.yRaw + (dy / dist * off / 65536).toInt())
+                } else thing.xRaw to thing.yRaw
+                spawnMonster(3006, sx, sy, elite = null, split = true)
                     ?.also {
                         it.targetId = thing.targetId; it.phase = ThingPhase.CHASE
                         it.friendly = thing.friendly
-                        // Beta Lost Soul (M8-6, default off): the soul
-                        // charges immediately, beta-emulation shape.
-                        if (mbf21Active && betaLostSoul) {
-                            targetPos(thing.targetId)?.let { (gx, gy, gz) ->
-                                chargeAt(it, gx, gy, gz)
-                            }
-                        }
+                        it.zRaw = thing.zRaw
+                        it.maxAltitudeRaw = maxOf(it.maxAltitudeRaw, it.zRaw)
+                        goal?.let { (gx, gy, gz) -> chargeAt(it, gx, gy, gz) }
                     }
             }
             AttackKind.ARCHVILE -> {
@@ -3804,7 +3820,12 @@ class Simulator(
                     } else polish && def.homingProjectile
                     spawnProjectile(
                         fromX = thing.xRaw, fromY = thing.yRaw,
-                        fromZ = thing.zRaw + ((def.height - 16) shl 16),
+                        // D5 round 12: revenant missiles uniquely spawn
+                        // 16 units above the center of the body
+                        // (documented, shoulder launchers): height 56
+                        // -> z+44, not the generic z+(height-16)=z+40.
+                        fromZ = thing.zRaw + ((if (thing.type == 66)
+                            def.height / 2 + 16 else def.height - 16) shl 16),
                         targetX = tx, targetY = ty, targetZ = tz + (32 shl 16),
                         speedUnits = ((if (mbf21Active && skill >= 5 &&
                             def.fastSpeed > 0) def.fastSpeed else def.missileSpeed) *
@@ -3928,8 +3949,16 @@ class Simulator(
 
     private fun updateProjectile(proj: ThingState) {
         if (--proj.projLifeTics <= 0) { proj.phase = ThingPhase.REMOVED; return }
-        if (proj.projHoming) {
-            // Revenant tracer steering (approx): bend toward player.
+        if (proj.projHoming && tic % 4 == 0) {
+            // D5 round 12: revenant tracer steering acts only on
+            // every fourth tic (documented parity behavior: the
+            // seek action runs on tics divisible by four, which is
+            // why spawn parity decides homing at all). Bend rate
+            // toward the player remains labeled approximation.
+            // The same action spawns the gray smoke puff; smoke
+            // trail spawns consume playsim RNG (documented), one
+            // draw per puff here (count/form labeled approximation).
+            rngPlaysim.nextByte()
             val dx = (xRaw - proj.xRaw).toLong(); val dy = (yRaw - proj.yRaw).toLong()
             val dist = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
             val wantX = (dx / dist * 10).toInt(); val wantY = (dy / dist * 10).toInt()
@@ -4245,6 +4274,26 @@ class Simulator(
                 }
             }
             if (spawned > 0) events += Event.SovereignSplit(thing.id, spawned)
+        }
+        // D5 round 12: documented pain-elemental death — it
+        // explodes spawning three lost souls (DoomWiki pain
+        // elemental prose). Spawn offsets/targeting form labeled
+        // approximation; souls pursue the elemental's target.
+        if (thing.type == 71) {
+            val offsets = listOf(48 to 0, -24 to 42, -24 to -42)
+            for ((ox, oy) in offsets) {
+                spawnMonster(
+                    3006,
+                    thing.xRaw + (ox shl 16), thing.yRaw + (oy shl 16),
+                    elite = null, split = true,
+                )?.also {
+                    it.targetId = if (thing.targetId != -1) thing.targetId else -2
+                    it.phase = ThingPhase.CHASE
+                    it.friendly = thing.friendly
+                    it.zRaw = thing.zRaw
+                    it.maxAltitudeRaw = maxOf(it.maxAltitudeRaw, it.zRaw)
+                }
+            }
         }
         // Hollow Archivist drops the record it guarded (M10).
         if (sovereignActive && def != null && def.recordDropEditor > 0) {

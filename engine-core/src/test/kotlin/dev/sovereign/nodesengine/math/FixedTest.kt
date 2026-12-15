@@ -40,6 +40,14 @@ class FixedTest {
     }
 
     @Test
+    fun `D5r12 tangent entries generated at interval midpoint`() {
+        // Same documented midpoint generation for the 2048-entry
+        // tangent table: tan(0) entry is tan of half a fine step.
+        assertEquals(25, Angles.tan(0).raw)
+        assertEquals(65586, Angles.tan(Angles.fromDegrees(45.0)).raw)
+    }
+
+    @Test
     fun `point on side and box tests`() {
         // Partition heading north at x=128: east point is right (negative).
         assertTrue(Angles.pointOnSide(256, 0, 128, -128, 0, 256) < 0)

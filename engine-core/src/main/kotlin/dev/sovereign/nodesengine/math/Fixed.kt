@@ -47,8 +47,12 @@ object Angles {
         (sin((i + 0.5) * 2.0 * PI / FINE_COUNT) * 65536.0).toInt()
     }
     private val fineTan = IntArray(FINE_COUNT / 4) { i ->
-        // tan over [0, 90deg); last entries clamp to avoid infinities.
-        val t = tan(i * 2.0 * PI / FINE_COUNT)
+        // D5 round 12: tangent table (2048 entries over [0, 90deg))
+        // uses the same documented interval-midpoint generation as
+        // the sine table (DoomWiki "Inaccurate trigonometry table":
+        // for all ranges the middle value generates the entry).
+        // Last entries clamp to avoid infinities.
+        val t = tan((i + 0.5) * 2.0 * PI / FINE_COUNT)
         (t.coerceIn(-32767.0, 32767.0) * 65536.0).toInt()
     }
 

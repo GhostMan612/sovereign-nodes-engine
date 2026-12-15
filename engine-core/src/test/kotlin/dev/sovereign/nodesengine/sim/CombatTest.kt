@@ -560,4 +560,25 @@ class CombatTest {
         assertEquals(0, soul.momXRaw)
         assertEquals(Simulator.ThingPhase.IDLE, soul.phase)
     }
+
+    @Test
+    fun `D5r12 pain elemental souls charge on spawn and three on death`() {
+        // Documented: spawned lost souls begin with a charge at
+        // the elemental's target; death spawns three souls.
+        val s = sim(roomWith(intArrayOf(160, 0, 180, 71, 7)))
+        var guard = 0
+        while (s.things.none { it.type == 3006 } && guard++ < 35 * 10) {
+            s.tick(TicCmd.EMPTY)
+        }
+        val soul = s.things.first { it.type == 3006 }
+        assertTrue(soul.charging, "pain-spawned soul not charging")
+        assertEquals(-2, soul.targetId)
+        val pain = s.things.single { it.type == 71 }
+        val before = s.things.count { it.type == 3006 && it.alive }
+        s.damageThing(pain, 9999, -2)
+        assertFalse(pain.alive)
+        assertEquals(before + 3,
+            s.things.count { it.type == 3006 && it.alive },
+            "pain death did not spawn three souls")
+    }
 }
