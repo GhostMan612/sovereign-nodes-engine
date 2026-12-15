@@ -3243,8 +3243,13 @@ class Simulator(
         // WAKE, so the draw was reverted under the falsification
         // rule; see docs/phase01/D5-ROUND19.md. The activeSound
         // registry data (documented per-monster presence) is kept
-        // for the blood-sweep round, where a compensating draw
-        // consumer may balance the stream.
+        // inert. D5 round 20 blood sweep (assumed N=1/2/3 draws
+        // per damaging hit on a monster, after pain roll; puff
+        // parity at N=3; blood + this late active draw as the
+        // compensating-consumer test at N=3 and N=1) falsified
+        // every form on mixed WAKE (FULL 4594/4840/3875/3849/
+        // 4662/6531 vs baseline 6977), all reverted; blood and
+        // active draws remain unmodeled. See D5-ROUND20.md.
         if (thing.phase == ThingPhase.CHASE && thing.targetId != -1 &&
             (tic + thing.id * 37) % 280 == 0) {
             events += Event.MonsterActive(thing.id, thing.type)

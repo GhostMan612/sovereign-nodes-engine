@@ -63,6 +63,7 @@
 | Envelope rate curves, KSL dB/octave fit, feedback gain, tremolo/vibrato depth, fine-tune mapping, double-voice detune | Documented nominal values + exponential fits; labeled approximations in Opl.kt, not cycle-exact silicon |
 | Door/platform/pain/active sound lump naming (DSDOROPN/CLS, DSBDOPN/CLS, DSPSTART, DSSTNMOV, DSPOPAIN, DSPOSACT, DSBGACT, DSDMACT) | DoomWiki sound lump articles (names only) |
 | Active-sound chance 3/256 per Chase call; per-monster active-sound presence (all vanilla chasers; Keen/Boss Brain none) | Eternity Wiki DeHackEd/BEX Thing Block (Action sound field); DoomWiki monster data tables + A_Chase prose (D5 round 19; draw falsified isolated and reverted, data kept) |
+| Blood splats consume playsim RNG interleaved with damage/pain/dispersal incl. melee; splat frames scale with damage; puff for NoBlood/inanimate | DoomWiki kill-table footnotes + Blood article; Unofficial Doom Specs NoBlood flag (research 15 Dec; draw count/form/order/parity undocumented — D5 round 20 assumed N=1/2/3 sweep + puff parity + blood/late-active pair all falsified mixed WAKE, reverted) |
 
 No GPL Doom source was consulted for any M0-M6 code. No existing OPL
 emulator source (Nuked, DBOPL, or any other) was consulted for M6.
