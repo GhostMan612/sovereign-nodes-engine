@@ -2925,6 +2925,15 @@ class Simulator(
             // Documented: step counter random 0..15 generated on
             // the first successful chase step (-1 = not yet rolled).
             thing.stepCounter = -1
+            // D5 round 23 experiments, reverted: reaction
+            // decrement per Chase call instead of per tic
+            // (undocumented cadence) left WAKE identical but
+            // collapsed FULL 6977->5020; first Chase call delayed
+            // by one chase interval (both counter mappings)
+            // mixed WAKE (kills/sectors up, stuck/items/contact
+            // worse) with FULL 5708/4009. Per-tic reaction and
+            // immediate first Chase stand.
+            // See docs/phase01/D5-ROUND23.md.
             thing.stepTics = 0
             events += Event.MonsterWoke(thing.id, thing.type)
             if (mbf21Active && mbf21BitsOf(thing) and

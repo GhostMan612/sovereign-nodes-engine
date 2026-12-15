@@ -155,3 +155,5 @@ round 6; documentation and black-box demo evidence only.
 
 No GPL Doom/Boom/MBF/OPL-emulator source was consulted for D5
 round 7; documentation and black-box demo evidence only.
+
+| D5 round 23: reaction decrement cadence + first-Chase phase experiments (both reverted) | Spawn/chase research doc 15 Dec 2026: DoomWiki monster behavior (reaction at least 8 tics, zero on damage/Nightmare) + Eternity Wiki Chase/EDF (Chase per walking frame, counters per Chase call); decrement cadence and first-Chase phase undocumented in allowed sources, tested as labeled experiments on black-box demo evidence. No code listings used |
