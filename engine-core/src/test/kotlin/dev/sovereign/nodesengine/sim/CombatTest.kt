@@ -666,4 +666,26 @@ class CombatTest {
         assertEquals(0, imp.zRaw,
             "blocked chase step snapped z to floor: z=${imp.zRaw shr 16}")
     }
+
+    @Test
+    fun `D5r18 elevated-z shadow counts footprint delta without altering z`() {
+        // Step map: west floor 0, east floor 32. Imp center west
+        // of the divider, bbox overlapping the east ledge, chasing:
+        // shadow instrumentation must register footprint-delta
+        // chase checks while playsim z stays center-settled.
+        val s = sim(SyntheticMapWad.step())
+        val imp = s.things.single { it.type == 3001 }
+        imp.xRaw = 120 shl 16; imp.yRaw = 0; imp.zRaw = 0
+        imp.phase = Simulator.ThingPhase.CHASE
+        imp.targetId = -2
+        imp.reactionTics = 0
+        imp.attackCooldown = 100
+        s.tick(TicCmd.EMPTY)
+        assertTrue(s.zShadow.chaseChecks > 0,
+            "no shadow chase checks: ${s.zShadow}")
+        assertTrue(s.zShadow.chaseDelta > 0,
+            "footprint delta not registered: ${s.zShadow}")
+        assertEquals(32, s.zShadow.maxDeltaUnits,
+            "shadow delta not the 32-unit ledge: ${s.zShadow}")
+    }
 }

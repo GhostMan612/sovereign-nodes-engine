@@ -67,7 +67,8 @@ fun demoMain(args: Array<String>) {
                     "shots=${report.shotsFired} ammo=${report.finalAmmo} " +
                     "awakePeak=${report.awakePeak}@${report.awakePeakTic} " +
                     "firstAwake=${report.firstAwakeTic} firstContact=${report.firstContactTic} " +
-                    "awake=${report.awakeAtDeath} dmgBy=${report.playerDamageByType} hash=${report.finalHash}"
+                    "awake=${report.awakeAtDeath} dmgBy=${report.playerDamageByType} " +
+                    "zshadow=${report.zShadow} hash=${report.finalHash}"
             )
         }
     }

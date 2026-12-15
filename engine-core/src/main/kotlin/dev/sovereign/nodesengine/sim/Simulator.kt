@@ -574,6 +574,92 @@ class Simulator(
     var killCount: Int = 0; private set
     /** D5 diagnostic: damage dealt to player by source thing type. */
     val playerDamageByType = mutableMapOf<Int, Int>()
+
+    /**
+     * D5 round 18 elevated-z shadow instrumentation (diagnostic
+     * only; excluded from state hash, snapshot and saves, consumes
+     * no RNG, alters no playsim decision). Rounds 16-17 showed
+     * monster chase settle on the footprint floor collapses FULL
+     * while WAKE kills/contact improve; this counts, on the
+     * unmodified center-settle trajectory, which decisions would
+     * flip if the monster's eye/step z were the footprint floor
+     * instead of its actual z, plus z-insensitive gates that
+     * elevated z would interact with (thing/player collision
+     * ignoring z in tryMoveEntity, melee/hitscan execution).
+     */
+    class ZShadowStats {
+        var chaseChecks = 0; var chaseDelta = 0; var maxDeltaUnits = 0
+        var wakeFlipSee = 0; var wakeFlipBlind = 0
+        var chaseFlipSee = 0; var chaseFlipBlind = 0
+        var attackGateFlip = 0
+        var contFlipSee = 0; var contFlipBlind = 0
+        var archFlipSee = 0; var archFlipBlind = 0
+        var stepGateFlip = 0; var thingBlockNoZOverlap = 0
+        var execDeltaMelee = 0; var execDeltaHitscan = 0
+        var execDeltaMissile = 0
+        override fun toString(): String =
+            "chase=$chaseChecks/delta$chaseDelta/max$maxDeltaUnits" +
+                " wakeFlip=$wakeFlipSee/$wakeFlipBlind" +
+                " chaseFlip=$chaseFlipSee/$chaseFlipBlind" +
+                " atkGateFlip=$attackGateFlip" +
+                " contFlip=$contFlipSee/$contFlipBlind" +
+                " archFlip=$archFlipSee/$archFlipBlind" +
+                " stepGateFlip=$stepGateFlip" +
+                " thingBlockNoZ=$thingBlockNoZOverlap" +
+                " execDelta=$execDeltaMelee/$execDeltaHitscan/$execDeltaMissile"
+    }
+    val zShadow = ZShadowStats()
+
+    /** Footprint floor minus center-sector floor (raw), or 0. */
+    private fun footprintDeltaRaw(thing: ThingState): Int {
+        val def = thing.definition ?: return 0
+        if (def.flying) return 0
+        val center = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
+            ?: return 0
+        val foot = bboxFloorCeil(
+            thing.xRaw, thing.yRaw, thing.radius, def.height,
+        )?.first ?: return 0
+        return foot - center.floorRaw
+    }
+
+    /**
+     * Shadow LOS at footprint-elevated eye z. Returns the shadow
+     * result, or null when footprint does not elevate the eye
+     * (no flip possible). [kind]: 0 wake, 1 chase, 2 continuous
+     * fire, 3 arch-vile execution.
+     */
+    private fun shadowLos(
+        thing: ThingState, def: ThingDefinition,
+        tx: Int, ty: Int, targetEyeZ: Int, actual: Boolean, kind: Int,
+    ): Boolean? {
+        val delta = footprintDeltaRaw(thing)
+        if (kind == 1) {
+            zShadow.chaseChecks++
+            if (delta > 0) {
+                zShadow.chaseDelta++
+                val units = delta shr 16
+                if (units > zShadow.maxDeltaUnits) zShadow.maxDeltaUnits = units
+            }
+        }
+        if (delta <= 0) return null
+        val center = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
+            ?: return null
+        val elevatedZ = maxOf(thing.zRaw, center.floorRaw + delta)
+        if (elevatedZ == thing.zRaw) return null
+        val shadow = lineOfSight(
+            thing.xRaw, thing.yRaw,
+            elevatedZ + ((def.height - 8) shl 16), tx, ty, targetEyeZ,
+        )
+        if (shadow != actual) {
+            when (kind) {
+                0 -> if (shadow) zShadow.wakeFlipSee++ else zShadow.wakeFlipBlind++
+                1 -> if (shadow) zShadow.chaseFlipSee++ else zShadow.chaseFlipBlind++
+                2 -> if (shadow) zShadow.contFlipSee++ else zShadow.contFlipBlind++
+                else -> if (shadow) zShadow.archFlipSee++ else zShadow.archFlipBlind++
+            }
+        }
+        return shadow
+    }
     var itemCount: Int = 0; private set
     var secretCount: Int = 0; private set
     val totalMonsters: Int get() = things.count {
@@ -3058,11 +3144,17 @@ class Simulator(
                         3 -> monsterMissile(thing, def, pos.first, pos.second, pos.third)
                     }
                 }
+                val contSees = pos != null && lineOfSight(
+                    thing.xRaw, thing.yRaw,
+                    thing.zRaw + ((def.height - 8) shl 16),
+                    pos.first, pos.second, pos.third + (41 shl 16))
+                // D5r18 shadow: continuous-fire re-queue flip.
+                if (pos != null && def.continuousFire && kind == 2) {
+                    shadowLos(thing, def, pos.first, pos.second,
+                        pos.third + (41 shl 16), contSees, 2)
+                }
                 if (thing.alive && def.continuousFire && kind == 2 &&
-                    pos != null && lineOfSight(
-                        thing.xRaw, thing.yRaw,
-                        thing.zRaw + ((def.height - 8) shl 16),
-                        pos.first, pos.second, pos.third + (41 shl 16))
+                    pos != null && contSees
                 ) {
                     thing.pendingAttackKind = 2
                     thing.pendingAttackTics = def.missileWindupTics
@@ -3171,6 +3263,8 @@ class Simulator(
         val eyeZ = thing.zRaw + ((def.height - 8) shl 16)
         val targetEyeZ = tz + (41 shl 16)
         val sees = lineOfSight(thing.xRaw, thing.yRaw, eyeZ, tx, ty, targetEyeZ)
+        // D5r18 shadow: would footprint-elevated eye z flip sight?
+        val shadowSees = shadowLos(thing, def, tx, ty, targetEyeZ, sees, 1)
         if (sees) { thing.lastKnownXRaw = tx; thing.lastKnownYRaw = ty }
         val bits = if (mbf21Active) mbf21BitsOf(thing) else 0
         // Documented (D5 round 4): melee used under 64 units;
@@ -3226,6 +3320,10 @@ class Simulator(
             // D5r5 wake rung: chase only, never decide an attack.
             isolation != DemoIsolation.WAKE
         val decisionStep = canDecide && thing.stepCounter == 0
+        // D5r18 shadow: attack-decision gate flip at elevated z.
+        if (canDecide && shadowSees != null && shadowSees != sees) {
+            zShadow.attackGateFlip++
+        }
 
         // Icon of Sin spawner: periodic, not step-counter gated.
         if (def.attackKind == AttackKind.ICON_SPAWN) {
@@ -3364,6 +3462,10 @@ class Simulator(
         applyThingMomentum(thing)
     }
 
+
+
+
+
     private fun canSeePlayer(thing: ThingState, ignoreFacing: Boolean = false): Boolean {
         val def = thing.definition ?: return false
         val dist = distRaw(thing.xRaw, thing.yRaw, xRaw, yRaw)
@@ -3380,7 +3482,10 @@ class Simulator(
             if (dot <= 0) return false
         }
         val eyeZ = thing.zRaw + ((def.height - 8) shl 16)
-        return lineOfSight(thing.xRaw, thing.yRaw, eyeZ, xRaw, yRaw, zRaw + (41 shl 16))
+        val sees = lineOfSight(thing.xRaw, thing.yRaw, eyeZ, xRaw, yRaw, zRaw + (41 shl 16))
+        // D5r18 shadow: wake-sight flip at footprint-elevated z.
+        shadowLos(thing, def, xRaw, yRaw, zRaw + (41 shl 16), sees, 0)
+        return sees
     }
 
     /** One chase step toward (gx, gy). Returns true if the thing
@@ -3559,6 +3664,18 @@ class Simulator(
                 // identical), rise capped at documented step
                 // height per chase step (ladder identical).
                 if (moved) {
+                    // D5 round 18 isolation (all reverted, see
+                    // docs/phase01/D5-ROUND18.md): footprint
+                    // settle alone reproduced the collapse
+                    // (FULL 6977->4334); neutralizing LOS eye z
+                    // to center floor did not recover it (4177);
+                    // neutralizing the step gate to center floor
+                    // recovered most (6216, WAKE sectors
+                    // 162->194); both neutralized gave 7146 with
+                    // 7/8 death tics identical to baseline and
+                    // mixed WAKE. Elevated z harms through the
+                    // step gate first, LOS eye second; center
+                    // settle stands.
                     thing.zRaw = if (sector.floorRaw > thing.zRaw) {
                         minOf(sector.floorRaw,
                             thing.zRaw + (STEP_HEIGHT shl 16))
@@ -3569,6 +3686,8 @@ class Simulator(
         return moved
     }
 
+
+
     private fun tryMoveEntity(nx: Int, ny: Int, self: ThingState): Boolean {
         val def = self.definition
         val height = def?.height ?: 56
@@ -3577,7 +3696,23 @@ class Simulator(
         // shape as round 15 player), judged on WAKE.
         val (floorRaw, ceilRaw) = bboxFloorCeil(nx, ny, self.radius, height) ?: return false
         if (ceilRaw - floorRaw < height shl 16) return false
-        if (def?.flying != true && floorRaw - self.zRaw > STEP_HEIGHT shl 16) return false
+        if (def?.flying != true && floorRaw - self.zRaw > STEP_HEIGHT shl 16) {
+            // D5r18 shadow: step gate that footprint-elevated z
+            // would pass (movement amplification candidate).
+            if (self.isMonster) {
+                val delta = footprintDeltaRaw(self)
+                if (delta > 0) {
+                    val center = sectors.getOrNull(
+                        sectorIndexAt(self.xRaw, self.yRaw))
+                    val elevatedZ = if (center == null) self.zRaw
+                        else maxOf(self.zRaw, center.floorRaw + delta)
+                    if (floorRaw - elevatedZ <= STEP_HEIGHT shl 16) {
+                        zShadow.stepGateFlip++
+                    }
+                }
+            }
+            return false
+        }
         for (lineIndex in linesNear(nx, ny, nx, ny, self.radius + 1)) {
             val line = map.linedefs[lineIndex]
             if (line.blockMonsters) {
@@ -3592,13 +3727,32 @@ class Simulator(
             val ddx = kotlin.math.abs((nx - other.xRaw).toLong() shr 16)
             val ddy = kotlin.math.abs((ny - other.yRaw).toLong() shr 16)
             val r = (self.radius + other.radius).toLong()
-            if (ddx < r && ddy < r) return false
+            if (ddx < r && ddy < r) {
+                // D5r18 experiment, reverted: documented 3D bbox
+                // vertical-overlap requirement on the entity side
+                // (round 6 player side) gave mixed WAKE (kills
+                // 40->41, stuck 1490->1291, but sectors 163->156,
+                // items 95->86; FULL 6977->7113). Mixed WAKE does
+                // not carry it; z-insensitive entity collision
+                // stands, shadow counter kept.
+                val otherTop = other.zRaw +
+                    ((other.definition?.height ?: 56) shl 16)
+                if (otherTop <= self.zRaw ||
+                    other.zRaw >= self.zRaw + (height shl 16)
+                ) zShadow.thingBlockNoZOverlap++
+                return false
+            }
         }
         // Player blocks monsters (and vice versa handled in tryMove).
         val pdx = kotlin.math.abs((nx - xRaw).toLong() shr 16)
         val pdy = kotlin.math.abs((ny - yRaw).toLong() shr 16)
         val pr = (self.radius + PLAYER_RADIUS).toLong()
-        if (pdx < pr && pdy < pr) return false
+        if (pdx < pr && pdy < pr) {
+            if (zRaw + (PLAYER_HEIGHT shl 16) <= self.zRaw ||
+                zRaw >= self.zRaw + (height shl 16)
+            ) zShadow.thingBlockNoZOverlap++
+            return false
+        }
         return true
     }
 
@@ -3806,6 +3960,8 @@ class Simulator(
     }
 
     private fun monsterMelee(thing: ThingState, def: ThingDefinition) {
+        // D5r18 shadow: z-insensitive execution at footprint delta.
+        if (footprintDeltaRaw(thing) > 0) zShadow.execDeltaMelee++
         // Documented punch range under 64 units at execution
         // (revenant decision reach 196 does not extend the punch).
         val pos = targetPos(thing.targetId)
@@ -3821,6 +3977,7 @@ class Simulator(
     }
 
     private fun monsterHitscan(thing: ThingState, def: ThingDefinition) {
+        if (footprintDeltaRaw(thing) > 0) zShadow.execDeltaHitscan++
         val (tx, ty, _) = targetPos(thing.targetId) ?: return
         val dist = distRaw(thing.xRaw, thing.yRaw, tx, ty) shr 16
         // Accuracy falls with distance (documented behavior, approx).
@@ -3854,6 +4011,7 @@ class Simulator(
     }
 
     private fun monsterMissile(thing: ThingState, def: ThingDefinition, tx: Int, ty: Int, tz: Int) {
+        if (footprintDeltaRaw(thing) > 0) zShadow.execDeltaMissile++
         when (def.attackKind) {
             AttackKind.PAIN_SPAWN -> {
                 // D5 round 12: documented pain-elemental spawn —
@@ -3890,8 +4048,11 @@ class Simulator(
                 // sight holds when the attack finishes; hiding
                 // behind an obstacle avoids it (D5 round 4).
                 val eyeZ = thing.zRaw + ((def.height - 8) shl 16)
-                if (lineOfSight(thing.xRaw, thing.yRaw, eyeZ,
-                        tx, ty, tz + (41 shl 16))) {
+                val archSees = lineOfSight(thing.xRaw, thing.yRaw, eyeZ,
+                    tx, ty, tz + (41 shl 16))
+                // D5r18 shadow: arch-vile flame LOS flip.
+                shadowLos(thing, def, tx, ty, tz + (41 shl 16), archSees, 3)
+                if (archSees) {
                     damageTarget(thing.targetId, 20 + rollDamage(70), thing.id)
                 }
             }

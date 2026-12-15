@@ -267,6 +267,8 @@ object DemoCorpus {
         val finalYUnits: Int = 0,
         val shotsFired: Int = 0,
         val finalAmmo: Map<String, Int> = emptyMap(),
+        // D5 round 18 elevated-z shadow instrumentation summary.
+        val zShadow: String = "",
     ) {
         val verdict: String get() = when {
             firstDivergentCheckpoint != null ->
@@ -384,6 +386,7 @@ object DemoCorpus {
             finalYUnits = sim.yRaw shr 16,
             shotsFired = shotsFired,
             finalAmmo = sim.ammo.entries.associate { it.key.name to it.value },
+            zShadow = sim.zShadow.toString(),
         )
     }
 }
