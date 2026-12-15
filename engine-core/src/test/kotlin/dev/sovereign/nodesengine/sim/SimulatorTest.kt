@@ -313,4 +313,18 @@ class SimulatorTest {
         assertEquals(32.0, s.zUnits, 0.001, "fell off ledge edge: z ${s.zUnits}")
         assertTrue(s.onGround)
     }
+
+    @Test
+    fun `D5r21 too-low opening sector does not support player`() {
+        // Middle sector floor 32 / ceil 64: opening 32 < player
+        // height 56, so its floor must not support the bbox
+        // footprint; the player falls to the west floor 0.
+        val s = sim(SyntheticMapWad.threeRoom(
+            midFloor = 32, midCeil = 64, dividerSpecial = 0))
+        s.xRaw = 120 shl 16; s.yRaw = 0; s.zRaw = 32 shl 16
+        s.momXRaw = 0; s.momYRaw = 0; s.momZRaw = 0
+        repeat(20) { s.tick(TicCmd.EMPTY) }
+        assertEquals(0.0, s.zUnits, 0.001,
+            "supported by too-low opening: z ${s.zUnits}")
+    }
 }

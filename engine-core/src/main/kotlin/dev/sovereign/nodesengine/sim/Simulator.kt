@@ -1322,7 +1322,16 @@ class Simulator(
      *  Center-sector-only floor was the upstream path-drift bug:
      *  PLAYER_ONLY sectors 166->198, stuck 3913->1004; FULL
      *  eight-death 5261->6977. Corner-sampled variant rejected
-     *  (PLAYER_ONLY sectors 198->177 despite FULL +757). */
+     *  (PLAYER_ONLY sectors 198->177 despite FULL +757).
+     *  Round 21 support-form experiments: player opening form
+     *  ladder-identical; center-only ceiling reverted (WAKE
+     *  sectors 163->149, stuck 1490->3874, PLAYER_ONLY/FULL
+     *  identical); support shrink 1u reverted mixed
+     *  (PLAYER_ONLY sectors 198->220 but stuck 1004->1170,
+     *  WAKE items 95->88, FULL 6977->5786) and 0.5u mixed
+     *  (PLAYER_ONLY sectors 186, WAKE kills 47/stuck 1519);
+     *  entity impassable/blockMonsters exclusion removal
+     *  ladder-identical (zshadow counter only). */
     private fun bboxFloorCeil(
         nx: Int, ny: Int, radius: Int = PLAYER_RADIUS,
         entityHeight: Int? = null,
@@ -1336,16 +1345,18 @@ class Simulator(
             if (!line.twoSided) continue
             val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
             if (!segmentHitsBox(nx, ny, radius shl 16, v1.x, v1.y, v2.x, v2.y)) continue
-            if (entityHeight != null) {
-                // Opening-based form: a sector behind an impassable,
-                // monster-blocking, or too-low opening does not
-                // support the entity footprint.
-                if (line.impassable || line.blockMonsters) continue
+            run {
+                // D5 round 21 opening-height form (player and
+                // entity unified): a sector behind a too-low
+                // opening does not support the footprint;
+                // impassable / monster-blocking flags are movement
+                // restrictions, not support removal (removing
+                // those exclusions was ladder-identical).
                 val a = sectors[sides[line.side0].sector]
                 val b = sectors[sides[line.side1].sector]
                 val opening = minOf(a.ceilRaw, b.ceilRaw) -
                     maxOf(a.floorRaw, b.floorRaw)
-                if (opening < entityHeight shl 16) continue
+                if (opening < (entityHeight ?: PLAYER_HEIGHT) shl 16) continue
             }
             for (sideIndex in listOf(line.side0, line.side1)) {
                 if (sideIndex < 0) continue
