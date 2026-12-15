@@ -3285,6 +3285,16 @@ class Simulator(
         // every form on mixed WAKE (FULL 4594/4840/3875/3849/
         // 4662/6531 vs baseline 6977), all reverted; blood and
         // active draws remain unmodeled. See D5-ROUND20.md.
+        // D5 round 25 runtime spawn scope (research candidate
+        // 6, assumed one draw per runtime spawn): non-blood
+        // spawns only (soul/boss/director spawnMonster, drop,
+        // teleport fog, arch-vile flame) FULL 6977->5070;
+        // blood+puff N=1 (after pain/kill, miss/wall/inanimate
+        // puff) FULL 4082; full scope FULL 4167; full scope
+        // with blood/puff before pain/kill FULL 4136. All
+        // mixed WAKE, all reverted; runtime spawn draws remain
+        // unmodeled beyond missile (round 11) and smoke
+        // (round 12). See D5-ROUND25.md.
         if (thing.phase == ThingPhase.CHASE && thing.targetId != -1 &&
             (tic + thing.id * 37) % 280 == 0) {
             events += Event.MonsterActive(thing.id, thing.type)
