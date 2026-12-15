@@ -65,6 +65,7 @@
 | Active-sound chance 3/256 per Chase call; per-monster active-sound presence (all vanilla chasers; Keen/Boss Brain none) | Eternity Wiki DeHackEd/BEX Thing Block (Action sound field); DoomWiki monster data tables + A_Chase prose (D5 round 19; draw falsified isolated and reverted, data kept) |
 | Blood splats consume playsim RNG interleaved with damage/pain/dispersal incl. melee; splat frames scale with damage; puff for NoBlood/inanimate | DoomWiki kill-table footnotes + Blood article; Unofficial Doom Specs NoBlood flag (research 15 Dec; draw count/form/order/parity undocumented — D5 round 20 assumed N=1/2/3 sweep + puff parity + blood/late-active pair all falsified mixed WAKE, reverted) |
 | Bbox footprint support form: opening-height gate unified player/entity; impassable/monster-blocking flags do not remove support | Own black-box demo evidence (D5 round 21 ladder: kept form ladder-identical 6977; center-only ceiling and support-shrink variants falsified mixed PLAYER_ONLY/WAKE, reverted); documented square thing shape from rounds 4/15 |
+| Monster spawn-state shortening 0..3 floored at one (assumed same mechanism as documented missile shortening) | DoomWiki Revenant prose (missile shortening up to three floored to one; monster spawn state randomly reduced minimum one) via research 15 Dec; D5 round 22 both counter mappings falsified mixed WAKE (FULL 3843/3895), reverted |
 
 No GPL Doom source was consulted for any M0-M6 code. No existing OPL
 emulator source (Nuked, DBOPL, or any other) was consulted for M6.

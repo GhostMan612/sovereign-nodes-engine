@@ -514,6 +514,15 @@ class Simulator(
                 // D5 round 13 experiment, reverted: a spawn draw
                 // for every spawned map thing (not only monsters)
                 // regressed FULL 4152 -> 3344 (seven-death).
+                // D5 round 22 experiment, reverted: documented
+                // missile spawn shortening (reduction 0..3 floored
+                // at one, DoomWiki revenant prose) applied to
+                // monsters as assumed same mechanism, both counter
+                // mappings (remaining-1: FULL 6977->3843, WAKE
+                // sectors 163->139 stuck 1490->2123; direct
+                // remaining: FULL 3895, WAKE sectors 141 items
+                // 95->84), mixed WAKE both; draw % idle stands.
+                // See docs/phase01/D5-ROUND22.md.
                 val draw = rngPlaysim.nextByte()
                 state.lookTics = draw % (def.idleFrameTics.coerceAtLeast(1))
             }
