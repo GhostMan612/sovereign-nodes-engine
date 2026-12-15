@@ -20,14 +20,14 @@ class CombatTest {
         fun monster(
             id: Int, name: String, hp: Int, speed: Int, radius: Int, cost: Int,
             attack: AttackKind, melee: Int = 0, missile: Int = 0, missileSpeed: Int = 0,
-            pain: Int = 200, flying: Boolean = false, painTime: Int = 6, chase: Int = 0,
+            pain: Int = 200, flying: Boolean = false, painTime: Int = 6, chase: Int = 0, idle: Int = 10,
         ) = r.things.register(
             ThingDefinition(
                 ThingId(id), name, hp, speed, radius, setOf(CombatRole.FODDER),
                 directorCost = cost, monster = true, flying = flying, painChance = pain,
                 attackKind = attack, meleeDamage = melee, missileDamage = missile,
                 missileSpeed = missileSpeed, solid = true, painTimeTics = painTime,
-                chaseFrameTics = chase,
+                chaseFrameTics = chase, idleFrameTics = idle,
             )
         )
         monster(3004, "Zombieman", 20, 8, 20, 10, AttackKind.HITSCAN, missile = 15)
@@ -35,6 +35,7 @@ class CombatTest {
         monster(3002, "Demon", 150, 10, 30, 40, AttackKind.MELEE, melee = 40, pain = 180, chase = 2)
         monster(3006, "Lost Soul", 100, 8, 16, 30, AttackKind.CHARGE, melee = 24, flying = true)
         monster(64, "Arch-vile", 700, 15, 20, 220, AttackKind.ARCHVILE, missile = 90, pain = 10)
+        monster(3005, "Cacodemon", 400, 8, 31, 90, AttackKind.PROJECTILE, melee = 40, missile = 40, missileSpeed = 10, pain = 128, flying = true, idle = 15)
         monster(71, "Pain Elemental", 400, 8, 31, 120, AttackKind.PAIN_SPAWN, flying = true)
         monster(67, "Mancubus", 600, 8, 48, 160, AttackKind.PROJECTILE, missile = 64, missileSpeed = 20, chase = 4)
         monster(88, "Boss Brain", 250, 0, 16, 0, AttackKind.ICON_SPAWN, pain = 0)
@@ -607,5 +608,27 @@ class CombatTest {
         assertEquals(Simulator.ThingPhase.CHASE,
             restored.things.single { it.type == 3004 }.phase,
             "persistent sound target did not wake idle monster")
+    }
+
+    @Test
+    fun `D5r14 per-monster idle frame duration drives look cadence`() {
+        // Documented idle loop on walking frames; cacodemon
+        // idles on a single slower frame (15 tics, labeled
+        // approximation) vs the common 10. Look expiry resets
+        // the countdown to duration-1.
+        val s = sim(roomWith(
+            intArrayOf(256, 64, 0, 3005, 7),
+            intArrayOf(256, -64, 0, 3004, 7),
+        ))
+        val caco = s.things.single { it.type == 3005 }
+        val zombie = s.things.single { it.type == 3004 }
+        assertEquals(15, caco.definition!!.idleFrameTics)
+        assertEquals(10, zombie.definition!!.idleFrameTics)
+        // Facing away (+x, player behind): sight cannot wake.
+        caco.lookTics = 0; zombie.lookTics = 0
+        s.tick(TicCmd.EMPTY)
+        assertEquals(14, caco.lookTics, "caco look cadence not 15")
+        assertEquals(9, zombie.lookTics, "zombie look cadence not 10")
+        assertEquals(Simulator.ThingPhase.IDLE, caco.phase)
     }
 }

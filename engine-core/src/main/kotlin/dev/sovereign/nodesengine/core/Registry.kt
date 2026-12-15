@@ -61,6 +61,13 @@ data class ThingDefinition(
      *  speed*35/chaseFrameTics). 0 = legacy continuous scaling
      *  (Sovereign/extension content tuned before D5 round 2). */
     val chaseFrameTics: Int = 0,
+    /** D5 round 14: idle (spawn/look) frame duration in tics.
+     *  Documented idle loop is the first two walking frames
+     *  (DoomWiki monster behavior prose); most monsters idle on
+     *  10-tic frames, the cacodemon on a single slower frame
+     *  (data table: idling 1 frame) taken as 15 tics, labeled
+     *  approximation. Look checks run on frame expiry. */
+    val idleFrameTics: Int = 10,
     /** D5 round 3: documented pain-state duration in tics
      *  (DoomWiki monster data tables: imp/demon 4, zombie 6,
      *  pain elemental 12, arch-vile/revenant 10, cyberdemon 10...).

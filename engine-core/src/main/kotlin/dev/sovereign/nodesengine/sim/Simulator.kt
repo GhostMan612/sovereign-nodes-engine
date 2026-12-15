@@ -515,7 +515,7 @@ class Simulator(
                 // for every spawned map thing (not only monsters)
                 // regressed FULL 4152 -> 3344 (seven-death).
                 val draw = rngPlaysim.nextByte()
-                state.lookTics = draw % 10
+                state.lookTics = draw % (def.idleFrameTics.coerceAtLeast(1))
             }
             things += state
             if (def?.monster == true && !state.friendly) {
@@ -999,6 +999,11 @@ class Simulator(
         if (boomActive) updateVoodooDamage()
         checkDirectorTriggers()
 
+        // D5r14 experiments, reverted: sector lights before
+        // things regressed FULL 5261 -> 3635; movers before
+        // things gained +60 on MAP23 only (5261 -> 5321) with
+        // no documented basis (mover thinkers are added when
+        // triggered, after map things) — oracle-only, rejected.
         updateMovers()
         updateSectorLights()
         updateAnimation()
@@ -3060,7 +3065,7 @@ class Simulator(
                 applyThingMomentum(thing)
                 return
             }
-            thing.lookTics = 9
+            thing.lookTics = def.idleFrameTics.coerceAtLeast(1) - 1
             // D5r13 sound waking at look expiry: a persistent
             // sector sound target wakes the monster (ambush
             // monsters instead gain full spatial alertness and
@@ -3592,7 +3597,7 @@ class Simulator(
         thing.charging = false
         thing.momXRaw = 0; thing.momYRaw = 0; thing.momZRaw = 0
         thing.phase = ThingPhase.IDLE
-        thing.lookTics = 9
+        thing.lookTics = (thing.definition?.idleFrameTics ?: 10).coerceAtLeast(1) - 1
         thing.justAttacked = true
     }
 

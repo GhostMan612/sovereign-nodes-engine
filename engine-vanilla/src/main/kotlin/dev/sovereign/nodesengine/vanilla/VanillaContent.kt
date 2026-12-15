@@ -30,7 +30,7 @@ object VanillaContent {
             chase: Int = 4,
             // D5 round 3: documented pain time + attack-state timing
             // (frame counts documented; per-frame tics labeled approx).
-            painTime: Int = 6, mWind: Int = 6, mTotal: Int = 16,
+            painTime: Int = 6, mWind: Int = 6, mTotal: Int = 16, idle: Int = 10,
             rWind: Int = 10, rTotal: Int = 24, cont: Boolean = false,
         ) = r.things.register(
             ThingDefinition(
@@ -40,7 +40,7 @@ object VanillaContent {
                 painChance = pain, attackKind = attack, meleeDamage = melee,
                 missileDamage = missile, missileSpeed = missileSpeed,
                 reactionTics = reaction, solid = true, chaseFrameTics = chase,
-                painTimeTics = painTime, meleeWindupTics = mWind,
+                painTimeTics = painTime, idleFrameTics = idle, meleeWindupTics = mWind,
                 meleeTotalTics = mTotal, missileWindupTics = rWind,
                 missileTotalTics = rTotal, continuousFire = cont,
                 mbf21Bits = bits, dehNumber = deh,
@@ -64,7 +64,7 @@ object VanillaContent {
         monster(3006, "Lost Soul", 100, 8, 16, setOf(CombatRole.RUSHER), 30, pain = 256,
             attack = AttackKind.CHARGE, melee = 24, flying = true, chase = 2, deh = 19)
         monster(3005, "Cacodemon", 400, 8, 31, setOf(CombatRole.SKIRMISHER, CombatRole.TANK), 90,
-            pain = 128, attack = AttackKind.PROJECTILE, melee = 40, missile = 40, missileSpeed = 10, flying = true, chase = 3, deh = 15, rWind = 8, rTotal = 18)
+            pain = 128, attack = AttackKind.PROJECTILE, melee = 40, missile = 40, missileSpeed = 10, flying = true, chase = 3, deh = 15, rWind = 8, rTotal = 18, idle = 15)
         monster(69, "Hell Knight", 500, 8, 24, setOf(CombatRole.TANK), 130, pain = 50,
             attack = AttackKind.PROJECTILE, melee = 64, missile = 64, missileSpeed = 15, deh = 18, painTime = 4, mTotal = 18)
         monster(3003, "Baron of Hell", 1000, 8, 24, setOf(CombatRole.TANK, CombatRole.BOSS), 200,
