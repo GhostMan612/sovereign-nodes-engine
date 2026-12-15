@@ -581,4 +581,31 @@ class CombatTest {
             s.things.count { it.type == 3006 && it.alive },
             "pain death did not spawn three souls")
     }
+
+    @Test
+    fun `D5r13 persistent sound target wakes later idle monster`() {
+        // Documented: a sector sound target is not unset; a
+        // monster idle in that sector later wakes in its look
+        // action as if the sound happened while it was there.
+        val s = sim(roomWith(intArrayOf(256, 0, 0, 3004, 7)))
+        repeat(5) { s.tick(TicCmd(turn = 1800)) }
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        repeat(2) { s.tick(TicCmd.EMPTY) }
+        val zombie = s.things.single { it.type == 3004 }
+        assertEquals(Simulator.ThingPhase.CHASE, zombie.phase)
+        // Simulate a later arrival / return to idle in the same
+        // sector, facing away so sight cannot wake it.
+        zombie.phase = Simulator.ThingPhase.IDLE
+        zombie.targetId = -1
+        zombie.lookTics = 0
+        val snap = s.snapshot()
+        assertTrue(snap.d5r13SoundSectors.isNotEmpty(),
+            "sound-target sectors missing from snapshot (SNSV v12)")
+        val restored = sim(roomWith(intArrayOf(256, 0, 0, 3004, 7)))
+        assertTrue(restored.restore(snap))
+        repeat(15) { restored.tick(TicCmd.EMPTY) }
+        assertEquals(Simulator.ThingPhase.CHASE,
+            restored.things.single { it.type == 3004 }.phase,
+            "persistent sound target did not wake idle monster")
+    }
 }

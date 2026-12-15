@@ -64,7 +64,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 11
+    const val VERSION = 12
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -254,6 +254,8 @@ object SaveCodec {
         w.intList(s.d5r10Things)
         // v11 D5 round 11 fields (lost-soul charging).
         w.intList(s.d5r11Things)
+        // v12 D5 round 13 fields (sound-target sectors).
+        w.intList(s.d5r13SoundSectors)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -383,6 +385,10 @@ object SaveCodec {
         if (version >= 11) {
             d5r11Things = r.intList("d5r11Things")
         }
+        var d5r13SoundSectors = emptyList<Int>()
+        if (version >= 12) {
+            d5r13SoundSectors = r.intList("d5r13SoundSectors")
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -397,6 +403,7 @@ object SaveCodec {
             currentMusicLump, currentMusicLoop, resetInventoryOnExit,
             bossActionsFired, wallScrollerOffsets, sovereignThings, d5Things,
             d5r3Things, d5r4Things, d5r8Things, d5r10Things, d5r11Things,
+            d5r13SoundSectors,
         )
     }
 

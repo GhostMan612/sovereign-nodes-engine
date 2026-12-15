@@ -511,6 +511,9 @@ class Simulator(
                 // D5 round 10 experiment, reverted: 10 - draw % 10
                 // floored at 1 (documented minimum-one form)
                 // regressed FULL 3638 -> 3319; draw % 10 stands.
+                // D5 round 13 experiment, reverted: a spawn draw
+                // for every spawned map thing (not only monsters)
+                // regressed FULL 4152 -> 3344 (seven-death).
                 val draw = rngPlaysim.nextByte()
                 state.lookTics = draw % 10
             }
@@ -591,6 +594,12 @@ class Simulator(
     private val secretsFound = mutableSetOf<Int>()
     private var noiseSector: Int = -1
     private var noiseTic: Int = -1000
+    /** D5r13: sectors with a persistent sound target (documented:
+     *  once set it is not unset; monsters appearing in the sector
+     *  later — spawned, teleported, resurrected, or returned to
+     *  idle — wake as if the sound happened while they were
+     *  there, checked in their look action). */
+    private val soundTargetSectors = mutableSetOf<Int>()
     var levelComplete: Boolean = false
         private set
     var secretExit: Boolean = false
@@ -1235,6 +1244,9 @@ class Simulator(
             // thing collision is a 3D bounding-box test).
             val thingTop = thing.zRaw + ((thing.definition?.height ?: 56) shl 16)
             if (thingTop <= zRaw || thing.zRaw >= zRaw + (PLAYER_HEIGHT shl 16)) continue
+            // D5r13 experiment, reverted: full fixed-point bbox
+            // overlap regressed FULL 5261 -> 4898; whole-unit
+            // truncation stands.
             val dx = kotlin.math.abs((nx - thing.xRaw).toLong() shr 16)
             val dy = kotlin.math.abs((ny - thing.yRaw).toLong() shr 16)
             val r = (PLAYER_RADIUS + thing.radius).toLong()
@@ -2240,6 +2252,9 @@ class Simulator(
         /** D5 round 11 per-thing lost-soul charging flag
          *  (1 int each; empty on pre-v11 saves). */
         val d5r11Things: List<Int> = emptyList(),
+        /** D5 round 13 persistent sound-target sectors
+         *  (empty on pre-v12 saves). */
+        val d5r13SoundSectors: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2302,6 +2317,7 @@ class Simulator(
         things.map { it.moveCount },
         things.map { it.maxAltitudeRaw },
         things.map { if (it.charging) 1 else 0 },
+        soundTargetSectors.sorted(),
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2487,6 +2503,8 @@ class Simulator(
                 ) sovereignStatePresent = true
             }
         }
+        soundTargetSectors.clear()
+        soundTargetSectors += snap.d5r13SoundSectors.filter { it in sectors.indices }
         lastPlayerSector = playerSector
         return true
     }
@@ -2539,6 +2557,8 @@ class Simulator(
             put(thing.eliteGraft?.hashCode() ?: 0)
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
+        put(soundTargetSectors.size)
+        for (sector in soundTargetSectors.sorted()) put(sector)
         for (mover in movers) { put(mover.sector); put(mover.targetRaw); put(mover.waiting) }
         if (boomActive && boomStatePresent) {
             // Boom section: only present when the map uses Boom
@@ -2822,19 +2842,20 @@ class Simulator(
                 }
             }
         }
-        // Sound waking: gunfire propagates through connected sectors;
-        // ambush-flagged monsters (0x08) ignore sound (documented).
+        // Sound propagation (D5r13): gunfire floods connected
+        // sectors and sets their persistent sound target.
+        // Experiment: deferring all sound waking to look expiry
+        // regressed FULL 4152 -> 3887; instant waking for present
+        // hearers stands, persistence covers later arrivals via
+        // the look check in updateMonster.
         if (noiseTic == tic && noiseSector >= 0 &&
             isolation != DemoIsolation.PLAYER_ONLY &&
             isolation != DemoIsolation.WEAPON) {
             val heard = soundSectors(noiseSector)
+            soundTargetSectors += heard
             for (thing in things) {
                 if (!thing.isMonster) continue
                 if (sectorIndexAt(thing.xRaw, thing.yRaw) !in heard) continue
-                // Documented ambush: hearing does not wake, but puts
-                // the monster in full spatial alertness — it then
-                // wakes on line of sight regardless of facing
-                // (D5 round 4; was: sound ignored entirely).
                 if (thing.flags and 0x08 != 0) thing.alerted = true
                 else wakeThing(thing, -2)
             }
@@ -3040,6 +3061,18 @@ class Simulator(
                 return
             }
             thing.lookTics = 9
+            // D5r13 sound waking at look expiry: a persistent
+            // sector sound target wakes the monster (ambush
+            // monsters instead gain full spatial alertness and
+            // then wake on line of sight regardless of facing,
+            // D5 round 4).
+            if (!thing.friendly &&
+                sectorIndexAt(thing.xRaw, thing.yRaw) in soundTargetSectors
+            ) {
+                if (thing.flags and 0x08 != 0) thing.alerted = true
+                else wakeThing(thing, -2)
+            }
+            if (thing.phase == ThingPhase.IDLE) {
             val seesFoe = if (mbf21Active && thing.friendly) {
                 val foe = acquireHostileTarget(thing)
                 foe >= 0 && targetPos(foe)?.let { (fx, fy, fz) ->
@@ -3056,6 +3089,7 @@ class Simulator(
             } else {
                 applyThingMomentum(thing)
                 return
+            }
             }
         }
         // Summoner elite graft: periodic Lost Soul (capped, deterministic).
