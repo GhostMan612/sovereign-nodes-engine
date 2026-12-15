@@ -42,6 +42,8 @@ goto -224 1440
 shoot 500
 goto -224 1424
 goto -224 1424
+goto -224 1424
+goto -224 1424
 face 270
 use
 wait 40

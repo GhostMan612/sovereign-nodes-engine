@@ -294,6 +294,13 @@ class Simulator(
          *  movement). Int.MIN_VALUE = uninitialized (set to spawn
          *  z on first use / at spawn). */
         var maxAltitudeRaw: Int = Int.MIN_VALUE
+        /** D5 round 11 lost-soul skull-fly charge: while true the
+         *  soul moves like a missile — no friction, no pain state,
+         *  no chase/attack decisions — until it collides with a
+         *  wall or another actor/object, which ends the charge,
+         *  zeroes momentum and returns it to its spawn (idle)
+         *  state (DoomWiki lost-soul charge prose). */
+        var charging: Boolean = false
         /** Idle look-state countdown; sight checked on expiry
          *  (documented idle frames ~10 tics, spawn-reduced). */
         var lookTics: Int = 0
@@ -1117,49 +1124,72 @@ class Simulator(
         // and trigger-checked (DoomWiki wallrunning / coarse
         // south-west collision prose; the split is positive-only,
         // which is also why linedef skipping is a south/west
-        // phenomenon). Slide distance per half-step is computed
-        // from the halved momentum here; the documented wallrun
-        // double-slide (slide from original momentum twice) is
-        // labeled unmodeled.
+        // phenomenon). D5 round 11: documented wallrun double-
+        // slide — when a half-step slides, the sliding distance
+        // is computed from the ORIGINAL momentum, not the halved
+        // step momentum, and the same happens again on the second
+        // half-step, doubling perceived speed along the wall
+        // (DoomWiki "Wallrunning" technical prose). Momentum
+        // itself stays the tangential component, not doubled.
         if (momXRaw > (15 shl 16) || momYRaw > (15 shl 16)) {
             val fullX = momXRaw; val fullY = momYRaw
             momXRaw = fullX / 2; momYRaw = fullY / 2
-            movePlayerStep()
-            // Restore full momentum for the second half unless the
-            // first half slid/zeroed it (then scale what remains).
-            momXRaw = if (momXRaw == fullX / 2) fullX / 2 else momXRaw
-            momYRaw = if (momYRaw == fullY / 2) fullY / 2 else momYRaw
-            movePlayerStep()
-            // Momentum after the tic is the full (possibly slid)
-            // value, not the halved step value.
-            momXRaw *= 2; momYRaw *= 2
+            val slidFirst = movePlayerStep(fullX, fullY)
+            if (slidFirst) {
+                // Momentum is now the full tangential component;
+                // second half-step attempts half of it but slides
+                // the full tangential distance again if blocked.
+                val tangX = momXRaw; val tangY = momYRaw
+                momXRaw = tangX / 2; momYRaw = tangY / 2
+                if (!movePlayerStep(tangX, tangY)) {
+                    momXRaw *= 2; momYRaw *= 2
+                }
+            } else {
+                // Restore full momentum for the second half unless
+                // the first half zeroed a component.
+                momXRaw = if (momXRaw == fullX / 2) fullX / 2 else momXRaw
+                momYRaw = if (momYRaw == fullY / 2) fullY / 2 else momYRaw
+                if (!movePlayerStep(fullX, fullY)) {
+                    // Momentum after the tic is the full (possibly
+                    // axis-zeroed) value, not the halved step value.
+                    momXRaw *= 2; momYRaw *= 2
+                }
+            }
             return
         }
-        movePlayerStep()
+        movePlayerStep(momXRaw, momYRaw)
     }
 
-    private fun movePlayerStep() {
+    /** One movement step; returns true when it wall-slid.
+     *  [slideMomX]/[slideMomY] is the momentum the slide distance
+     *  is computed from (original momentum on split half-steps,
+     *  D5 round 11 wallrun; step momentum otherwise). */
+    private fun movePlayerStep(slideMomX: Int, slideMomY: Int): Boolean {
         val oldX = xRaw; val oldY = yRaw
         val nx = xRaw + momXRaw; val ny = yRaw + momYRaw
+        var slid = false
         when {
             tryMove(nx, ny) -> { xRaw = nx; yRaw = ny }
             // D5 round 6: documented wall sliding — momentum is
             // projected onto the blocking linedef and the player
             // slides along it, instead of axis-zeroing (which stuck
             // the player on diagonal walls; first-stuck trace).
-            slideMove(nx, ny) -> Unit
+            slideMove(nx, ny, slideMomX, slideMomY) -> slid = true
             tryMove(nx, yRaw) -> { xRaw = nx; momYRaw = 0 }
             tryMove(xRaw, ny) -> { yRaw = ny; momXRaw = 0 }
-            else -> { momXRaw = 0; momYRaw = 0; return }
+            else -> { momXRaw = 0; momYRaw = 0; return false }
         }
         checkWalkTriggers(oldX, oldY, xRaw, yRaw, monster = false)
+        return slid
     }
 
     /** Slide along the nearest blocking linedef at the destination:
      *  project momentum onto the line direction and retry. Returns
      *  true when the slide move succeeded (momentum replaced by
      *  its tangential component). */
-    private fun slideMove(nx: Int, ny: Int): Boolean {
+    private fun slideMove(
+        nx: Int, ny: Int, slideMomX: Int, slideMomY: Int,
+    ): Boolean {
         var bestLine = -1; var bestDist = Int.MAX_VALUE
         for (lineIndex in linesNear(nx, ny, nx, ny)) {
             if (!lineBlocks(lineIndex, nx, ny)) continue
@@ -1174,7 +1204,7 @@ class Simulator(
         val dx = (v2.x - v1.x).toLong(); val dy = (v2.y - v1.y).toLong()
         val lenSq = dx * dx + dy * dy
         if (lenSq == 0L) return false
-        val dot = momXRaw.toLong() * dx + momYRaw.toLong() * dy
+        val dot = slideMomX.toLong() * dx + slideMomY.toLong() * dy
         val slideX = (dx * dot / lenSq).toInt()
         val slideY = (dy * dot / lenSq).toInt()
         if (slideX == 0 && slideY == 0) return false
@@ -2207,6 +2237,9 @@ class Simulator(
         /** D5 round 10 per-thing flying ceiling maxAltitudeRaw
          *  (1 int each; empty on pre-v10 saves). */
         val d5r10Things: List<Int> = emptyList(),
+        /** D5 round 11 per-thing lost-soul charging flag
+         *  (1 int each; empty on pre-v11 saves). */
+        val d5r11Things: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2268,6 +2301,7 @@ class Simulator(
         },
         things.map { it.moveCount },
         things.map { it.maxAltitudeRaw },
+        things.map { if (it.charging) 1 else 0 },
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2440,6 +2474,9 @@ class Simulator(
             // Pre-v10 save: ceiling restarts at current altitude.
             things.forEach { it.maxAltitudeRaw = it.zRaw }
         }
+        if (snap.d5r11Things.size == things.size) {
+            things.forEachIndexed { i, t -> t.charging = snap.d5r11Things[i] != 0 }
+        }
         if (snap.sovereignThings.size == things.size * 2) {
             things.forEachIndexed { i, t ->
                 t.sovereignState = snap.sovereignThings[i * 2]
@@ -2498,6 +2535,7 @@ class Simulator(
             put(if (thing.alerted) 1 else 0)
             put(thing.volleyLeft); put(thing.volleyTics); put(thing.volleyIndex)
             put(thing.moveCount); put(thing.maxAltitudeRaw)
+            put(if (thing.charging) 1 else 0)
             put(thing.eliteGraft?.hashCode() ?: 0)
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
@@ -2926,6 +2964,12 @@ class Simulator(
         if (thing.phase == ThingPhase.PAIN) {
             if (--thing.painTics <= 0) thing.phase = ThingPhase.CHASE
             applyThingMomentum(thing)
+            return
+        }
+        // D5 round 11 skull-fly: a charging lost soul does nothing
+        // but careen until collision ends the charge (documented).
+        if (thing.charging) {
+            updateCharging(thing)
             return
         }
         // Attack state: windup frames elapse before damage/projectile
@@ -3501,6 +3545,95 @@ class Simulator(
         thing.momXRaw = (dx / dist * speed / 65536).toInt()
         thing.momYRaw = (dy / dist * speed / 65536).toInt()
         thing.momZRaw = (((tz - thing.zRaw).toLong() / dist) * 20).toInt()
+        // D5 round 11: lost souls enter skull-fly charge state
+        // (documented); extension chargers (Chainbreaker) keep
+        // plain momentum behavior.
+        if (thing.type == 3006) thing.charging = true
+    }
+
+    /** End a lost-soul charge on collision (D5 round 11,
+     *  documented): momentum zeroed, back to spawn (idle) state
+     *  with a fresh look countdown before it can re-acquire. */
+    private fun endCharge(thing: ThingState) {
+        thing.charging = false
+        thing.momXRaw = 0; thing.momYRaw = 0; thing.momZRaw = 0
+        thing.phase = ThingPhase.IDLE
+        thing.lookTics = 9
+        thing.justAttacked = true
+    }
+
+    /** Skull-fly movement (D5 round 11, documented): missile-like,
+     *  no friction, no decisions; collision with a wall, actor or
+     *  object ends the charge (actor takes charge damage 3-24);
+     *  floor/ceiling contact bounces. Two half-steps so the
+     *  20 u/tic charge cannot tunnel past thin obstacles. */
+    private fun updateCharging(thing: ThingState) {
+        val oldX = thing.xRaw; val oldY = thing.yRaw
+        repeat(2) {
+            if (!thing.charging) return@repeat
+            val nx = thing.xRaw + thing.momXRaw / 2
+            val ny = thing.yRaw + thing.momYRaw / 2
+            val nz = thing.zRaw + thing.momZRaw / 2
+            // Actor/object collision at the destination (bbox
+            // overlap with vertical overlap, D5 round 4 shape).
+            // Pickups/decorations stop the charge without damage
+            // (documented object crossing).
+            var hitActor = Int.MIN_VALUE
+            var hitObject = false
+            if (!playerDead) {
+                val pdx = kotlin.math.abs((nx - xRaw).toLong() shr 16)
+                val pdy = kotlin.math.abs((ny - yRaw).toLong() shr 16)
+                if (pdx < thing.radius + PLAYER_RADIUS &&
+                    pdy < thing.radius + PLAYER_RADIUS &&
+                    nz < zRaw + (PLAYER_HEIGHT shl 16) &&
+                    nz + ((thing.definition?.height ?: 56) shl 16) > zRaw
+                ) hitActor = -2
+            }
+            if (hitActor == Int.MIN_VALUE) {
+                for (other in things) {
+                    if (other === thing || !other.alive) continue
+                    if (other.phase == ThingPhase.PROJECTILE) continue
+                    val ddx = kotlin.math.abs((nx - other.xRaw).toLong() shr 16)
+                    val ddy = kotlin.math.abs((ny - other.yRaw).toLong() shr 16)
+                    if (ddx >= thing.radius + other.radius ||
+                        ddy >= thing.radius + other.radius) continue
+                    val otherH = other.definition?.height ?: 56
+                    if (nz >= other.zRaw + (otherH shl 16) ||
+                        nz + ((thing.definition?.height ?: 56) shl 16) <= other.zRaw
+                    ) continue
+                    if (other.isMonster) { hitActor = other.id; break }
+                    hitObject = true; break
+                }
+            }
+            when {
+                hitActor != Int.MIN_VALUE -> {
+                    damageTarget(hitActor, rollDamage(24), thing.id)
+                    endCharge(thing)
+                }
+                hitObject -> endCharge(thing)
+                !tryMoveEntity(nx, ny, thing) -> endCharge(thing)
+                else -> {
+                    thing.xRaw = nx; thing.yRaw = ny; thing.zRaw = nz
+                    val sector = sectors.getOrNull(
+                        sectorIndexAt(thing.xRaw, thing.yRaw))
+                    if (sector != null) {
+                        val height = (thing.definition?.height ?: 56) shl 16
+                        if (thing.zRaw < sector.floorRaw) {
+                            thing.zRaw = sector.floorRaw
+                            thing.momZRaw = kotlin.math.abs(thing.momZRaw)
+                        } else if (thing.zRaw > sector.ceilRaw - height) {
+                            thing.zRaw = sector.ceilRaw - height
+                            thing.momZRaw = -kotlin.math.abs(thing.momZRaw)
+                        }
+                        if (thing.zRaw > thing.maxAltitudeRaw) {
+                            thing.maxAltitudeRaw = thing.zRaw
+                        }
+                    }
+                }
+            }
+        }
+        checkWalkTriggers(oldX, oldY, thing.xRaw, thing.yRaw,
+            monster = true, actor = thing)
     }
 
     /** Monster bump-opens a manual non-key door (documented). */
@@ -3652,6 +3785,23 @@ class Simulator(
                 ) (rngPlaysim.nextByte() - rngPlaysim.nextByte()) * 45 / 512 else 0
                 for (i in 0 until count) {
                     val spread = (i - (count - 1) / 2) * 8 + invisSpread
+                    // D5 round 11 revenant missile parity
+                    // (documented): the missile homes only when
+                    // its initial state ends on an even tic. The
+                    // initial state (duration 2) is shortened by
+                    // up to three tics, floored to one, by a
+                    // playsim draw — so a missile fired on an even
+                    // tic is guided only 25% of the time and one
+                    // fired on an odd tic unguided 25% (DoomWiki
+                    // revenant prose). Draw form (byte and 3) and
+                    // steering rate labeled approximation; smoke-
+                    // trail draws unmodeled.
+                    val homing = if (polish && def.homingProjectile &&
+                        thing.type == 66) {
+                        val duration = maxOf(1,
+                            2 - (rngPlaysim.nextByte() and 3))
+                        (tic + duration) % 2 == 0
+                    } else polish && def.homingProjectile
                     spawnProjectile(
                         fromX = thing.xRaw, fromY = thing.yRaw,
                         fromZ = thing.zRaw + ((def.height - 16) shl 16),
@@ -3664,7 +3814,9 @@ class Simulator(
                         ownerId = thing.id,
                         splashRadius = if (polish) def.projectileSplashRadius else 0,
                         splashDamage = if (polish) def.projectileSplashDamage else 0,
-                        homing = polish && def.homingProjectile,
+                        homing = homing,
+                        spawnDrawConsumed = thing.type == 66 &&
+                            polish && def.homingProjectile,
                         spreadDegrees = spread,
                         burnTics = if (polish) def.projectileBurnTics else 0,
                     )
@@ -3726,7 +3878,15 @@ class Simulator(
         splashRadius: Int = 0, splashDamage: Int = 0,
         homing: Boolean = false, spreadDegrees: Int = 0, bfgTracers: Int = 0,
         burnTics: Int = 0, lifeTics: Int = 0,
+        spawnDrawConsumed: Boolean = false,
     ): ThingState {
+        // D5 round 11: documented missile spawn —
+        // every missile's initial state is shortened by up to
+        // three tics (floored to one) by a playsim draw, for
+        // animation variation (DoomWiki revenant prose, stated
+        // for missiles generally). Revenant parity above already
+        // consumed this draw.
+        if (!spawnDrawConsumed) rngPlaysim.nextByte()
         val proj = ThingState(
             nextThingId++, fromX, fromY, 0, -1, 0, 6, solid = false, definition = null,
         )
@@ -4014,7 +4174,12 @@ class Simulator(
                 if (attackerId == -2) thing.targetId = -2
             }
             val painChance = if (thing.eliteGraft == "Frenzied") 0 else (def?.painChance ?: 0)
-            if (rngPlaysim.nextByte() < painChance) {
+            // D5 round 11: a charging lost soul cannot enter its
+            // pain state (documented skull-fly); the pain draw is
+            // still consumed (draw placement labeled approximation)
+            // and impact thrust may negate its momentum, leaving
+            // it drifting in charge until it collides.
+            if (rngPlaysim.nextByte() < painChance && !thing.charging) {
                 thing.phase = ThingPhase.PAIN
                 // Documented per-monster pain time (registry data)
                 // + justHit retaliation flag (D5 round 3).
@@ -4035,6 +4200,7 @@ class Simulator(
     private fun killThing(thing: ThingState, attackerId: Int, gib: Boolean) {
         val def = thing.definition
         thing.volleyLeft = 0
+        thing.charging = false
         thing.phase = ThingPhase.DEAD
         thing.solid = false
         thing.health = minOf(thing.health, 0)

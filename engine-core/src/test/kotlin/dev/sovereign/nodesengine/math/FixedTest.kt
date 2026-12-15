@@ -31,6 +31,15 @@ class FixedTest {
     }
 
     @Test
+    fun `D5r11 trig entries generated at interval midpoint`() {
+        // Documented inaccurate table: entry 0 is sin of half a
+        // fine step (25 raw), not sin(0); facing east, cosine is
+        // 65535, not 65536 — orthogonal movement is never exact.
+        assertEquals(25, Angles.sin(0).raw)
+        assertEquals(65535, Angles.cos(0).raw)
+    }
+
+    @Test
     fun `point on side and box tests`() {
         // Partition heading north at x=128: east point is right (negative).
         assertTrue(Angles.pointOnSide(256, 0, 128, -128, 0, 256) < 0)

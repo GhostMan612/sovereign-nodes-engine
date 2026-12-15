@@ -37,8 +37,14 @@ value class Fixed(val raw: Int) : Comparable<Fixed> {
 /** Binary angle: full circle = 2^32 units, 0 = east, increasing CCW. */
 object Angles {
     const val FINE_COUNT = 8192
+    // D5 round 11: documented inaccurate trig table — each of the
+    // 8192 fine-angle entries is generated at the MIDDLE of its
+    // angle interval (half a fine step offset), truncated to
+    // 16.16, so orthogonal movement is never exact (DoomWiki
+    // "Inaccurate trigonometry table" prose). Generated from the
+    // documented formula, never copied table data.
     private val fineSin = IntArray(FINE_COUNT) { i ->
-        (sin(i * 2.0 * PI / FINE_COUNT) * 65536.0).toInt()
+        (sin((i + 0.5) * 2.0 * PI / FINE_COUNT) * 65536.0).toInt()
     }
     private val fineTan = IntArray(FINE_COUNT / 4) { i ->
         // tan over [0, 90deg); last entries clamp to avoid infinities.

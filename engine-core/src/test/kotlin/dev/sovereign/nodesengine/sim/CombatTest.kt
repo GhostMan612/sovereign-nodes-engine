@@ -532,4 +532,32 @@ class CombatTest {
         assertEquals(77 shl 16,
             restored.things.single { it.type == 3006 }.maxAltitudeRaw)
     }
+
+    @Test
+    fun `D5r11 lost soul skull fly charge ends on collision`() {
+        val s = sim(roomWith(intArrayOf(256, 0, 180, 3006, 7)))
+        val soul = s.things.single { it.type == 3006 }
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        // Launch a charge east, away from the player: it must
+        // careen without friction or decisions until the wall,
+        // then return to spawn (idle) with zero momentum.
+        soul.phase = Simulator.ThingPhase.CHASE
+        soul.targetId = -2
+        soul.charging = true
+        soul.momXRaw = 20 shl 16; soul.momYRaw = 0; soul.momZRaw = 0
+        // Charging flag survives snapshot/restore (SNSV v11 field).
+        val snap = s.snapshot()
+        val restored = sim(roomWith(intArrayOf(256, 0, 180, 3006, 7)))
+        assertTrue(restored.restore(snap))
+        assertTrue(restored.things.single { it.type == 3006 }.charging)
+        // Pain immunity while charging (documented).
+        s.damageThing(soul, 10, -2)
+        assertTrue(soul.phase != Simulator.ThingPhase.PAIN,
+            "charging soul entered pain state")
+        var guard = 0
+        while (soul.charging && guard++ < 200) s.tick(TicCmd.EMPTY)
+        assertTrue(!soul.charging, "charge never ended")
+        assertEquals(0, soul.momXRaw)
+        assertEquals(Simulator.ThingPhase.IDLE, soul.phase)
+    }
 }
