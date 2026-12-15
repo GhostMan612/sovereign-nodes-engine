@@ -523,6 +523,12 @@ class Simulator(
                 // remaining: FULL 3895, WAKE sectors 141 items
                 // 95->84), mixed WAKE both; draw % idle stands.
                 // See docs/phase01/D5-ROUND22.md.
+                // D5 round 24 experiments, reverted: spawn draw
+                // for every spawned map thing (FULL 6977->4373,
+                // WAKE kills/sectors up but stuck/items/contact
+                // worse) and defined-things-only sub-variant
+                // (FULL 4157, WAKE sectors 163->146); monster-only
+                // spawn scope stands. See D5-ROUND24.md.
                 val draw = rngPlaysim.nextByte()
                 state.lookTics = draw % (def.idleFrameTics.coerceAtLeast(1))
             }
@@ -3611,6 +3617,13 @@ class Simulator(
                     // Holding counts down per successful step; a
                     // freshly chosen direction starts a new short
                     // hold (0..15 draw, labeled approximation).
+                    // D5 round 24 experiments, reverted: shared
+                    // counter (hold from stepCounter, no re-choice
+                    // draw) mixed WAKE, FULL 6977->3864; zero-
+                    // crossing step-counter reset only when the
+                    // attack check ran mixed WAKE, FULL 4430.
+                    // Independent hold draw + reset on any
+                    // successful step stand. See D5-ROUND24.md.
                     if (persisting && dir == current) thing.moveCount--
                     else thing.moveCount = rngPlaysim.nextInt(16)
                 } else if (dir == desired) {
