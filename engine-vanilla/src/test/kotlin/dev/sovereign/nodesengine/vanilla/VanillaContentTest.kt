@@ -31,6 +31,23 @@ class VanillaContentTest {
         assertTrue(r.weapons.all().all { it.damageMax > 0 })
     }
 
+    @Test fun activeSoundPresenceIsDocumentedData() {
+        // D5 round 19: every vanilla chasing monster documents an
+        // active sound (DoomWiki monster data tables); Commander
+        // Keen and Boss Brain do not chase and define none. The
+        // 3/256-per-Chase draw itself was falsified isolated and
+        // reverted (D5-ROUND19.md); the data is kept inert.
+        val r = EngineRegistries(); VanillaContent.registerInto(r)
+        for (id in listOf(3004, 9, 3001, 3002, 58, 3006, 3005, 69,
+            3003, 16, 7, 65, 64, 66, 67, 68, 71, 84)) {
+            assertTrue(r.things[ThingId(id)]!!.activeSound,
+                "thing $id should define an active sound")
+        }
+        assertFalse(r.things[ThingId(72)]!!.activeSound) // Keen
+        assertFalse(r.things[ThingId(88)]!!.activeSound) // Boss Brain
+        assertFalse(r.things[ThingId(2035)]!!.activeSound) // barrel
+    }
+
     @Test fun registersVanillaLineSpecials() {
         val r = EngineRegistries(); VanillaContent.registerInto(r)
         // Documented specials across the 1-137 range.

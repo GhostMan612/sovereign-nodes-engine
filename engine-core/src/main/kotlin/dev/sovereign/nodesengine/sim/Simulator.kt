@@ -3235,12 +3235,16 @@ class Simulator(
             spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
         }
         // M6 active sound: deterministic stagger (~every 8s per
-        // monster while chasing), no playsim RNG consumed. D5
-        // round 8 experiment (one draw per chase step, byte < 3,
-        // plus a blood-splat draw per damaging hit) worsened FULL
-        // aggregate 3603 -> 3140 death tics and was reverted;
-        // documented random active/blood draws remain unmodeled
-        // (probability/placement undocumented in allowed sources).
+        // monster while chasing), no playsim RNG consumed.
+        // D5 round 19 ran the documented active draw (3/256 per
+        // Chase call, Eternity Wiki) isolated, blood excluded:
+        // every placement collapsed FULL eight-death from 6977
+        // (early 4167, no-attack-only 4934, late 3810) with mixed
+        // WAKE, so the draw was reverted under the falsification
+        // rule; see docs/phase01/D5-ROUND19.md. The activeSound
+        // registry data (documented per-monster presence) is kept
+        // for the blood-sweep round, where a compensating draw
+        // consumer may balance the stream.
         if (thing.phase == ThingPhase.CHASE && thing.targetId != -1 &&
             (tic + thing.id * 37) % 280 == 0) {
             events += Event.MonsterActive(thing.id, thing.type)

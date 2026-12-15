@@ -86,6 +86,13 @@ data class ThingDefinition(
      *  firing while the target stays in sight, no step-counter
      *  decision between bursts. */
     val continuousFire: Boolean = false,
+    /** D5 round 19: thing has a defined active (roaming) sound.
+     *  Documented: 3/256 chance per Chase call (Eternity Wiki
+     *  DeHackEd/BEX Thing Block, Action sound field); per-monster
+     *  active-sound presence from DoomWiki monster data tables.
+     *  Only such things roll the playsim draw (assumed form:
+     *  byte < 3, no-sound things do not roll). */
+    val activeSound: Boolean = false,
     val pickupKind: PickupKind = PickupKind.NONE,
     val pickupAmount: Int = 0,
     val pickupAmmo: AmmoType = AmmoType.NONE,

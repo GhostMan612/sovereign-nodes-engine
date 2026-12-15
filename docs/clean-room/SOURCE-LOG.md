@@ -62,6 +62,7 @@
 | OPL operator register semantics (0x20 AM/VIB/EG/KSR/MULT, 0x40 KSL/TL, 0x60 AR/DR, 0x80 SL/RR, 0xC0 feedback/connection, 0xE0 waveform), multiplier table, waveform shapes 0-7, rhythm-mode instrument set | Yamaha OPL family (YM3812/YMF262) chip documentation; waveforms/envelopes generated from math in code |
 | Envelope rate curves, KSL dB/octave fit, feedback gain, tremolo/vibrato depth, fine-tune mapping, double-voice detune | Documented nominal values + exponential fits; labeled approximations in Opl.kt, not cycle-exact silicon |
 | Door/platform/pain/active sound lump naming (DSDOROPN/CLS, DSBDOPN/CLS, DSPSTART, DSSTNMOV, DSPOPAIN, DSPOSACT, DSBGACT, DSDMACT) | DoomWiki sound lump articles (names only) |
+| Active-sound chance 3/256 per Chase call; per-monster active-sound presence (all vanilla chasers; Keen/Boss Brain none) | Eternity Wiki DeHackEd/BEX Thing Block (Action sound field); DoomWiki monster data tables + A_Chase prose (D5 round 19; draw falsified isolated and reverted, data kept) |
 
 No GPL Doom source was consulted for any M0-M6 code. No existing OPL
 emulator source (Nuked, DBOPL, or any other) was consulted for M6.

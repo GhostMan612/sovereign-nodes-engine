@@ -32,6 +32,11 @@ object VanillaContent {
             // (frame counts documented; per-frame tics labeled approx).
             painTime: Int = 6, mWind: Int = 6, mTotal: Int = 16, idle: Int = 10,
             rWind: Int = 10, rTotal: Int = 24, cont: Boolean = false,
+            // D5 round 19: every vanilla chasing monster documents
+            // an active sound (DoomWiki data tables); Keen/Boss
+            // Brain do not chase and define none. ID24 roster
+            // assumed to define one (labeled).
+            active: Boolean = true,
         ) = r.things.register(
             ThingDefinition(
                 ThingId(id), name, hp, speed, radius, roles,
@@ -43,6 +48,7 @@ object VanillaContent {
                 painTimeTics = painTime, idleFrameTics = idle, meleeWindupTics = mWind,
                 meleeTotalTics = mTotal, missileWindupTics = rWind,
                 missileTotalTics = rTotal, continuousFire = cont,
+                activeSound = active,
                 mbf21Bits = bits, dehNumber = deh,
                 spritePrefix = sprite, burstCount = burst,
                 hitscanPellets = pellets,
@@ -104,9 +110,9 @@ object VanillaContent {
         monster(84, "Wolfenstein SS", 50, 8, 20, fodder, 25, chapter = 6,
             pain = 170, attack = AttackKind.HITSCAN, missile = 15, deh = 24, rWind = 6, rTotal = 18)
         monster(72, "Commander Keen", 100, 0, 16, setOf(CombatRole.FODDER), 0, chapter = 6,
-            pain = 256, attack = AttackKind.NONE, deh = 25)
+            pain = 256, attack = AttackKind.NONE, deh = 25, active = false)
         monster(88, "Boss Brain", 250, 0, 16, setOf(CombatRole.BOSS, CombatRole.SUMMONER), 0, chapter = 6,
-            pain = 0, attack = AttackKind.ICON_SPAWN, reaction = 35, deh = 26)
+            pain = 0, attack = AttackKind.ICON_SPAWN, reaction = 35, deh = 26, active = false)
         // ID24 / Legacy of Rust roster. Editor numbers verified M9
         // against the CC0 ID24 spec table: 36864-36871 (an earlier
         // draft used 3007-3012; corrected). Canonical in Rust chapter
