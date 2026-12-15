@@ -500,4 +500,36 @@ class CombatTest {
         assertEquals(3, restoredDemon.moveDir)
         assertEquals(7, restoredDemon.moveCount)
     }
+
+    @Test
+    fun `D5r10 lost soul amnesia and flying ceiling snapshot`() {
+        val s = sim(roomWith(
+            intArrayOf(96, 0, 180, 3006, 7),
+            intArrayOf(144, 0, 180, 3002, 7),
+        ))
+        val soul = s.things.single { it.type == 3006 }
+        val demon = s.things.single { it.type == 3002 }
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        // Infighting: soul counterattacks the demon once, then
+        // forgets it and pursues the player (documented amnesia).
+        soul.phase = Simulator.ThingPhase.CHASE
+        soul.targetId = demon.id
+        soul.reactionTics = 0
+        soul.attackCooldown = 0
+        soul.justAttacked = false
+        soul.stepCounter = 0
+        var guard = 0
+        while (soul.targetId != -2 && guard++ < 40) s.tick(TicCmd.EMPTY)
+        assertEquals(-2, soul.targetId, "lost soul kept monster target")
+        // Flying ceiling survives snapshot/restore (SNSV v10 field).
+        soul.maxAltitudeRaw = 77 shl 16
+        val snap = s.snapshot()
+        val restored = sim(roomWith(
+            intArrayOf(96, 0, 180, 3006, 7),
+            intArrayOf(144, 0, 180, 3002, 7),
+        ))
+        assertTrue(restored.restore(snap))
+        assertEquals(77 shl 16,
+            restored.things.single { it.type == 3006 }.maxAltitudeRaw)
+    }
 }

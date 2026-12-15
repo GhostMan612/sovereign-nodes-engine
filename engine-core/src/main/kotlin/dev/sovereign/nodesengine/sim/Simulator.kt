@@ -288,6 +288,12 @@ class Simulator(
          *  reverting toward the target (documented "for a short
          *  while"; duration + draw labeled approximation). */
         var moveCount: Int = 0
+        /** D5 round 10 flying ceiling: highest altitude (z) this
+         *  flyer has attained; it cannot rise above it except by
+         *  climbing against an obstacle (documented flying
+         *  movement). Int.MIN_VALUE = uninitialized (set to spawn
+         *  z on first use / at spawn). */
+        var maxAltitudeRaw: Int = Int.MIN_VALUE
         /** Idle look-state countdown; sight checked on expiry
          *  (documented idle frames ~10 tics, spawn-reduced). */
         var lookTics: Int = 0
@@ -466,6 +472,7 @@ class Simulator(
             val sector = sectorIndexAt(state.xRaw, state.yRaw)
             state.zRaw = if (sector >= 0) sectors[sector].floorRaw else 0
             if (def?.flying == true) state.zRaw += 24 shl 16
+            state.maxAltitudeRaw = state.zRaw
             state.spawnXRaw = state.xRaw; state.spawnYRaw = state.yRaw
             state.spawnZRaw = state.zRaw
             if (id24Active && def != null && def.ambientSound.isNotEmpty()) {
@@ -494,6 +501,9 @@ class Simulator(
                 // playsim draw per monster, in map thing order).
                 // D5 round 3: the remainder offsets its first look
                 // check (idle frames ~10 tics), not its chase step.
+                // D5 round 10 experiment, reverted: 10 - draw % 10
+                // floored at 1 (documented minimum-one form)
+                // regressed FULL 3638 -> 3319; draw % 10 stands.
                 val draw = rngPlaysim.nextByte()
                 state.lookTics = draw % 10
             }
@@ -2194,6 +2204,9 @@ class Simulator(
         /** D5 round 8 per-thing moveCount (1 int each; empty on
          *  pre-v9 saves). */
         val d5r8Things: List<Int> = emptyList(),
+        /** D5 round 10 per-thing flying ceiling maxAltitudeRaw
+         *  (1 int each; empty on pre-v10 saves). */
+        val d5r10Things: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2254,6 +2267,7 @@ class Simulator(
                 it.volleyLeft, it.volleyTics, it.volleyIndex)
         },
         things.map { it.moveCount },
+        things.map { it.maxAltitudeRaw },
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2420,6 +2434,12 @@ class Simulator(
         if (snap.d5r8Things.size == things.size) {
             things.forEachIndexed { i, t -> t.moveCount = snap.d5r8Things[i] }
         }
+        if (snap.d5r10Things.size == things.size) {
+            things.forEachIndexed { i, t -> t.maxAltitudeRaw = snap.d5r10Things[i] }
+        } else {
+            // Pre-v10 save: ceiling restarts at current altitude.
+            things.forEach { it.maxAltitudeRaw = it.zRaw }
+        }
         if (snap.sovereignThings.size == things.size * 2) {
             things.forEachIndexed { i, t ->
                 t.sovereignState = snap.sovereignThings[i * 2]
@@ -2477,7 +2497,7 @@ class Simulator(
             put(thing.moveDir); put(thing.lookTics)
             put(if (thing.alerted) 1 else 0)
             put(thing.volleyLeft); put(thing.volleyTics); put(thing.volleyIndex)
-            put(thing.moveCount)
+            put(thing.moveCount); put(thing.maxAltitudeRaw)
             put(thing.eliteGraft?.hashCode() ?: 0)
         }
         for (sector in sectors) { put(sector.floorRaw); put(sector.ceilRaw); put(sector.light) }
@@ -3052,14 +3072,19 @@ class Simulator(
             }
         } else (tic + thing.id) % 4 == 0
         // Missile probability threshold (byte scale, documented
-        // shape): falls with distance; spider/lost-soul higher,
-        // cyberdemon highest. HIGHERMPROB/RANGEHALF preserved.
+        // shape): falls with distance. D5 round 10: documented
+        // half-distance form — cyberdemon, spiderdemon, revenant
+        // and lost soul consider only half the distance (MBF21
+        // RANGEHALF description of the vanilla hardcoding), and
+        // the cyberdemon gets an additional boost at distance
+        // (HIGHERMPROB); replaces the invented +48/+96 bonuses.
+        // Curve constants labeled approximation.
         fun missileThreshold(): Int {
             var distUnits = dist shr 16
-            if (mbf21Active && bits and Mbf21ThingBits.RANGEHALF != 0) distUnits /= 2
+            if ((mbf21Active && bits and Mbf21ThingBits.RANGEHALF != 0) ||
+                thing.type in setOf(7, 16, 66, 3006)) distUnits /= 2
             var t = (200 - distUnits / 8).coerceIn(16, 200)
-            if (thing.type == 7 || thing.type == 3006) t += 48
-            if (thing.type == 16) t += 96
+            if (thing.type == 16) t += 48
             if (mbf21Active && bits and Mbf21ThingBits.HIGHERMPROB != 0) t += 48
             return t.coerceAtMost(240)
         }
@@ -3139,6 +3164,12 @@ class Simulator(
                 AttackKind.CHARGE -> {
                     if (dist <= meleeReach) {
                         monsterMelee(thing, def)
+                        // D5 round 10 lost-soul target amnesia
+                        // (documented): after attacking a monster,
+                        // a lost soul forgets it and pursues the
+                        // player again (single counterattack).
+                        if (thing.type == 3006 && thing.targetId >= 0 &&
+                            !thing.friendly) thing.targetId = -2
                         thing.attackCooldown = 24
                         thing.justAttacked = true
                         thing.justHit = false
@@ -3146,6 +3177,10 @@ class Simulator(
                     }
                     if (dist < (512 shl 16) && missileGate()) {
                         chargeAt(thing, tx, ty, tz)
+                        // D5r10 amnesia: counterattack launched,
+                        // successful or not, monster target forgotten.
+                        if (thing.type == 3006 && thing.targetId >= 0 &&
+                            !thing.friendly) thing.targetId = -2
                         thing.attackCooldown = 35
                         thing.justAttacked = true
                         thing.stepCounter = rngPlaysim.nextInt(16)
@@ -3239,6 +3274,7 @@ class Simulator(
         val distUnits = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16))
         val oldX = thing.xRaw; val oldY = thing.yRaw
         var moved = false
+        var desiredBlocked = false
         if (def.chaseFrameTics > 0) {
             var step = def.speed shl 16
             if (thing.eliteGraft == "Frenzied") step = step * 3 / 2
@@ -3310,6 +3346,10 @@ class Simulator(
                     // hold (0..15 draw, labeled approximation).
                     if (persisting && dir == current) thing.moveCount--
                     else thing.moveCount = rngPlaysim.nextInt(16)
+                } else if (dir == desired) {
+                    // D5r10: obstacle in the desired direction —
+                    // a flyer climbs against it (see vertical).
+                    desiredBlocked = true
                 }
             }
             if (!moved && desired >= 0) thing.angleDegrees = desired * 45
@@ -3340,14 +3380,36 @@ class Simulator(
         // D5 round 9: documented flying restriction — elevation
         // change no faster than base movement speed (DoomWiki
         // monster behavior, flying movement), replacing the
-        // invented 4-units-per-step cap. Highest-altitude ceiling
-        // and climb-to-gain rules remain unmodeled, labeled.
+        // invented 4-units-per-step cap.
+        // D5 round 10: documented ceiling + climb-to-gain — a
+        // flyer can only fly as high as the highest height it has
+        // been on, and gains new altitude only by climbing up
+        // against an obstacle. Modeled: rising above the attained
+        // ceiling is allowed only on a step where horizontal
+        // movement was blocked (climbing against the obstacle);
+        // entering a higher-floor sector raises the ceiling to
+        // that floor (height it has been on). Blocked-step form
+        // labeled approximation.
         val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw))
         if (sector != null) {
             if (def.flying) {
-                val want = (gz + (24 shl 16)).coerceIn(sector.floorRaw, sector.ceilRaw - (def.height shl 16))
+                if (thing.maxAltitudeRaw == Int.MIN_VALUE) {
+                    thing.maxAltitudeRaw = thing.zRaw
+                }
+                // Height it has been on: sector floor plus the
+                // flyer's hover offset (spawn z form).
+                if (sector.floorRaw + (24 shl 16) > thing.maxAltitudeRaw) {
+                    thing.maxAltitudeRaw = sector.floorRaw + (24 shl 16)
+                }
+                var want = (gz + (24 shl 16)).coerceIn(sector.floorRaw, sector.ceilRaw - (def.height shl 16))
+                if (want > thing.maxAltitudeRaw && moved && !desiredBlocked) {
+                    want = thing.maxAltitudeRaw.coerceAtLeast(sector.floorRaw)
+                }
                 val rate = def.speed shl 16
                 thing.zRaw += (want - thing.zRaw).coerceIn(-rate, rate)
+                if (thing.zRaw > thing.maxAltitudeRaw) {
+                    thing.maxAltitudeRaw = thing.zRaw
+                }
             } else {
                 thing.zRaw = sector.floorRaw
             }
@@ -3634,6 +3696,7 @@ class Simulator(
         val sector = sectorIndexAt(xRawPos, yRawPos)
         thing.zRaw = if (sector >= 0) sectors[sector].floorRaw else 0
         if (def.flying) thing.zRaw += 24 shl 16
+        thing.maxAltitudeRaw = thing.zRaw
         thing.eliteGraft = elite
         thing.splitDone = split
         if (sovereignActive && def.sovereignBehavior != SovereignBehavior.NONE) {
