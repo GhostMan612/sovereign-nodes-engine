@@ -299,4 +299,18 @@ class SimulatorTest {
         assertTrue(s.xUnits < 64.0, "walked through barrel: ${s.xUnits}")
         assertTrue(s.xUnits > 30.0)
     }
+
+    @Test
+    fun `D5r15 bbox footprint floor supports player on ledge edge`() {
+        // Step map: west floor 0, east floor 32, divider x=128.
+        // Center west of the divider but bbox (radius 16) overlaps
+        // the east ledge: footprint floor is 32, so the player
+        // stands at z=32 instead of falling to the center floor 0.
+        val s = sim(SyntheticMapWad.step())
+        s.xRaw = 120 shl 16; s.yRaw = 0; s.zRaw = 32 shl 16
+        s.momXRaw = 0; s.momYRaw = 0; s.momZRaw = 0
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        assertEquals(32.0, s.zUnits, 0.001, "fell off ledge edge: z ${s.zUnits}")
+        assertTrue(s.onGround)
+    }
 }

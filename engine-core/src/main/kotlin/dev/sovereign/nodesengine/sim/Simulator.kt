@@ -1228,16 +1228,41 @@ class Simulator(
         return true
     }
 
+    /** D5 round 15: floor/ceiling under the player's whole
+     *  square footprint — highest floor and lowest ceiling among
+     *  the center sector and both sides of two-sided lines whose
+     *  segment intersects the bbox (standing on a ledge edge;
+     *  documented square thing shape, radius = half-width).
+     *  Center-sector-only floor was the upstream path-drift bug:
+     *  PLAYER_ONLY sectors 166->198, stuck 3913->1004; FULL
+     *  eight-death 5261->6977. Corner-sampled variant rejected
+     *  (PLAYER_ONLY sectors 198->177 despite FULL +757). */
+    private fun bboxFloorCeil(nx: Int, ny: Int): Pair<Int, Int>? {
+        val center = sectorIndexAt(nx, ny)
+        if (center < 0) return null
+        var floor = sectors[center].floorRaw
+        var ceil = sectors[center].ceilRaw
+        for (lineIndex in linesNear(nx, ny, nx, ny)) {
+            val line = map.linedefs[lineIndex]
+            if (!line.twoSided) continue
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            if (!segmentHitsBox(nx, ny, PLAYER_RADIUS shl 16, v1.x, v1.y, v2.x, v2.y)) continue
+            for (sideIndex in listOf(line.side0, line.side1)) {
+                if (sideIndex < 0) continue
+                val st = sectors[sides[sideIndex].sector]
+                if (st.floorRaw > floor) floor = st.floorRaw
+                if (st.ceilRaw < ceil) ceil = st.ceilRaw
+            }
+        }
+        return floor to ceil
+    }
+
     private fun tryMove(nx: Int, ny: Int): Boolean {
-        val sectorIndex = sectorIndexAt(nx, ny)
-        if (sectorIndex < 0) return false
-        val sector = sectors[sectorIndex]
-        if (sector.ceilRaw - sector.floorRaw < PLAYER_HEIGHT shl 16) return false
-        if (sector.floorRaw - zRaw > STEP_HEIGHT shl 16) return false
-        if (sector.ceilRaw - zRaw < PLAYER_HEIGHT shl 16 && zRaw <= sector.floorRaw + (STEP_HEIGHT shl 16)) {
-            // Ceiling too low to stand under (door slab etc.), unless we
-            // are falling past it from above.
-            if (sector.floorRaw - zRaw <= STEP_HEIGHT shl 16) return false
+        val (floorRaw, ceilRaw) = bboxFloorCeil(nx, ny) ?: return false
+        if (ceilRaw - floorRaw < PLAYER_HEIGHT shl 16) return false
+        if (floorRaw - zRaw > STEP_HEIGHT shl 16) return false
+        if (ceilRaw - zRaw < PLAYER_HEIGHT shl 16 && zRaw <= floorRaw + (STEP_HEIGHT shl 16)) {
+            if (floorRaw - zRaw <= STEP_HEIGHT shl 16) return false
         }
         for (lineIndex in linesNear(nx, ny, nx, ny)) {
             if (lineBlocks(lineIndex, nx, ny)) return false
@@ -2052,18 +2077,20 @@ class Simulator(
     }
 
     private fun updateVertical() {
-        val sector = sectors.getOrNull(playerSector) ?: return
-        if (zRaw > sector.floorRaw) {
+        val (floorRaw, ceilRaw) = bboxFloorCeil(xRaw, yRaw) ?: return
+        if (zRaw > floorRaw) {
+            // D5r15 experiment, reverted: z-move before gravity
+            // worsened PLAYER_ONLY (sectors 166->164, stuck +237).
             momZRaw -= GRAVITY_RAW
             zRaw += momZRaw
-            if (zRaw <= sector.floorRaw) {
-                zRaw = sector.floorRaw; momZRaw = 0; onGround = true
+            if (zRaw <= floorRaw) {
+                zRaw = floorRaw; momZRaw = 0; onGround = true
             } else onGround = false
         } else {
-            zRaw = sector.floorRaw; momZRaw = 0; onGround = true
+            zRaw = floorRaw; momZRaw = 0; onGround = true
         }
-        val maxZ = sector.ceilRaw - (PLAYER_HEIGHT shl 16)
-        if (zRaw > maxZ && sector.ceilRaw - sector.floorRaw >= PLAYER_HEIGHT shl 16) zRaw = maxZ
+        val maxZ = ceilRaw - (PLAYER_HEIGHT shl 16)
+        if (zRaw > maxZ && ceilRaw - floorRaw >= PLAYER_HEIGHT shl 16) zRaw = maxZ
     }
 
     private fun updateSectorLights() {

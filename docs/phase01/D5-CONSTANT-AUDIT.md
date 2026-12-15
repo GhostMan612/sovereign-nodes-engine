@@ -73,3 +73,9 @@ after move (projectile/airborne exemptions partial).
 Corpus pass is **not** claimed until demos complete in sync.
 Freedoom attract-demo results are in D5-VERIFICATION.md, reported
 as-is.
+
+Round 15 (player path-drift, PLAYER_ONLY judged): bbox footprint
+floor/ceiling kept (highest floor / lowest ceiling under the
+square bbox); corner-sampled variant, approach-then-slide, and
+z-move-before-gravity rejected/reverted on PLAYER_ONLY metrics.
+See D5-ROUND15.md.
