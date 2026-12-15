@@ -1237,16 +1237,30 @@ class Simulator(
      *  PLAYER_ONLY sectors 166->198, stuck 3913->1004; FULL
      *  eight-death 5261->6977. Corner-sampled variant rejected
      *  (PLAYER_ONLY sectors 198->177 despite FULL +757). */
-    private fun bboxFloorCeil(nx: Int, ny: Int): Pair<Int, Int>? {
+    private fun bboxFloorCeil(
+        nx: Int, ny: Int, radius: Int = PLAYER_RADIUS,
+        entityHeight: Int? = null,
+    ): Pair<Int, Int>? {
         val center = sectorIndexAt(nx, ny)
         if (center < 0) return null
         var floor = sectors[center].floorRaw
         var ceil = sectors[center].ceilRaw
-        for (lineIndex in linesNear(nx, ny, nx, ny)) {
+        for (lineIndex in linesNear(nx, ny, nx, ny, radius + 1)) {
             val line = map.linedefs[lineIndex]
             if (!line.twoSided) continue
             val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
-            if (!segmentHitsBox(nx, ny, PLAYER_RADIUS shl 16, v1.x, v1.y, v2.x, v2.y)) continue
+            if (!segmentHitsBox(nx, ny, radius shl 16, v1.x, v1.y, v2.x, v2.y)) continue
+            if (entityHeight != null) {
+                // Opening-based form: a sector behind an impassable,
+                // monster-blocking, or too-low opening does not
+                // support the entity footprint.
+                if (line.impassable || line.blockMonsters) continue
+                val a = sectors[sides[line.side0].sector]
+                val b = sectors[sides[line.side1].sector]
+                val opening = minOf(a.ceilRaw, b.ceilRaw) -
+                    maxOf(a.floorRaw, b.floorRaw)
+                if (opening < entityHeight shl 16) continue
+            }
             for (sideIndex in listOf(line.side0, line.side1)) {
                 if (sideIndex < 0) continue
                 val st = sectors[sides[sideIndex].sector]
@@ -3506,14 +3520,19 @@ class Simulator(
                 if (thing.maxAltitudeRaw == Int.MIN_VALUE) {
                     thing.maxAltitudeRaw = thing.zRaw
                 }
-                // Height it has been on: sector floor plus the
+                // D5 round 16: flying bounds from
+                // footprint floor/ceiling (opening form).
+                val (floorRaw, ceilRaw) = bboxFloorCeil(
+                    thing.xRaw, thing.yRaw, thing.radius, def.height,
+                ) ?: (sector.floorRaw to sector.ceilRaw)
+                // Height it has been on: footprint floor plus the
                 // flyer's hover offset (spawn z form).
-                if (sector.floorRaw + (24 shl 16) > thing.maxAltitudeRaw) {
-                    thing.maxAltitudeRaw = sector.floorRaw + (24 shl 16)
+                if (floorRaw + (24 shl 16) > thing.maxAltitudeRaw) {
+                    thing.maxAltitudeRaw = floorRaw + (24 shl 16)
                 }
-                var want = (gz + (24 shl 16)).coerceIn(sector.floorRaw, sector.ceilRaw - (def.height shl 16))
+                var want = (gz + (24 shl 16)).coerceIn(floorRaw, ceilRaw - (def.height shl 16))
                 if (want > thing.maxAltitudeRaw && moved && !desiredBlocked) {
-                    want = thing.maxAltitudeRaw.coerceAtLeast(sector.floorRaw)
+                    want = thing.maxAltitudeRaw.coerceAtLeast(floorRaw)
                 }
                 val rate = def.speed shl 16
                 thing.zRaw += (want - thing.zRaw).coerceIn(-rate, rate)
@@ -3521,6 +3540,12 @@ class Simulator(
                     thing.maxAltitudeRaw = thing.zRaw
                 }
             } else {
+                // D5r16 experiment, reverted: chase settle on
+                // footprint floor raised WAKE kills 45->57 and
+                // earlier contact on MAP10/MAP22, but WAKE
+                // sectors/stuck/items worsened and FULL
+                // eight-death collapsed 6977->4334; mixed WAKE
+                // signal does not carry it. Center settle stands.
                 thing.zRaw = sector.floorRaw
             }
         }
@@ -3530,11 +3555,12 @@ class Simulator(
     private fun tryMoveEntity(nx: Int, ny: Int, self: ThingState): Boolean {
         val def = self.definition
         val height = def?.height ?: 56
-        val sectorIndex = sectorIndexAt(nx, ny)
-        if (sectorIndex < 0) return false
-        val sector = sectors[sectorIndex]
-        if (sector.ceilRaw - sector.floorRaw < height shl 16) return false
-        if (def?.flying != true && sector.floorRaw - self.zRaw > STEP_HEIGHT shl 16) return false
+        // D5 round 16: footprint floor/ceiling for
+        // entity destination checks (same documented square
+        // shape as round 15 player), judged on WAKE.
+        val (floorRaw, ceilRaw) = bboxFloorCeil(nx, ny, self.radius, height) ?: return false
+        if (ceilRaw - floorRaw < height shl 16) return false
+        if (def?.flying != true && floorRaw - self.zRaw > STEP_HEIGHT shl 16) return false
         for (lineIndex in linesNear(nx, ny, nx, ny, self.radius + 1)) {
             val line = map.linedefs[lineIndex]
             if (line.blockMonsters) {
@@ -3592,8 +3618,14 @@ class Simulator(
         thing.momYRaw = (thing.momYRaw.toLong() * 59392 shr 16).toInt()
         val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw)) ?: return
         if (thing.definition?.flying != true) {
-            thing.zRaw = maxOf(sector.floorRaw, thing.zRaw + thing.momZRaw)
-            if (thing.zRaw <= sector.floorRaw) thing.momZRaw = 0
+            // D5 round 16: momentum support on
+            // footprint floor (opening form), not center floor.
+            val floorRaw = bboxFloorCeil(
+                thing.xRaw, thing.yRaw, thing.radius,
+                thing.definition?.height ?: 56,
+            )?.first ?: sector.floorRaw
+            thing.zRaw = maxOf(floorRaw, thing.zRaw + thing.momZRaw)
+            if (thing.zRaw <= floorRaw) thing.momZRaw = 0
             else {
                 // LOGRAV: 1/8 gravity (documented MBF21 value).
                 val gravity = if (mbf21Active &&
@@ -3684,11 +3716,17 @@ class Simulator(
                         sectorIndexAt(thing.xRaw, thing.yRaw))
                     if (sector != null) {
                         val height = (thing.definition?.height ?: 56) shl 16
-                        if (thing.zRaw < sector.floorRaw) {
-                            thing.zRaw = sector.floorRaw
+                        // D5 round 16: charge bounce on
+                        // footprint floor/ceiling (opening form).
+                        val (floorRaw, ceilRaw) = bboxFloorCeil(
+                            thing.xRaw, thing.yRaw, thing.radius,
+                            thing.definition?.height ?: 56,
+                        ) ?: (sector.floorRaw to sector.ceilRaw)
+                        if (thing.zRaw < floorRaw) {
+                            thing.zRaw = floorRaw
                             thing.momZRaw = kotlin.math.abs(thing.momZRaw)
-                        } else if (thing.zRaw > sector.ceilRaw - height) {
-                            thing.zRaw = sector.ceilRaw - height
+                        } else if (thing.zRaw > ceilRaw - height) {
+                            thing.zRaw = ceilRaw - height
                             thing.momZRaw = -kotlin.math.abs(thing.momZRaw)
                         }
                         if (thing.zRaw > thing.maxAltitudeRaw) {

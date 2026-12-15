@@ -79,3 +79,9 @@ floor/ceiling kept (highest floor / lowest ceiling under the
 square bbox); corner-sampled variant, approach-then-slide, and
 z-move-before-gravity rejected/reverted on PLAYER_ONLY metrics.
 See D5-ROUND15.md.
+
+Round 16 (bbox footprint monsters/things, WAKE judged): entity
+destination/momentum/flying/charge footprint bounds (opening
+form) kept, FULL eight-death identical 6977, WAKE contact
+identical; chase settle on footprint floor reverted (WAKE
+kills 45->57, FULL 6977->4334, mixed WAKE). See D5-ROUND16.md.

@@ -631,4 +631,21 @@ class CombatTest {
         assertEquals(9, zombie.lookTics, "zombie look cadence not 10")
         assertEquals(Simulator.ThingPhase.IDLE, caco.phase)
     }
+
+    @Test
+    fun `D5r16 entity momentum support uses footprint floor`() {
+        // Step map: west floor 0, east floor 32, divider x=128.
+        // Imp center west of the divider but radius-20 bbox
+        // overlaps the east ledge: momentum support is the
+        // footprint floor 32, not the center-sector floor 0.
+        val s = sim(SyntheticMapWad.step())
+        val imp = s.things.single { it.type == 3001 }
+        imp.xRaw = 120 shl 16; imp.yRaw = 0; imp.zRaw = 40 shl 16
+        imp.momXRaw = 0; imp.momYRaw = 0; imp.momZRaw = -(16 shl 16)
+        imp.phase = Simulator.ThingPhase.PAIN
+        imp.painTics = 10
+        s.tick(TicCmd.EMPTY)
+        assertEquals(32 shl 16, imp.zRaw,
+            "momentum support fell to center floor: z=${imp.zRaw shr 16}")
+    }
 }
