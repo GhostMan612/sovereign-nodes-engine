@@ -269,6 +269,10 @@ object DemoCorpus {
         val finalAmmo: Map<String, Int> = emptyMap(),
         // D5 round 18 elevated-z shadow instrumentation summary.
         val zShadow: String = "",
+        // D5 round 26 first-divergence trace (diagnostic only,
+        // excluded from state hash/saves): use press outcomes,
+        // shot/kill/item tics, sector-stall and stuck segments.
+        val trace: String = "",
     ) {
         val verdict: String get() = when {
             firstDivergentCheckpoint != null ->
@@ -309,13 +313,88 @@ object DemoCorpus {
         var firstContactTic: Int? = null
         var shotsFired = 0
         var eventCursor = 0
+        // D5 round 26 trace state (diagnostic only).
+        val useEvents = mutableListOf<String>()
+        val shotTics = mutableListOf<Int>()
+        val killTics = mutableListOf<Int>()
+        val itemTics = mutableListOf<Int>()
+        val specialTics = mutableListOf<String>()
+        var prevUse = false
+        var stuckRun = 0
+        var stuckSegStart = 0
+        val stuckSegs = mutableListOf<String>()
+        var lastNewSectorTic = 0
+        var prevSectors = 0
+        var longestStall = 0
+        var longestStallEnd = 0
+        var firstStall350: Int? = null
         for ((i, cmd) in cmds.withIndex()) {
             val px = sim.xRaw; val py = sim.yRaw
+            val eventsBefore = sim.events.size
             sim.tick(cmd)
-            if (deathTic == null && (cmd.forward != 0 || cmd.side != 0) &&
+            val tic = i + 1
+            // Use press edge: did a special/locked door answer?
+            if (cmd.use && !prevUse && useEvents.size < 24) {
+                var outcome = "MISS"
+                for (e in sim.events.subList(eventsBefore, sim.events.size)) {
+                    when (e) {
+                        is Simulator.Event.SpecialActivated ->
+                            outcome = "HITsp${e.special}"
+                        is Simulator.Event.LockedDoor ->
+                            outcome = "LOCKED${e.key}"
+                        else -> {}
+                    }
+                }
+                // Nearest special linedef distance (map units),
+                // segment distance from player center.
+                var nearest = Int.MAX_VALUE
+                var nearestSp = 0
+                val ux = sim.xRaw shr 16; val uy = sim.yRaw shr 16
+                for (line in map.linedefs) {
+                    if (line.special == 0) continue
+                    val a = map.vertexes[line.v1]
+                    val b = map.vertexes[line.v2]
+                    val dx = (b.x - a.x).toDouble()
+                    val dy = (b.y - a.y).toDouble()
+                    val len2 = dx * dx + dy * dy
+                    val t = if (len2 == 0.0) 0.0 else
+                        (((ux - a.x) * dx + (uy - a.y) * dy) / len2)
+                            .coerceIn(0.0, 1.0)
+                    val ex = a.x + t * dx - ux
+                    val ey = a.y + t * dy - uy
+                    val d = kotlin.math.sqrt(ex * ex + ey * ey).toInt()
+                    if (d < nearest) { nearest = d; nearestSp = line.special }
+                }
+                useEvents += "$tic:$outcome@${ux},${uy}" +
+                    "ang${sim.angleDegrees.toInt()}near${nearestSp}/$nearest"
+            }
+            prevUse = cmd.use
+            val isStuck = deathTic == null &&
+                (cmd.forward != 0 || cmd.side != 0) &&
                 kotlin.math.abs(sim.xRaw - px) < 6553 &&
                 kotlin.math.abs(sim.yRaw - py) < 6553
-            ) stuck++
+            if (isStuck) {
+                if (stuckRun == 0) stuckSegStart = tic
+                stuckRun++
+            } else {
+                if (stuckRun >= 35 && stuckSegs.size < 12) {
+                    stuckSegs += "$stuckSegStart+$stuckRun"
+                }
+                stuckRun = 0
+            }
+            val sectorsNow = sim.exploredSectors.size
+            if (sectorsNow > prevSectors) {
+                val stall = tic - lastNewSectorTic
+                if (stall > longestStall) {
+                    longestStall = stall; longestStallEnd = tic
+                }
+                if (stall >= 350 && firstStall350 == null && prevSectors > 0) {
+                    firstStall350 = lastNewSectorTic
+                }
+                lastNewSectorTic = tic
+                prevSectors = sectorsNow
+            }
+            if (isStuck) stuck++
             if (sim.playerDead && deathTic == null) {
                 awakeAtDeath = sim.things.count {
                     it.isMonster && it.alive && it.phase.name != "IDLE"
@@ -328,7 +407,21 @@ object DemoCorpus {
             }
             prevHealth = sim.health
             while (eventCursor < sim.events.size) {
-                if (sim.events[eventCursor] is Simulator.Event.WeaponFired) shotsFired++
+                when (val e = sim.events[eventCursor]) {
+                    is Simulator.Event.WeaponFired -> {
+                        shotsFired++
+                        if (shotTics.size < 16) shotTics += i + 1
+                    }
+                    is Simulator.Event.MonsterKilled ->
+                        if (killTics.size < 16) killTics += i + 1
+                    is Simulator.Event.PickupTaken ->
+                        if (itemTics.size < 16) itemTics += i + 1
+                    is Simulator.Event.SpecialActivated ->
+                        if (specialTics.size < 24) {
+                            specialTics += "${i + 1}:sp${e.special}"
+                        }
+                    else -> {}
+                }
                 eventCursor++
             }
             // Awake curve sampled every tic (ladder metric).
@@ -387,6 +480,18 @@ object DemoCorpus {
             shotsFired = shotsFired,
             finalAmmo = sim.ammo.entries.associate { it.key.name to it.value },
             zShadow = sim.zShadow.toString(),
+            trace = buildString {
+                append("use=[").append(useEvents.joinToString(" ")).append("] ")
+                append("specials=[").append(specialTics.joinToString(" "))
+                append("] shots16=").append(shotTics)
+                append(" kills16=").append(killTics)
+                append(" items16=").append(itemTics)
+                append(" stuckSegs35=[").append(stuckSegs.joinToString(" "))
+                append("] longestSectorStall=").append(longestStall)
+                append("@").append(longestStallEnd)
+                append(" firstStall350From=").append(firstStall350)
+                append(" lastNewSector=").append(lastNewSectorTic)
+            },
         )
     }
 }
