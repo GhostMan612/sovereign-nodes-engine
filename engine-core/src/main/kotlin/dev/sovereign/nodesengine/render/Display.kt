@@ -261,3 +261,65 @@ object OverlayScaler {
         }
     }
 }
+
+/** Low-end device profile (BLU B160V report 16 Dec 2026: loads but
+ *  slow/choppy at HD960+interpolation). Pure decision logic; the
+ *  Android shell feeds ActivityManager.memoryClass + core count.
+ *  Cosmetic only — playsim never reads this. */
+enum class DeviceTier { LOW_END, STANDARD }
+
+object DeviceProfile {
+    /** memoryClass is the per-app heap budget in MB (BLU-class
+     *  devices report <=192); <=4 cores alone is not low-end on
+     *  modern SoCs, so both signals must agree unless heap is tiny. */
+    fun classify(memoryClassMb: Int, cores: Int): DeviceTier = when {
+        memoryClassMb in 1..128 -> DeviceTier.LOW_END
+        memoryClassMb in 129..192 && cores in 1..4 -> DeviceTier.LOW_END
+        else -> DeviceTier.STANDARD
+    }
+
+    /** Settings a tier starts from. Low-end: 320x200, no
+     *  interpolation, non-integer fill (integer scale on a 720p
+     *  landscape panel leaves the game in half the screen),
+     *  aspect correction kept so 320x200 fills 4:3 correctly. */
+    fun settingsFor(tier: DeviceTier, requested: DisplaySettings): DisplaySettings =
+        if (tier == DeviceTier.LOW_END && !requested.userOverride) {
+            requested.copy(
+                mode = DisplayMode.RETRO, interpolation = false,
+                integerScale = false, smoothing = false,
+            )
+        } else requested
+
+    /** Presentation cap: low-end renders at tic rate (35 Hz) —
+     *  interpolation is off there anyway, extra frames only heat. */
+    fun frameCapMs(tier: DeviceTier): Long =
+        if (tier == DeviceTier.LOW_END) 28L else 8L
+}
+
+/** Frame governor: EMA of frame time; downgrade one mode step when
+ *  sustained over budget. Faster than the old 60-frame counter so a
+ *  choppy device settles in ~0.5 s, and interpolation is shed first
+ *  (cheapest win) before resolution drops. */
+class FrameGovernor(
+    private val budgetMs: Double = 28.0,
+    private val strikesToDowngrade: Int = 12,
+) {
+    var emaMs: Double = 0.0
+        private set
+    private var strikes = 0
+
+    /** Feed one frame; returns settings to apply, or null. */
+    fun onFrame(frameMs: Double, current: DisplaySettings): DisplaySettings? {
+        emaMs = if (emaMs == 0.0) frameMs else emaMs * 0.8 + frameMs * 0.2
+        if (emaMs <= budgetMs) { strikes = 0; return null }
+        if (++strikes < strikesToDowngrade) return null
+        strikes = 0
+        return when {
+            current.interpolation -> current.copy(interpolation = false)
+            current.mode != DisplayMode.RETRO ->
+                current.copy(mode = FrameBudget.downgrade(current.mode, emaMs, budgetMs))
+            current.integerScale -> current.copy(integerScale = false)
+            else -> null // already floor: RETRO, no interp, fill scale
+        }
+    }
+}

@@ -178,4 +178,40 @@ class DisplayTest {
         val tiny = ImportWizard.plan(ByteArray(4), "tiny.wad", emptySet())
         assertTrue(tiny is ImportResult.Err)
     }
+
+    @Test fun lowEndProfileBluClass() {
+        assertEquals(DeviceTier.LOW_END, DeviceProfile.classify(128, 8))
+        assertEquals(DeviceTier.LOW_END, DeviceProfile.classify(192, 4))
+        assertEquals(DeviceTier.STANDARD, DeviceProfile.classify(192, 8))
+        assertEquals(DeviceTier.STANDARD, DeviceProfile.classify(512, 4))
+        val low = DeviceProfile.settingsFor(DeviceTier.LOW_END, DisplaySettings())
+        assertEquals(DisplayMode.RETRO, low.mode)
+        assertFalse(low.interpolation); assertFalse(low.integerScale)
+        assertTrue(low.aspectCorrection)
+        // Explicit user choice beats the auto profile.
+        val user = DisplaySettings(mode = DisplayMode.HD640, userOverride = true)
+        assertEquals(DisplayMode.HD640,
+            DeviceProfile.settingsFor(DeviceTier.LOW_END, user).mode)
+        assertEquals(28L, DeviceProfile.frameCapMs(DeviceTier.LOW_END))
+        // RETRO fill-scale on 1280x720 landscape uses full height.
+        val rect = Presentation.layout(1280, 720, 320, 200, low)
+        assertEquals(720, rect.height)
+        assertTrue(rect.width > 900, "fill width ${rect.width}")
+    }
+
+    @Test fun frameGovernorShedsInterpolationThenResolution() {
+        val gov = FrameGovernor()
+        var settings = DisplaySettings() // HD960 + interpolation
+        var changes = 0
+        repeat(200) {
+            gov.onFrame(45.0, settings)?.let { settings = it; changes++ }
+        }
+        assertFalse(settings.interpolation)
+        assertEquals(DisplayMode.RETRO, settings.mode)
+        assertFalse(settings.integerScale)
+        assertTrue(changes in 3..5, "changes $changes")
+        // Fast frames never downgrade.
+        val fast = FrameGovernor()
+        repeat(200) { assertNull(fast.onFrame(10.0, DisplaySettings())) }
+    }
 }

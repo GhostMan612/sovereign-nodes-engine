@@ -6,7 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
+import android.app.ActivityManager
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -21,6 +25,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +38,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -55,9 +64,10 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import dev.sovereign.nodesengine.render.DeviceProfile
 import dev.sovereign.nodesengine.render.DisplayMode
+import dev.sovereign.nodesengine.render.FrameGovernor
 import dev.sovereign.nodesengine.render.DisplaySettings
-import dev.sovereign.nodesengine.render.FrameBudget
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Palette
@@ -94,6 +104,24 @@ class MainActivity : ComponentActivity() {
         host = EngineHost(filesDir, FrontDoorConfig(
             flavor = if (personal) BuildFlavor.PERSONAL else BuildFlavor.PUBLIC,
             demo = personal))
+        // Fullscreen immersive: game owns every pixel; controls are
+        // translucent overlays, never a reserved bottom column.
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                it.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
+        val am = getSystemService(ActivityManager::class.java)
+        host.deviceTier = DeviceProfile.classify(
+            am?.memoryClass ?: 512, Runtime.getRuntime().availableProcessors())
         host.onQuit = { finish() }
         host.onSettingsChanged = { settings ->
             CoroutineScope(Dispatchers.IO).launch {
@@ -337,30 +365,46 @@ fun DemoScreen(host: EngineHost, input: InputState) {
 fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String) {
     val context = LocalContext.current
     var status by remember { mutableStateOf(host.status) }
+    var showDebug by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) status = onImport(uri) }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            AndroidView(
-                factory = { ctx -> EngineSurfaceView(ctx, host, input) },
-                modifier = Modifier.fillMaxSize(),
-            )
-            TouchOverlay(input, host)
-        }
-        Column(Modifier.padding(8.dp)) {
-            Text(status)
-            Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import WAD (SAF)") }
-            Button(onClick = { status = host.quickSave() }) { Text("Quicksave") }
-            Button(onClick = { status = host.quickLoad() }) { Text("Quickload") }
-            Button(onClick = {
-                val modes = DisplayMode.entries
-                val next = modes[(host.displaySettings.mode.ordinal + 1) % modes.size]
-                host.displaySettings = host.displaySettings.copy(
-                    mode = next, userOverride = true)
-                status = "Display: $next"
-            }) { Text("Display: ${host.displaySettings.mode}") }
+    // Fullscreen game; debug controls are a hidden overlay panel
+    // behind a small DEBUG chip (Glenn BLU report: button column
+    // ate over half the screen).
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx -> EngineSurfaceView(ctx, host, input) },
+            modifier = Modifier.fillMaxSize(),
+        )
+        TouchOverlay(input, host)
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .pointerInput(Unit) {
+                    detectTapGestures { showDebug = !showDebug }
+                }.padding(horizontal = 8.dp, vertical = 4.dp),
+        ) { Text("DEBUG", color = Color.White.copy(alpha = 0.7f)) }
+        if (showDebug) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 6.dp)
+                    .background(Color.Black.copy(alpha = 0.75f)).padding(8.dp),
+            ) {
+                Text(status, color = Color.White)
+                Text("tier=${host.deviceTier} mode=${host.displaySettings.mode}",
+                    color = Color.White)
+                Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import WAD (SAF)") }
+                Button(onClick = { status = host.quickSave() }) { Text("Quicksave") }
+                Button(onClick = { status = host.quickLoad() }) { Text("Quickload") }
+                Button(onClick = {
+                    val modes = DisplayMode.entries
+                    val next = modes[(host.displaySettings.mode.ordinal + 1) % modes.size]
+                    host.displaySettings = host.displaySettings.copy(
+                        mode = next, userOverride = true)
+                    status = "Display: $next"
+                }) { Text("Display: ${host.displaySettings.mode}") }
+            }
         }
     }
     DisposableEffect(Unit) {
@@ -438,6 +482,8 @@ class EngineSurfaceView(
     private var thread: Thread? = null
     private var bitmap: Bitmap? = null
     private var argb = IntArray(0)
+    private var paletteLut: IntArray? = null
+    private var paletteLutIndex = -1
     private val paint = Paint()
 
     init { holder.addCallback(this) }
@@ -445,7 +491,7 @@ class EngineSurfaceView(
     override fun surfaceCreated(holder: SurfaceHolder) {
         running = true
         thread = thread(name = "engine-render") {
-            var slowFrames = 0
+            val governor = FrameGovernor()
             while (running) {
                 val frameStart = System.nanoTime()
                 host.advance(frameStart) { input.ticCmd() }
@@ -470,21 +516,15 @@ class EngineSurfaceView(
                         holder.unlockCanvasAndPost(canvas)
                     }
                 }
-                // Frame-budget auto-fallback: sustained slow frames
-                // step the internal mode down (never up mid-session).
+                // Frame governor: shed interpolation, then resolution,
+                // then integer scale; settle ~0.5 s on choppy devices.
                 val frameMs = (System.nanoTime() - frameStart) / 1_000_000.0
-                if (frameMs > FrameBudget.DEFAULT_BUDGET_MS) {
-                    if (++slowFrames >= 60) {
-                        val downgraded = FrameBudget.downgrade(
-                            host.displaySettings.mode, frameMs)
-                        if (downgraded != host.displaySettings.mode) {
-                            host.displaySettings =
-                                host.displaySettings.copy(mode = downgraded)
-                        }
-                        slowFrames = 0
-                    }
-                } else slowFrames = 0
-                Thread.sleep(8)
+                governor.onFrame(frameMs, host.displaySettings)?.let {
+                    host.displaySettings = it
+                }
+                val capMs = DeviceProfile.frameCapMs(host.deviceTier)
+                val sleepMs = capMs - frameMs.toLong()
+                if (sleepMs > 0) Thread.sleep(sleepMs)
             }
         }
     }
@@ -497,13 +537,22 @@ class EngineSurfaceView(
         }
         val palettes = host.graphics?.palettes
         val palette: Palette? = palettes?.getOrNull(paletteIndex) ?: palettes?.firstOrNull()
-        for (i in fb.pixels.indices) {
-            val index = fb.pixels[i].toInt() and 0xFF
-            argb[i] = if (palette == null) {
-                android.graphics.Color.rgb(index, index, index)
-            } else {
-                android.graphics.Color.rgb(palette.red(index), palette.green(index), palette.blue(index))
+        // Precomputed 256-entry ARGB LUT per palette shift: no
+        // per-pixel Color.rgb() calls on low-end CPUs.
+        if (paletteLut == null || paletteLutIndex != paletteIndex) {
+            paletteLutIndex = paletteIndex
+            paletteLut = IntArray(256) { index ->
+                if (palette == null) {
+                    (0xFF shl 24) or (index shl 16) or (index shl 8) or index
+                } else {
+                    (0xFF shl 24) or (palette.red(index) shl 16) or
+                        (palette.green(index) shl 8) or palette.blue(index)
+                }
             }
+        }
+        val lut = paletteLut!!
+        for (i in fb.pixels.indices) {
+            argb[i] = lut[fb.pixels[i].toInt() and 0xFF]
         }
         bitmap?.setPixels(argb, 0, fb.width, 0, 0, fb.width, fb.height)
     }
@@ -569,38 +618,58 @@ class GesturePadView(
 
 @Composable
 fun TouchOverlay(input: InputState, host: EngineHost) {
-    // M11 gesture pads: full-screen stick/look view under
-    // press/release buttons (held state, never toggle-latched).
+    // Compact translucent overlay controls over fullscreen game:
+    // stick/look gesture layer full-screen, small buttons anchored
+    // bottom-end, opacity from settings. Never reserves layout.
+    val opacity = host.shell.demoSettings.touchOpacity.toFloat().coerceIn(0.2f, 1f)
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = { ctx -> GesturePadView(ctx, input) },
             modifier = Modifier.fillMaxSize(),
         )
-        Column(Modifier.padding(16.dp)) {
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(10.dp).alpha(opacity),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
             PressButton("FIRE", input.fireButton)
             PressButton("USE", input.useButton)
-            Button(onClick = { input.weaponSlot = (input.weaponSlot % 9) + 1 }) {
-                Text("WEAPON")
-            }
-            Button(onClick = { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }) {
-                Text("MAP")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OverlayChip("WEAPON") { input.weaponSlot = (input.weaponSlot % 9) + 1 }
+                OverlayChip("MAP") { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }
             }
         }
+        Text(
+            "◯ MOVE", color = Color.White.copy(alpha = 0.45f * opacity),
+            modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
+        )
     }
 }
 
 @Composable
+fun OverlayChip(label: String, onTap: () -> Unit) {
+    Box(
+        Modifier.size(width = 72.dp, height = 40.dp)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .pointerInput(label) { detectTapGestures { onTap() } },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Color.White.copy(alpha = 0.85f)) }
+}
+
+@Composable
 fun PressButton(label: String, button: PadButton) {
-    Button(
-        onClick = {},
-        modifier = Modifier.pointerInput(button) {
-            detectTapGestures(onPress = {
-                button.onDown()
-                tryAwaitRelease()
-                button.onUp()
-            })
-        },
-    ) { Text(label) }
+    Box(
+        Modifier.size(width = 84.dp, height = 52.dp)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .pointerInput(button) {
+                detectTapGestures(onPress = {
+                    button.onDown()
+                    tryAwaitRelease()
+                    button.onUp()
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Color.White.copy(alpha = 0.9f)) }
 }
 
 // Keep Intent import referenced for SAF result plumbing on older APIs.

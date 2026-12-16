@@ -37,6 +37,8 @@ import dev.sovereign.nodesengine.game.UltraDooM
 import dev.sovereign.nodesengine.render.DisplayMode
 import dev.sovereign.nodesengine.render.Camera
 import dev.sovereign.nodesengine.render.CameraInterpolation
+import dev.sovereign.nodesengine.render.DeviceProfile
+import dev.sovereign.nodesengine.render.DeviceTier
 import dev.sovereign.nodesengine.render.DisplaySettings
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.OverlayScaler
@@ -102,6 +104,9 @@ class EngineHost(
     /** M11 display settings (DataStore-persisted by the shell).
      *  Effective mode resolves profile/Classic gates in core. */
     var displaySettings: DisplaySettings = DisplaySettings()
+    /** BLU-class low-end tier (set by shell from memoryClass/cores):
+     *  auto RETRO/no-interpolation until user picks a display mode. */
+    var deviceTier: DeviceTier = DeviceTier.STANDARD
     /** M11 genealogy state for Sovereign chapters (synthetic /
      *  operator-supplied; sealed counted, never named). */
     var genealogyState: GenealogyState? = null
@@ -226,13 +231,14 @@ class EngineHost(
         }
     }
 
-    fun applyDemoSettings(settings: DemoSettings) {
+    fun applyDemoSettings(settings: DemoSettings, userChosen: Boolean = false) {
         shell.demoSettings = settings
         audioSettings = audioSettings.copy(
             musicVolume = settings.musicVolume, sfxVolume = settings.sfxVolume)
-        displaySettings = displaySettings.copy(
+        val requested = displaySettings.copy(
             mode = runCatching { DisplayMode.valueOf(settings.displayMode) }
-                .getOrDefault(DisplayMode.HD960), userOverride = true)
+                .getOrDefault(DisplayMode.HD960), userOverride = userChosen)
+        displaySettings = DeviceProfile.settingsFor(deviceTier, requested)
         shell.config = shell.config.copy(skill = settings.skill)
     }
 
@@ -249,7 +255,7 @@ class EngineHost(
             is ShellEvent.SaveSlot -> status = saveToSlot(event.slot)
             is ShellEvent.LoadSlot -> status = loadFromSlot(event.slot)
             is ShellEvent.SettingsChanged -> {
-                applyDemoSettings(event.settings)
+                applyDemoSettings(event.settings, userChosen = true)
                 onSettingsChanged?.invoke(event.settings)
             }
             ShellEvent.StartAttract -> startAttract()
