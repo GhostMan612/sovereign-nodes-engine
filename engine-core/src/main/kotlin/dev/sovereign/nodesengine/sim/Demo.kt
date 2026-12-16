@@ -493,6 +493,7 @@ object DemoCorpus {
                 append(" lastNewSector=").append(lastNewSectorTic)
                 append(" move=").append(sim.moveStats)
                 append(" aim=").append(sim.shotStats)
+                append(" chase=").append(sim.chaseStats)
             },
         )
     }

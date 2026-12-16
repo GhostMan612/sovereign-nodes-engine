@@ -676,6 +676,33 @@ class Simulator(
     }
     val shotStats = ShotStats()
 
+    /**
+     * D5 round 30 chase-geometry instrumentation (diagnostic
+     * only; excluded from state hash, snapshot and saves,
+     * consumes no RNG, alters no playsim decision). Per cadence
+     * chase step: outcome class (persisting hold / fresh desired
+     * / random detour / no move), blocked-persisting count,
+     * random-sweep entries, whether the first random candidate
+     * (the single-pick counterfactual) moved, was blocked but a
+     * later sweep candidate saved the step, or no candidate
+     * moved; total candidate trials and hold sums before/after.
+     * Experiment verdicts in docs/phase01/D5-ROUND30.md.
+     */
+    class ChaseStats {
+        var steps = 0; var persist = 0; var desired = 0
+        var detour = 0; var noMove = 0; var blockedPersist = 0
+        var sweep = 0; var pickHit = 0; var pickMissSaved = 0
+        var pickMissNoMove = 0; var trials = 0
+        var holdBeforeSum = 0; var holdAfterSum = 0
+        override fun toString(): String =
+            "steps$steps/persist$persist/desired$desired" +
+                "/detour$detour/noMove$noMove" +
+                "/blockedPersist$blockedPersist/sweep$sweep" +
+                "/pick$pickHit,$pickMissSaved,$pickMissNoMove" +
+                "/trials$trials/hold$holdBeforeSum>$holdAfterSum"
+    }
+    val chaseStats = ChaseStats()
+
     /** Footprint floor minus center-sector floor (raw), or 0. */
     private fun footprintDeltaRaw(thing: ThingState): Int {
         val def = thing.definition ?: return 0
@@ -3674,6 +3701,9 @@ class Simulator(
             if (persisting) candidates += current
             else if (desired >= 0) candidates += desired
             var randomTried = false
+            var pickDir = -1
+            chaseStats.steps++
+            chaseStats.holdBeforeSum += thing.moveCount
             var index = 0
             while (!moved) {
                 if (index >= candidates.size) {
@@ -3688,13 +3718,18 @@ class Simulator(
                     // docs/phase01/D5-ROUND7.md. The documented
                     // behavior needs the direction-persistence
                     // model, not candidate reordering.
+                    chaseStats.sweep++
                     for (i in 0 until 8) {
                         val d = (startDir + i) % 8
-                        if (d !in candidates) candidates += d
+                        if (d !in candidates) {
+                            if (pickDir < 0) pickDir = d
+                            candidates += d
+                        }
                     }
                     if (index >= candidates.size) break
                 }
                 val dir = candidates[index++]
+                chaseStats.trials++
                 val nx = thing.xRaw + DIR_X[dir] * step
                 val ny = thing.yRaw + DIR_Y[dir] * step
                 if (tryMoveEntity(nx, ny, thing)) {
@@ -3714,12 +3749,29 @@ class Simulator(
                     // successful step stand. See D5-ROUND24.md.
                     if (persisting && dir == current) thing.moveCount--
                     else thing.moveCount = rngPlaysim.nextInt(16)
+                    when {
+                        persisting && dir == current -> chaseStats.persist++
+                        !randomTried && dir == desired -> chaseStats.desired++
+                        else -> chaseStats.detour++
+                    }
+                    if (randomTried) {
+                        if (dir == pickDir) chaseStats.pickHit++
+                        else chaseStats.pickMissSaved++
+                    }
+                } else if (persisting && dir == current) {
+                    chaseStats.blockedPersist++
+                    if (dir == desired) desiredBlocked = true
                 } else if (dir == desired) {
                     // D5r10: obstacle in the desired direction —
                     // a flyer climbs against it (see vertical).
                     desiredBlocked = true
                 }
             }
+            if (!moved) {
+                chaseStats.noMove++
+                if (randomTried) chaseStats.pickMissNoMove++
+            }
+            chaseStats.holdAfterSum += thing.moveCount
             if (!moved && desired >= 0) thing.angleDegrees = desired * 45
         } else {
             if (distUnits <= (thing.radius + 24)) return false

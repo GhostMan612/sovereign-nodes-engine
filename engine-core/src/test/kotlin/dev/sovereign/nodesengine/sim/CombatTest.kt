@@ -709,4 +709,22 @@ class CombatTest {
         assertEquals(1, s.shotStats.gActivated)
         assertEquals(0, s.shotStats.hit)
     }
+
+    @Test
+    fun `D5r30 chase stats diagnostic counts outcomes, hash unchanged`() {
+        // Diagnostic counters must not alter playsim: identical
+        // sims give identical state hash, and chase outcome
+        // counts sum to the chase-step total.
+        fun run(): Simulator {
+            val s = sim(roomWith(intArrayOf(256, 64, 180, 3002, 7)))
+            repeat(105) { s.tick(TicCmd.EMPTY) }
+            return s
+        }
+        val a = run(); val b = run()
+        assertEquals(a.stateHash(), b.stateHash())
+        val c = a.chaseStats
+        assertTrue(c.steps > 0, "no chase steps: $c")
+        assertEquals(c.steps, c.persist + c.desired + c.detour + c.noMove, "$c")
+        assertEquals(c.sweep, c.pickHit + c.pickMissSaved + c.pickMissNoMove, "$c")
+    }
 }
