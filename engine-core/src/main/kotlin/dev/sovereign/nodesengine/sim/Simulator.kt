@@ -1365,6 +1365,16 @@ class Simulator(
         moveStats.steps++
         when {
             tryMove(nx, ny) -> { xRaw = nx; yRaw = ny; moveStats.full++ }
+            // D5 round 31 player-path experiments, all reverted:
+            // axis-before-slide PLAYER_ONLY stuck 1391 at 7 demos;
+            // slide-keeps-momentum stuck 1031 at 4 demos;
+            // step-up timing (updateVertical after friction) and
+            // use-ray thing-absorb PLAYER_ONLY byte-identical
+            // 198/1004/70; first-blocking slide line mixed
+            // 199/1033/73; thing push-out mixed 236/1087/86
+            // (sectors/items up, stuck up) — signal only, mixed
+            // falsifies per rule. Standing order slide->axis,
+            // tangential momentum, nearest blocking line stands.
             // D5 round 6: documented wall sliding — momentum is
             // projected onto the blocking linedef and the player
             // slides along it, instead of axis-zeroing (which stuck

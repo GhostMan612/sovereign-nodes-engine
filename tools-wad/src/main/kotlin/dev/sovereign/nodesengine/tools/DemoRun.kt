@@ -33,7 +33,7 @@ fun demoMain(args: Array<String>) {
     // D5 round 5: `demo <wad> --ladder [DEMO1 ...]` runs all four
     // isolation rungs per demo; default remains the FULL corpus.
     val ladder = args.getOrNull(2) == "--ladder"
-    val rest = if (ladder) args.drop(3) else args.drop(2)
+    val rest = (if (ladder) args.drop(3) else args.drop(2)).filter { !it.startsWith("--rung=") }
     val names = if (rest.isNotEmpty()) rest
         else listOf("DEMO1", "DEMO2", "DEMO3", "DEMO4").filter { wad.has(it) }
     if (names.isEmpty()) { println("no DEMO lumps found"); return }
@@ -50,8 +50,15 @@ fun demoMain(args: Array<String>) {
             is MapResult.Err -> { println("$name: map $mapName load error ${r.error}"); continue }
             is MapResult.Ok -> r.map
         }
-        val rungs = if (ladder) DemoIsolation.entries
-            else listOf(DemoIsolation.FULL)
+        // D5 round 31: --rung=<name> runs one isolation rung
+        // (player-path experiments judged PLAYER_ONLY first).
+        val rungArg = args.firstOrNull { it.startsWith("--rung=") }
+            ?.removePrefix("--rung=")
+        val rungs = when {
+            rungArg != null -> listOf(DemoIsolation.valueOf(rungArg))
+            ladder -> DemoIsolation.entries
+            else -> listOf(DemoIsolation.FULL)
+        }
         for (rung in rungs) {
             val report = DemoCorpus.run(demo, map, Walk.registries(),
                 isolation = rung)
