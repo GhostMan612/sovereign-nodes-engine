@@ -1470,6 +1470,15 @@ class Simulator(
             // (line/support cross + pickup bbox) same verdict.
             // Asymmetric whole-unit floor form stands; the
             // PLAYER_ONLY gain is recorded signal, not kept.
+            // D5 round 29 paired symmetric overlap with scope
+            // splits (monster-only PLAYER_ONLY 206/958 but WAKE
+            // stuck 2489; decor-only PLAYER_ONLY-negative, FULL
+            // death tics baseline-identical), pickup bbox/floor,
+            // entity-z, footprint settle, documented active
+            // draw, blood N=1/N=3, spawn phase 0-3: no pairing
+            // non-mixed on WAKE; blood N=1 FULL 7508 with WAKE
+            // stuck 3180 rejected as oracle pattern. See
+            // docs/phase01/D5-ROUND29.md.
             val dx = kotlin.math.abs((nx - thing.xRaw).toLong() shr 16)
             val dy = kotlin.math.abs((ny - thing.yRaw).toLong() shr 16)
             val r = (PLAYER_RADIUS + thing.radius).toLong()
