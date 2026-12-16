@@ -1,0 +1,256 @@
+{
+ "schema": 1,
+ "operationId": "op1.phobos-incursion",
+ "evidence": "scores B001-B006 partially-verified (teardown op1 re-score); preload point from seam prototype PR11 run (progress 0.5047)",
+ "transits": [
+  {
+   "id": "OP1-ENTRY",
+   "from": "OP1-ENTRY",
+   "to": "E1M1",
+   "scope": "operation-entry",
+   "verdict": "virtual",
+   "chamber": "airlock",
+   "seamScore": null,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M1"
+   }
+  },
+  {
+   "id": "B001",
+   "from": "E1M1",
+   "to": "E1M2",
+   "scope": "intra-operation",
+   "verdict": "physical-candidate",
+   "chamber": "blast-door",
+   "seamScore": 83,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M2"
+   }
+  },
+  {
+   "id": "B002",
+   "from": "E1M2",
+   "to": "E1M3",
+   "scope": "intra-operation",
+   "verdict": "physical-candidate",
+   "chamber": "blast-door",
+   "seamScore": 87,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M3"
+   }
+  },
+  {
+   "id": "B003",
+   "from": "E1M3",
+   "to": "E1M9",
+   "scope": "secret-branch",
+   "verdict": "virtual-hard-fail",
+   "chamber": "drop-shaft",
+   "seamScore": 77,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M9"
+   }
+  },
+  {
+   "id": "B003N",
+   "from": "E1M3",
+   "to": "E1M4",
+   "scope": "intra-operation",
+   "verdict": "virtual",
+   "chamber": "blast-door",
+   "seamScore": null,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M4"
+   }
+  },
+  {
+   "id": "B004",
+   "from": "E1M9",
+   "to": "E1M4",
+   "scope": "secret-branch",
+   "verdict": "virtual-hard-fail",
+   "chamber": "elevator",
+   "seamScore": 70,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M4"
+   }
+  },
+  {
+   "id": "B005",
+   "from": "E1M4",
+   "to": "E1M5",
+   "scope": "intra-operation",
+   "verdict": "physical-candidate",
+   "chamber": "blast-door",
+   "seamScore": 87,
+   "toll": false,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M5"
+   }
+  },
+  {
+   "id": "B006",
+   "from": "E1M5",
+   "to": "E1M6",
+   "scope": "operation-boundary",
+   "verdict": "physical-candidate",
+   "chamber": "blast-door",
+   "seamScore": 82,
+   "toll": true,
+   "carry": [
+    "health",
+    "armor",
+    "weapons",
+    "ammo",
+    "backpack"
+   ],
+   "keysResetOnEntry": true,
+   "streamPreloadAtProgress": 0.5,
+   "checkpointOn": [
+    "seam-entered",
+    "destination-entered"
+   ],
+   "director": {
+    "budgetReset": true,
+    "spawnInChamber": false
+   },
+   "music": {
+    "crossfade": true,
+    "toLump": "D_E1M6"
+   }
+  }
+ ],
+ "physicalNote": "physical-candidate = atlas verdict; runtime ships virtual chamber transit until physical stitch is measured (TD-04). Seamless either way: no menu, no intermission inside Op1."
+}

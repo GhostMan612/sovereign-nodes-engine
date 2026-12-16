@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "operationId": "op1.phobos-incursion",
+ "packHashBinding": "manifest.packHash",
+ "snapshots": [
+  {
+   "id": "operation-entry",
+   "when": "E1M1 entered first time",
+   "purpose": "death restarts the Operation from here"
+  },
+  {
+   "id": "seam",
+   "when": "each transit destination entered",
+   "purpose": "resume / branch rejoin without replaying cleared maps"
+  }
+ ],
+ "fields": [
+  "packHash",
+  "operationId",
+  "map",
+  "position",
+  "health",
+  "armor",
+  "weapons",
+  "ammo",
+  "backpack",
+  "secretsFound",
+  "kills",
+  "directorState",
+  "corpse",
+  "mode",
+  "skill",
+  "tic"
+ ],
+ "rules": [
+  "save with mismatched packHash warns, never silently loads",
+  "secret-branch snapshot (E1M9) does not overwrite E1M4 rejoin state",
+  "keys are per-map and are not restored across a transit"
+ ]
+}

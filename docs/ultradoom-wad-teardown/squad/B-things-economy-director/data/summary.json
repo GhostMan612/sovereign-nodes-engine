@@ -1,0 +1,99 @@
+{
+ "wad": {
+  "file": "DOOM.WAD",
+  "size": 12408292,
+  "sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f",
+  "md5": "c4fe9fd920207691a9f493668e0a2083",
+  "mode": "0o600",
+  "lumps": 2306,
+  "maps": 36
+ },
+ "cross_check_vs_census_doom_csv": {
+  "cells_compared": 396,
+  "failures": 0
+ },
+ "first_seen_hard_campaign_order": {
+  "imp": "E1M1",
+  "zombieman": "E1M1",
+  "shotgun_guy": "E1M1",
+  "demon": "E1M3",
+  "spectre": "E1M3",
+  "baron_of_hell": "E1M8",
+  "cacodemon": "E2M1",
+  "lost_soul": "E2M2",
+  "cyberdemon": "E2M8",
+  "spider_mastermind": "E3M8"
+ },
+ "weapons_first_seen_hard": {
+  "shotgun": "E1M1",
+  "chaingun": "E1M2",
+  "chainsaw": "E1M2",
+  "rocket_launcher": "E1M3",
+  "plasma_gun": "E2M1",
+  "bfg9000": "E3M3"
+ },
+ "op1_director_pool": [
+  "imp",
+  "zombieman",
+  "shotgun_guy",
+  "demon",
+  "spectre"
+ ],
+ "files": [
+  {
+   "file": "01-thing-census-by-type-skill.csv",
+   "rows": 1492,
+   "bytes": 83608
+  },
+  {
+   "file": "02-map-economy.csv",
+   "rows": 36,
+   "bytes": 33979
+  },
+  {
+   "file": "03-episode-op-curves.csv",
+   "rows": 11,
+   "bytes": 6928
+  },
+  {
+   "file": "04-monster-composition.csv",
+   "rows": 585,
+   "bytes": 38078
+  },
+  {
+   "file": "05-weapon-ammo-health-arc.csv",
+   "rows": 36,
+   "bytes": 7641
+  },
+  {
+   "file": "06-director-budgets-op1.csv",
+   "rows": 6,
+   "bytes": 3466
+  },
+  {
+   "file": "07-anchor-criteria-op1.csv",
+   "rows": 23,
+   "bytes": 16539
+  },
+  {
+   "file": "06b-director-budget-scaling-op1-op5.csv",
+   "rows": 34,
+   "bytes": 1987
+  },
+  {
+   "file": "08-elite-plan-op1.csv",
+   "rows": 4,
+   "bytes": 1548
+  },
+  {
+   "file": "09-corpse-drop-tuning.csv",
+   "rows": 34,
+   "bytes": 4446
+  },
+  {
+   "file": "10-thing-type-totals.csv",
+   "rows": 97,
+   "bytes": 4680
+  }
+ ]
+}

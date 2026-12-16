@@ -1,0 +1,12 @@
+FAIL data/corpse.json: size 734 != 733
+FAIL data/corpse.json: sha256 mismatch
+FAIL data json unparseable: Extra data: line 23 column 1 (char 733)
+corrupt-exit=1
+FAIL unexpected extra file EXTRA.txt
+extra-exit=1
+FAIL file OP1.WAD mode != 600
+perm-exit=1
+FAIL missing file data/director.json
+FAIL file OP1.WAD mode != 600
+FAIL data json unparseable: [Errno 2] No such file or directory: '/home/hatch/workspace/wad-vault-local/op1-negtest/data/director.json'
+missing-exit=1

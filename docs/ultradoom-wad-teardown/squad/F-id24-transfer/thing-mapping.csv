@@ -1,0 +1,55 @@
+editor_number,signed_form_in_spec,name,category,e1_e4_disposition
+36864,-28672,Ghoul,monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36865,-28671,Banshee,monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36866,-28670,Mindweaver,monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36867,-28669,Shocktrooper,monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36868,-28668,Vassago,monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36869,-28667,Tyrant,monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36870,-28666,Tyrant (Boss 1),monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36871,-28665,Tyrant (Boss 2),monster,"NOT in E1-E4 transfer; director pool only where master plan allows (Hell Escalates Plutonia/TNT), resources must be baked first"
+36872,-28664,Stalagmite (gray),decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36873,-28663,Large corpse pile,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36874,-28662,Human BBQ 1,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36875,-28661,Human BBQ 2,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36876,-28660,"Hanging victim, both legs",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36877,-28659,"Hanging victim, both legs (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36878,-28658,"Hanging victim, crucified",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36879,-28657,"Hanging victim, crucified (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36880,-28656,"Hanging victim, arms bound",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36881,-28655,"Hanging victim, arms bound (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36882,-28654,Hanging baron of hell,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36883,-28653,Hanging baron of hell (blocking),decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36884,-28652,"Hanging victim, chained",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36885,-28651,"Hanging victim, chained (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36886,-28650,"Hanging torso, chained",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36887,-28649,"Hanging torso, chained (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36888,-28648,Skull pole trio,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36889,-28647,Skull gibs,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36890,-28646,"Bush, short",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36891,-28645,"Bush, short burned 1",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36892,-28644,"Bush, short burned 2",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36893,-28643,"Bush, tall",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36894,-28642,"Bush, tall burned 1",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36895,-28641,"Bush, tall burned 2",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36896,-28640,Cave rock column,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36897,-28639,"Cave stalagmite, large",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36898,-28638,"Cave stalagmite, medium",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36899,-28637,"Cave stalagmite, small",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36900,-28636,"Cave stalactite, large",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36901,-28635,"Cave stalactite, large (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36902,-28634,"Cave stalactite, medium",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36903,-28633,"Cave stalactite, medium (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36904,-28632,"Cave stalactite, small",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36905,-28631,"Cave stalactite, small (blocking)",decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36906,-28630,Office chair,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36907,-28629,Office lamp (breakable),decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36908,-28628,Ceiling lamp,decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36909,-28627,Candelabra (short),decoration,Connective tissue only (original seam/annex geometry); never inserted into transferred maps
+36910,-28626,Ambient Klaxon,ambient-sound,Connective tissue only (seam chambers); never inserted into transferred maps
+36911,-28625,Ambient Portal Open,ambient-sound,Connective tissue only (seam chambers); never inserted into transferred maps
+36912,-28624,Ambient Portal Loop,ambient-sound,Connective tissue only (seam chambers); never inserted into transferred maps
+36913,-28623,Ambient Portal Close,ambient-sound,Connective tissue only (seam chambers); never inserted into transferred maps
+36914,-28622,Fuel Can,weapon/ammo,EXCLUDE E1-E4 (no fuel economy placed; census fuel=0); revisit with ID24-weapon chapters + SBARDEF slots 8/9
+36915,-28621,Fuel Tank,weapon/ammo,EXCLUDE E1-E4 (no fuel economy placed; census fuel=0); revisit with ID24-weapon chapters + SBARDEF slots 8/9
+36916,-28620,Heatwave Generator,weapon/ammo,EXCLUDE E1-E4 (no fuel economy placed; census fuel=0); revisit with ID24-weapon chapters + SBARDEF slots 8/9
+36917,-28619,Incinerator,weapon/ammo,EXCLUDE E1-E4 (no fuel economy placed; census fuel=0); revisit with ID24-weapon chapters + SBARDEF slots 8/9

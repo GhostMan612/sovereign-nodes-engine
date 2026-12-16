@@ -1,0 +1,13 @@
+namespace,category,lumps,total_bytes,min_size,max_size,zero_size,distinct_names
+flats,flat,107,438272,4096,4096,0,107
+global,demo,4,35008,3286,15466,0,4
+global,engine_table,8,60788,2812,11908,0,8
+global,global_other,1,68168,68168,68168,0,1
+global,music,45,853307,631,59535,0,32
+global,sound,244,1229785,11,33880,0,134
+global,ui_graphic,370,1128844,32,68168,0,370
+maps,map_data,360,3622871,37,72510,0,10
+maps,map_marker,36,0,0,0,36,36
+marker,namespace_marker,14,0,0,0,14,14
+patches,patch,353,2713040,144,36960,0,352
+sprites,sprite,764,2220668,44,18548,0,764
