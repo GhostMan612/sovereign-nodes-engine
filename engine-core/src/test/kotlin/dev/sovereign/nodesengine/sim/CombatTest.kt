@@ -70,6 +70,11 @@ class CombatTest {
         pickup(5, "Blue Keycard", PickupKind.KEY, key = KeyColor.BLUE)
         pickup(2022, "Invulnerability", PickupKind.POWERUP, powerup = "invulnerability")
         pickup(2048, "Box of Bullets", PickupKind.AMMO, 50, AmmoType.BULLETS)
+        // D5 round 28: shootable (G-trigger) special for aim tests.
+        r.linedefSpecials.register(
+            LinedefSpecial(46, "test46", false, SpecialTrigger.SHOOT,
+                SpecialKind.DOOR, true, tagged = false)
+        )
         r.weapons.register(WeaponDefinition(WeaponId("fist"), "Fist", 1, damageMax = 20, refireTics = 16, meleeRange = 64))
         r.weapons.register(WeaponDefinition(WeaponId("pistol"), "Pistol", 2, AmmoType.BULLETS, 1, 1, 15, 0, 14))
         r.weapons.register(WeaponDefinition(WeaponId("shotgun"), "Shotgun", 3, AmmoType.SHELLS, 1, 7, 15, 560, 32))
@@ -687,5 +692,21 @@ class CombatTest {
             "footprint delta not registered: ${s.zShadow}")
         assertEquals(32, s.zShadow.maxDeltaUnits,
             "shadow delta not the 32-unit ledge: ${s.zShadow}")
+    }
+
+    @Test
+    fun `D5r28 shootable special activates on clean miss, shot stats count`() {
+        // Divider line x=128 carries SHOOT special 46; no thing in
+        // the line of fire. Previously unreachable on a miss.
+        val s = sim(SyntheticMapWad.threeRoom(
+            midCeil = 128, dividerSpecial = 46))
+        s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        assertTrue(s.events.any {
+            it is Simulator.Event.SpecialActivated && it.special == 46
+        }, "G-trigger did not activate on clean miss: ${s.events}")
+        assertEquals(1, s.shotStats.pellets)
+        assertEquals(1, s.shotStats.gCrossed)
+        assertEquals(1, s.shotStats.gActivated)
+        assertEquals(0, s.shotStats.hit)
     }
 }

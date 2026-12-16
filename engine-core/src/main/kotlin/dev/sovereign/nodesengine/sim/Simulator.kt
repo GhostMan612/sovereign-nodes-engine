@@ -652,6 +652,30 @@ class Simulator(
     }
     val moveStats = MoveStats()
 
+    /**
+     * D5 round 28 weapon-aim instrumentation (diagnostic only;
+     * excluded from state hash, snapshot and saves, consumes no
+     * RNG, alters no playsim decision). Per hitscan pellet from
+     * the player: outcome class (hit / vertical reject / wall
+     * blocked candidate / beyond 2048 range / lateral near-miss
+     * within 64u excess / clean miss), nonzero-slope count,
+     * shootable (G-trigger) specials crossed vs activated.
+     * Round 26: E2M4 WEAPON rung 157 shots, 0 kills; this says
+     * whether pellets miss laterally, vertically, or into walls.
+     * Experiment verdicts in docs/phase01/D5-ROUND28.md.
+     */
+    class ShotStats {
+        var pellets = 0; var hit = 0; var vertReject = 0
+        var wallBlock = 0; var beyondRange = 0; var lateralNear = 0
+        var cleanMiss = 0; var slopeNonzero = 0
+        var gCrossed = 0; var gActivated = 0
+        override fun toString(): String =
+            "pel$pellets/hit$hit/vert$vertReject/wall$wallBlock" +
+                "/range$beyondRange/latNear$lateralNear/clean$cleanMiss" +
+                "/slope$slopeNonzero/g$gActivated/$gCrossed"
+    }
+    val shotStats = ShotStats()
+
     /** Footprint floor minus center-sector floor (raw), or 0. */
     private fun footprintDeltaRaw(thing: ThingState): Int {
         val def = thing.definition ?: return 0
@@ -4928,6 +4952,11 @@ class Simulator(
         val sin = Angles.sin(angle).raw.toLong()
         val eyeZ = zRaw + (41 shl 16)
         val maxSlope = (100 shl 16) / 160
+        // D5 round 28: slope-occlusion form (candidate rejected
+        // when a blocking wall crosses facing before its center)
+        // falsified — WEAPON kills 18->16, E2M4 pellet hits
+        // 31->11, WAKE sectors 163->160; reverted, see
+        // docs/phase01/D5-ROUND28.md. Occlusion-free stands.
         var bestAlong = Long.MAX_VALUE
         var bestSlope = 0
         for (thing in things) {
@@ -5015,6 +5044,9 @@ class Simulator(
         }
         var bestThing: ThingState? = null
         var bestDist = Int.MAX_VALUE
+        // D5 round 28 diagnostic outcome flags (no behavior change).
+        var diagVert = false; var diagWall = false; var diagRange = false
+        var diagLatExcess = Long.MAX_VALUE
         for (thing in things.toList()) {
             if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
             if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
@@ -5022,16 +5054,62 @@ class Simulator(
             val along = (relX * cos + relY * sin) shr 16 // raw distance along ray
             if (along <= 0) continue
             val lateral = kotlin.math.abs((relX * sin - relY * cos) shr 16)
-            if (lateral > (thing.radius shl 16)) continue
+            if (lateral > (thing.radius shl 16)) {
+                val excess = lateral - (thing.radius shl 16)
+                if (along <= (maxRange shl 16) && excess < diagLatExcess) {
+                    diagLatExcess = excess
+                }
+                continue
+            }
+            // D5 round 28 fix 4 (documented range): thing
+            // selection capped at maxRange like the wall ray;
+            // previously a thing past 2048 with no wall between
+            // could be hit.
+            if (along > (maxRange shl 16)) { diagRange = true; continue }
+            // D5 round 28: entry-distance ordering (along -
+            // sqrt(radius^2-lateral^2)) falsified — WEAPON/WAKE
+            // identical but FULL MAP10 death 1817->898, total
+            // 6977->6058; center-distance ordering stands.
             val t = (along * 65536 / (maxRange shl 16)).toInt()
-            if (t >= wallT) continue
+            if (t >= wallT) { diagWall = true; continue }
             // Vertical span under the autoaim slope (D5 round 3):
             // the shot must pass through the thing's height.
             val eyeZ = zRaw + (41 shl 16)
             val shotZ = eyeZ + (slopeRaw.toLong() * along shr 16).toInt()
             val thingHeight = (thing.definition?.height ?: 56) shl 16
-            if (shotZ < thing.zRaw || shotZ > thing.zRaw + thingHeight) continue
+            if (shotZ < thing.zRaw || shotZ > thing.zRaw + thingHeight) {
+                diagVert = true; continue
+            }
             if (along.toInt() < bestDist) { bestDist = along.toInt(); bestThing = thing }
+        }
+        // D5 round 28: shootable (G-trigger) specials crossed;
+        // nearest one is a termination candidate (fix 1 below).
+        var diagGCrossed = 0
+        var bestGIndex = -1
+        var bestGDef: LinedefSpecial? = null
+        var bestGT = Int.MAX_VALUE
+        for ((index, line) in map.linedefs.withIndex()) {
+            val special = lineSpecials[index]
+            if (special == 0) continue
+            val def = resolveSpecial(special) ?: continue
+            if (def.trigger != SpecialTrigger.SHOOT) continue
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            val gt = segmentIntersectParam(
+                xRaw, yRaw, endX, endY, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
+            ) ?: continue
+            diagGCrossed++
+            if (gt < bestGT) { bestGT = gt; bestGIndex = index; bestGDef = def }
+        }
+        shotStats.pellets++
+        if (slopeRaw != 0) shotStats.slopeNonzero++
+        shotStats.gCrossed += diagGCrossed
+        when {
+            bestThing != null -> shotStats.hit++
+            diagVert -> shotStats.vertReject++
+            diagWall -> shotStats.wallBlock++
+            diagRange -> shotStats.beyondRange++
+            diagLatExcess <= (64 shl 16) -> shotStats.lateralNear++
+            else -> shotStats.cleanMiss++
         }
         // Voodoo doll in the line of fire mirrors damage (M8-7).
         if (boomActive) {
@@ -5050,6 +5128,20 @@ class Simulator(
                 }
             }
         }
+        // D5 round 28 fix 1 (documented G-trigger shape): the
+        // nearest shootable special the ray crosses before any
+        // wall/thing termination activates, including on a clean
+        // miss; nothing past the terminating hit activates, and
+        // a switch in front of a thing absorbs the pellet.
+        // Previously unreachable on a miss, and every crossed
+        // special fired at any distance after a thing hit.
+        val thingT = if (bestThing == null) Int.MAX_VALUE
+            else (bestDist.toLong() * 65536 / (maxRange shl 16)).toInt()
+        if (bestGDef != null && bestGT <= wallT && bestGT < thingT) {
+            shotStats.gActivated++
+            activate(bestGIndex, bestGDef)
+            return
+        }
         val hit = bestThing ?: return
         damageThing(hit, damage, -2)
         if (mbf21Active) {
@@ -5063,18 +5155,6 @@ class Simulator(
                 hit.momXRaw += (cos * damage / 4).toInt()
                 hit.momYRaw += (sin * damage / 4).toInt()
             }
-        }
-        // Shootable linedef specials (G trigger) on the wall behind.
-        for ((index, line) in map.linedefs.withIndex()) {
-            val special = lineSpecials[index]
-            if (special == 0) continue
-            val def = resolveSpecial(special) ?: continue
-            if (def.trigger != SpecialTrigger.SHOOT) continue
-            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
-            if (segmentIntersectParam(
-                    xRaw, yRaw, endX, endY, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
-                ) != null
-            ) activate(index, def)
         }
     }
 
