@@ -211,4 +211,30 @@ class DemoTest {
         assertTrue(report.finalAmmo.containsKey("BULLETS"))
         assertEquals(0, report.shotsFired)
     }
+
+    @Test
+    fun `D5r27 move stats diagnostic counts outcomes, hash unchanged`() {
+        // Diagnostic counters must not alter playsim: same demo run
+        // twice gives identical hash, and the trace carries move=
+        // outcome counts summing to the step total.
+        val cmds = List(400) { TicCmd(forward = 50) }
+        val demo = (DemoCodec.decode(
+            DemoCodec.encode(DemoHeader(109, 4, 1, 1), cmds)) as DemoResult.Ok).demo
+        val mapData = map(SyntheticMapWad.corridor())
+        val a = DemoCorpus.run(demo, mapData, registries(),
+            isolation = DemoIsolation.PLAYER_ONLY)
+        val b = DemoCorpus.run(demo, mapData, registries(),
+            isolation = DemoIsolation.PLAYER_ONLY)
+        assertEquals(a.finalHash, b.finalHash)
+        assertTrue(a.trace.contains("move=steps"), a.trace)
+        val move = a.trace.substringAfter("move=")
+        fun count(key: String): Int =
+            Regex("$key(\\d+)").find(move)?.groupValues?.get(1)?.toInt() ?: -1
+        val steps = count("steps")
+        assertTrue(steps > 0, move)
+        assertEquals(steps,
+            count("full") + count("slide") + count("axis") +
+                Regex("axis\\d+,(\\d+)").find(move)!!.groupValues[1].toInt() +
+                count("blocked"), move)
+    }
 }

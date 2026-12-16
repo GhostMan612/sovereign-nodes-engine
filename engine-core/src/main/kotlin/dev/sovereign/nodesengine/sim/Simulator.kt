@@ -625,6 +625,33 @@ class Simulator(
     }
     val zShadow = ZShadowStats()
 
+    /**
+     * D5 round 27 movement-outcome instrumentation (diagnostic
+     * only; excluded from state hash, snapshot and saves, consumes
+     * no RNG, alters no playsim decision). Counts how player
+     * movement steps resolve in the in-sync windows (MAP03
+     * 299-1083, MAP22 415-667) and corpus-wide: full step, wall
+     * slide, axis fallback, fully blocked, half-step splits, and
+     * tryMove rejection reasons (speculative calls included, so
+     * rejection counts are attempts, not tics). Round 27 form
+     * experiments against these counters are recorded in
+     * docs/phase01/D5-ROUND27.md; no movement form survived
+     * falsification, so behavior is unchanged.
+     */
+    class MoveStats {
+        var steps = 0; var full = 0; var slide = 0
+        var axisX = 0; var axisY = 0; var blocked = 0
+        var halfStepTics = 0
+        var tryRejectThing = 0; var tryRejectLine = 0
+        var tryRejectStep = 0; var tryRejectHeadroom = 0
+        override fun toString(): String =
+            "steps$steps/full$full/slide$slide/axis$axisX,$axisY" +
+                "/blocked$blocked/half$halfStepTics" +
+                "/rejThing$tryRejectThing/rejLine$tryRejectLine" +
+                "/rejStep$tryRejectStep/rejHead$tryRejectHeadroom"
+    }
+    val moveStats = MoveStats()
+
     /** Footprint floor minus center-sector floor (raw), or 0. */
     private fun footprintDeltaRaw(thing: ThingState): Int {
         val def = thing.definition ?: return 0
@@ -1247,6 +1274,7 @@ class Simulator(
         // (DoomWiki "Wallrunning" technical prose). Momentum
         // itself stays the tangential component, not doubled.
         if (momXRaw > (15 shl 16) || momYRaw > (15 shl 16)) {
+            moveStats.halfStepTics++
             val fullX = momXRaw; val fullY = momYRaw
             momXRaw = fullX / 2; momYRaw = fullY / 2
             val slidFirst = movePlayerStep(fullX, fullY)
@@ -1283,16 +1311,17 @@ class Simulator(
         val oldX = xRaw; val oldY = yRaw
         val nx = xRaw + momXRaw; val ny = yRaw + momYRaw
         var slid = false
+        moveStats.steps++
         when {
-            tryMove(nx, ny) -> { xRaw = nx; yRaw = ny }
+            tryMove(nx, ny) -> { xRaw = nx; yRaw = ny; moveStats.full++ }
             // D5 round 6: documented wall sliding — momentum is
             // projected onto the blocking linedef and the player
             // slides along it, instead of axis-zeroing (which stuck
             // the player on diagonal walls; first-stuck trace).
-            slideMove(nx, ny, slideMomX, slideMomY) -> slid = true
-            tryMove(nx, yRaw) -> { xRaw = nx; momYRaw = 0 }
-            tryMove(xRaw, ny) -> { yRaw = ny; momXRaw = 0 }
-            else -> { momXRaw = 0; momYRaw = 0; return false }
+            slideMove(nx, ny, slideMomX, slideMomY) -> { slid = true; moveStats.slide++ }
+            tryMove(nx, yRaw) -> { xRaw = nx; momYRaw = 0; moveStats.axisX++ }
+            tryMove(xRaw, ny) -> { yRaw = ny; momXRaw = 0; moveStats.axisY++ }
+            else -> { momXRaw = 0; momYRaw = 0; moveStats.blocked++; return false }
         }
         checkWalkTriggers(oldX, oldY, xRaw, yRaw, monster = false)
         return slid
@@ -1385,13 +1414,19 @@ class Simulator(
 
     private fun tryMove(nx: Int, ny: Int): Boolean {
         val (floorRaw, ceilRaw) = bboxFloorCeil(nx, ny) ?: return false
-        if (ceilRaw - floorRaw < PLAYER_HEIGHT shl 16) return false
-        if (floorRaw - zRaw > STEP_HEIGHT shl 16) return false
+        if (ceilRaw - floorRaw < PLAYER_HEIGHT shl 16) {
+            moveStats.tryRejectHeadroom++; return false
+        }
+        if (floorRaw - zRaw > STEP_HEIGHT shl 16) {
+            moveStats.tryRejectStep++; return false
+        }
         if (ceilRaw - zRaw < PLAYER_HEIGHT shl 16 && zRaw <= floorRaw + (STEP_HEIGHT shl 16)) {
             if (floorRaw - zRaw <= STEP_HEIGHT shl 16) return false
         }
         for (lineIndex in linesNear(nx, ny, nx, ny)) {
-            if (lineBlocks(lineIndex, nx, ny)) return false
+            if (lineBlocks(lineIndex, nx, ny)) {
+                moveStats.tryRejectLine++; return false
+            }
         }
         for (thing in things) {
             if (!thing.solid || !thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
@@ -1402,11 +1437,21 @@ class Simulator(
             if (thingTop <= zRaw || thing.zRaw >= zRaw + (PLAYER_HEIGHT shl 16)) continue
             // D5r13 experiment, reverted: full fixed-point bbox
             // overlap regressed FULL 5261 -> 4898; whole-unit
-            // truncation stands.
+            // truncation stands. D5r27 retest judged PLAYER_ONLY
+            // first: symmetric fixed-point overlap improved
+            // PLAYER_ONLY (sectors 198->204, stuck 1004->892,
+            // items 70) but WAKE was mixed (kills 40->54,
+            // sectors 163->176, items 95->85, stuck 1490->2506)
+            // and FULL collapsed 6977->5228; unified bbox form
+            // (line/support cross + pickup bbox) same verdict.
+            // Asymmetric whole-unit floor form stands; the
+            // PLAYER_ONLY gain is recorded signal, not kept.
             val dx = kotlin.math.abs((nx - thing.xRaw).toLong() shr 16)
             val dy = kotlin.math.abs((ny - thing.yRaw).toLong() shr 16)
             val r = (PLAYER_RADIUS + thing.radius).toLong()
-            if (dx < r && dy < r) return false
+            if (dx < r && dy < r) {
+                moveStats.tryRejectThing++; return false
+            }
         }
         return true
     }
