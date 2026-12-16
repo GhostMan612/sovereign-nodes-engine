@@ -64,3 +64,28 @@ Checklist:
 
 Report results back for the QA D15 record; failures are bugs against
 M11, not silently waived.
+
+## UltraDooM demo APK (WO-D1..D6, 15 Dec 2026)
+
+Personal flavor is now the UltraDooM demo: baked pack, no SAF/BYO,
+splash (C) 2026 -> title -> NEW/LOAD/SAVE/SETTINGS/DEMO/QUIT menu,
+attract recorded playthrough, settings persist, QUIT exits.
+applicationId `dev.sovereign.ultradoom`, version `0.1.0-demo`.
+
+```bash
+git checkout feat/phase01-m0-kotlin-doom-scaffold
+cp app-android/android/build.gradle.kts.template app-android/build.gradle.kts
+# Bake (Freedoom first; official WAD = same command, Glenn's file):
+scripts/bake-demo-pack.sh ~/path/to/freedoom1.wad
+./gradlew test
+./gradlew :app-android:assemblePersonalDebug   # verifyPersonalPack gate
+adb install -r app-android/build/outputs/apk/personal/debug/app-personal-debug.apk
+adb shell am start -n dev.sovereign.ultradoom/dev.sovereign.nodesengine.app.MainActivity
+```
+
+Acceptance: icon UltraDooM; splash copyright -> title <3s, no picker;
+every menu item by touch; NEW GAME skill -> E1M1 playable to exit;
+idle 15s attract completes, tap exits; SAVE pause -> kill -> LOAD exact;
+SETTINGS survive restart; QUIT exits to launcher; airplane mode run;
+record APK size/sha256 + frame budget in QA D15 JSON.
+Baked assets are git-ignored and must never be committed.

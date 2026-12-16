@@ -557,20 +557,29 @@ object Screens {
         if (title != null) Hud.blit(fb, title, 0, 0)
         else {
             Hud.fillRect(fb, 0, 0, 320, 200, 0)
-            centered(fb, 70, "SOVEREIGN NODES", Hud.RED, scale = 3)
-            centered(fb, 95, "ENGINE", Hud.YELLOW, scale = 3)
+            centered(fb, 70, "ULTRADOOM", Hud.RED, scale = 4)
+            centered(fb, 105, "SOVEREIGN NODES ENGINE", Hud.YELLOW, scale = 1)
         }
         centered(fb, 170, "PRESS ANY KEY", Hud.INK)
     }
 
     fun drawMenu(fb: FrameBuffer, title: String, items: List<String>, cursor: Int) {
         Hud.fillRect(fb, 0, 0, 320, 200, 0)
-        centered(fb, 30, title, Hud.RED, scale = 2)
+        centered(fb, MenuGeometry.TITLE_Y, title, Hud.RED, scale = 2)
         items.forEachIndexed { i, item ->
-            val y = 70 + i * 14
-            if (i == cursor) Hud.drawText(fb, 92, y, ">", Hud.YELLOW, scale = 2)
-            Hud.drawText(fb, 108, y, item.take(24), if (i == cursor) Hud.YELLOW else Hud.INK, scale = 2)
+            val y = MenuGeometry.rowY(i)
+            if (i == cursor) Hud.drawText(fb, MenuGeometry.ROW_X - 16, y, ">", Hud.YELLOW, scale = 2)
+            Hud.drawText(fb, MenuGeometry.ROW_X, y, item.take(28),
+                if (i == cursor) Hud.YELLOW else Hud.INK, scale = 2)
         }
+    }
+
+    /** UltraDooM splash (WO-D2): original text mark, no id art. */
+    fun drawSplash(fb: FrameBuffer) {
+        Hud.fillRect(fb, 0, 0, 320, 200, 0)
+        centered(fb, 72, "ULTRADOOM", Hud.RED, scale = 4)
+        centered(fb, 112, UltraDooM.VERSION.uppercase(), Hud.YELLOW)
+        centered(fb, 168, UltraDooM.COPYRIGHT_LINE.uppercase().take(72), Hud.DIM)
     }
 
     fun drawIntermission(fb: FrameBuffer, stats: IntermissionStats) {

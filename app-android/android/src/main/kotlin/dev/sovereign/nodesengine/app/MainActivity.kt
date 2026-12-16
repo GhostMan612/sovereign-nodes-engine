@@ -25,6 +25,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +45,16 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.sovereign.nodesengine.core.LookPad
 import dev.sovereign.nodesengine.core.PadButton
 import dev.sovereign.nodesengine.core.VirtualStick
+import dev.sovereign.nodesengine.game.BuildFlavor
+import dev.sovereign.nodesengine.game.DemoSettings
+import dev.sovereign.nodesengine.game.FrontDoorConfig
+import dev.sovereign.nodesengine.game.GamePhase
 import dev.sovereign.nodesengine.game.MenuAction
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import dev.sovereign.nodesengine.render.DisplayMode
 import dev.sovereign.nodesengine.render.DisplaySettings
 import dev.sovereign.nodesengine.render.FrameBudget
@@ -77,19 +88,56 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        host = EngineHost(filesDir)
+        // UltraDooM demo (WO-D1): personal flavor = baked pack, no
+        // SAF/BYO ever. Public flavor keeps the import path.
+        val personal = BuildConfig.FLAVOR == "personal"
+        host = EngineHost(filesDir, FrontDoorConfig(
+            flavor = if (personal) BuildFlavor.PERSONAL else BuildFlavor.PUBLIC,
+            demo = personal))
+        host.onQuit = { finish() }
+        host.onSettingsChanged = { settings ->
+            CoroutineScope(Dispatchers.IO).launch {
+                saveDemoSettings(this@MainActivity, settings)
+            }
+        }
         // M5: audio focus loss pauses audio (not sim); gain resumes.
         audioFocus = AudioFocusHandler(this) { gained ->
             host.audioSettings = host.audioSettings.copy(paused = !gained)
         }
         audioFocus?.request()
         host.audioSink.start()
-        // Public flavor: Freedoom campaign pack if bundled/imported;
-        // personal flavor WADs arrive only via SAF on the owner's device.
-        val bundled = File(filesDir, "wads/freedoom1.wad")
-        if (bundled.exists()) host.loadWad(bundled.readBytes())
+        var fatal: String? = null
+        if (personal) {
+            // Fail-closed baked pack from assets (laptop-baked,
+            // git-ignored). Failure = fatal screen, never a picker.
+            try {
+                val manifest = assets.open("pack-manifest.json")
+                    .readBytes().decodeToString()
+                val packAssets = mapOf(
+                    "demo.wad" to assets.open("demo.wad").readBytes(),
+                    "attract.sntc" to assets.open("attract.sntc").readBytes(),
+                )
+                if (!host.loadBakedPack(manifest, packAssets)) fatal = host.status
+            } catch (e: Exception) {
+                fatal = "Baked pack missing: ${e.message}. " +
+                    "Run scripts/bake-demo-pack.sh on the laptop."
+            }
+            loadDemoSettings()
+        } else {
+            val bundled = File(filesDir, "wads/freedoom1.wad")
+            if (bundled.exists()) host.loadWad(bundled.readBytes())
+        }
         setContent {
-            EngineScreen(host, input) { uri -> importWad(uri) }
+            if (fatal != null) {
+                Box(Modifier.fillMaxSize().background(Color.Black)
+                    .padding(24.dp)) {
+                    Text("ULTRADOOM\n\n$fatal", color = Color.Red)
+                }
+            } else if (personal) {
+                DemoScreen(host, input)
+            } else {
+                EngineScreen(host, input) { uri -> importWad(uri) }
+            }
         }
     }
 
@@ -230,6 +278,58 @@ class InputState {
         forward = (-axis(MotionEvent.AXIS_Y) * 50).toInt()
         turn = (-axis(MotionEvent.AXIS_Z) * 600).toInt()
         fire = axis(MotionEvent.AXIS_RTRIGGER) > 0.3f
+    }
+}
+
+private fun MainActivity.loadDemoSettings() {
+    runBlocking {
+        val prefs = dataStore.data.first()
+        host.applyDemoSettings(DemoSettings(
+            musicVolume = (prefs[floatPreferencesKey("musicVolume")] ?: 0.8f).toDouble(),
+            sfxVolume = (prefs[floatPreferencesKey("sfxVolume")] ?: 0.9f).toDouble(),
+            displayMode = prefs[stringPreferencesKey("displayMode")] ?: "HD960",
+            skill = prefs[intPreferencesKey("skill")] ?: host.shell.config.skill,
+            touchOpacity = (prefs[floatPreferencesKey("touchOpacity")] ?: 0.85f).toDouble(),
+        ))
+    }
+}
+
+suspend fun saveDemoSettings(context: android.content.Context, s: DemoSettings) {
+    context.dataStore.edit { prefs ->
+        prefs[floatPreferencesKey("musicVolume")] = s.musicVolume.toFloat()
+        prefs[floatPreferencesKey("sfxVolume")] = s.sfxVolume.toFloat()
+        prefs[stringPreferencesKey("displayMode")] = s.displayMode
+        prefs[intPreferencesKey("skill")] = s.skill
+        prefs[floatPreferencesKey("touchOpacity")] = s.touchOpacity.toFloat()
+    }
+}
+
+/** UltraDooM demo screen (WO-D3): fullscreen game view only. Touch
+ *  taps drive menus; gameplay pads appear only while playing. */
+@Composable
+fun DemoScreen(host: EngineHost, input: InputState) {
+    var phase by remember { mutableStateOf(host.shell.phase) }
+    LaunchedEffect(host) {
+        while (true) { phase = host.shell.phase; delay(100) }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx -> EngineSurfaceView(ctx, host, input) },
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Menu tap layer: normalized tap -> core menu geometry.
+        Box(Modifier.fillMaxSize().pointerInput(host) {
+            detectTapGestures { offset ->
+                if (host.shell.phase != GamePhase.PLAYING &&
+                    host.shell.phase != GamePhase.AUTOMAP) {
+                    host.onTouchTap(
+                        offset.x / size.width, offset.y / size.height)
+                }
+            }
+        })
+        if (phase == GamePhase.PLAYING || phase == GamePhase.AUTOMAP) {
+            TouchOverlay(input, host)
+        }
     }
 }
 

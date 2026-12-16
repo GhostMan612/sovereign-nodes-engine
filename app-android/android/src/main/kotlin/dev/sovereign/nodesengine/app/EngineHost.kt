@@ -29,6 +29,12 @@ import dev.sovereign.nodesengine.game.SaveSlots
 import dev.sovereign.nodesengine.game.Screens
 import dev.sovereign.nodesengine.game.ImportResult
 import dev.sovereign.nodesengine.game.ImportWizard
+import dev.sovereign.nodesengine.game.AttractPlayback
+import dev.sovereign.nodesengine.game.DemoSettings
+import dev.sovereign.nodesengine.game.PackManifest
+import dev.sovereign.nodesengine.game.ShellEvent
+import dev.sovereign.nodesengine.game.UltraDooM
+import dev.sovereign.nodesengine.render.DisplayMode
 import dev.sovereign.nodesengine.render.Camera
 import dev.sovereign.nodesengine.render.CameraInterpolation
 import dev.sovereign.nodesengine.render.DisplaySettings
@@ -74,6 +80,14 @@ class EngineHost(
     private var musicChanger: MusicChanger? = null
     var status: String = "No WAD loaded"
         private set
+    /** UltraDooM demo (WO-D1..D5): baked pack + attract + callbacks. */
+    var packManifest: PackManifest? = null
+        private set
+    private var attractBytes: ByteArray? = null
+    private var attract: AttractPlayback? = null
+    var onQuit: (() -> Unit)? = null
+    var onSettingsChanged: ((DemoSettings) -> Unit)? = null
+    val isDemo: Boolean get() = shell.config.demo
 
     /** M5 audio: cosmetic, drained per tic, rendered to sink blocks. */
     var audio: AudioEngine? = null
@@ -148,6 +162,111 @@ class EngineHost(
                 false
             }
         }
+    }
+
+    /** WO-D1 fail-closed baked pack: manifest + hashes verified
+     *  before any content loads; failure is fatal, never SAF. */
+    fun loadBakedPack(manifestJson: String, assets: Map<String, ByteArray>): Boolean {
+        val manifest = when (val r = PackManifest.parse(manifestJson)) {
+            is PackManifest.Result.Err -> { status = "Pack error: ${r.message}"; return false }
+            is PackManifest.Result.Ok -> r.manifest
+        }
+        manifest.verify(assets)?.let { status = "Pack error: $it"; return false }
+        val wadBytes = assets["demo.wad"]
+            ?: run { status = "Pack error: no demo.wad"; return false }
+        attractBytes = assets["attract.sntc"]
+            ?: run { status = "Pack error: no attract.sntc"; return false }
+        if (!loadWad(wadBytes)) return false
+        packManifest = manifest
+        shell.config = shell.config.copy(skill = manifest.skill)
+        refreshSlotLabels()
+        status = "UltraDooM ${UltraDooM.VERSION}"
+        return true
+    }
+
+    fun refreshSlotLabels() {
+        val slots = SaveSlots(File(filesDir, "saves"))
+        shell.slotOccupied = UltraDooM.SAVE_SLOTS.map { slots.fileFor(it).exists() }
+        shell.slotLabels = UltraDooM.SAVE_SLOTS.map { slot ->
+            val f = slots.fileFor(slot)
+            if (!f.exists()) UltraDooM.slotName(slot) + "  EMPTY"
+            else when (val r = slots.read(slot)) {
+                is dev.sovereign.nodesengine.game.SaveResult.Ok ->
+                    UltraDooM.slotName(slot) + "  " + r.save.mapName +
+                        " SKILL " + r.save.config.skill
+                is dev.sovereign.nodesengine.game.SaveResult.Err ->
+                    UltraDooM.slotName(slot) + "  CORRUPT"
+            }
+        }
+        shell.hasGame = sim != null
+    }
+
+    fun saveToSlot(slot: Int): String {
+        val simulator = sim ?: return "Nothing to save"
+        val error = SaveSlots(File(filesDir, "saves"))
+            .write(slot, SaveCodec.capture(simulator, shell))
+        refreshSlotLabels()
+        return error?.toString() ?: "Saved ${UltraDooM.slotName(slot)}"
+    }
+
+    fun loadFromSlot(slot: Int): String {
+        val slots = SaveSlots(File(filesDir, "saves"))
+        return when (val result = slots.read(slot)) {
+            is dev.sovereign.nodesengine.game.SaveResult.Err ->
+                "Load error: ${result.error}"
+            is dev.sovereign.nodesengine.game.SaveResult.Ok -> {
+                val save = result.save
+                shell.restoreSave(save.position, save.config)
+                if (!startMap(save.mapName, save.seed)) return status
+                val simulator = sim ?: return "No simulator"
+                val error = SaveCodec.apply(save, simulator)
+                refreshSlotLabels()
+                error?.toString() ?: "Loaded ${save.mapName}"
+            }
+        }
+    }
+
+    fun applyDemoSettings(settings: DemoSettings) {
+        shell.demoSettings = settings
+        audioSettings = audioSettings.copy(
+            musicVolume = settings.musicVolume, sfxVolume = settings.sfxVolume)
+        displaySettings = displaySettings.copy(
+            mode = runCatching { DisplayMode.valueOf(settings.displayMode) }
+                .getOrDefault(DisplayMode.HD960), userOverride = true)
+        shell.config = shell.config.copy(skill = settings.skill)
+    }
+
+    private fun startAttract() {
+        val bytes = attractBytes ?: return
+        val playback = AttractPlayback.fromStream(bytes) ?: return
+        attract = playback
+        shell.config = shell.config.copy(skill = playback.skill)
+        startMap(packManifest?.map ?: UltraDooM.DEMO_MAP, playback.seed)
+    }
+
+    private fun drainShellEvents() {
+        for (event in shell.pollEvents()) when (event) {
+            is ShellEvent.SaveSlot -> status = saveToSlot(event.slot)
+            is ShellEvent.LoadSlot -> status = loadFromSlot(event.slot)
+            is ShellEvent.SettingsChanged -> {
+                applyDemoSettings(event.settings)
+                onSettingsChanged?.invoke(event.settings)
+            }
+            ShellEvent.StartAttract -> startAttract()
+            ShellEvent.QuitApp -> onQuit?.invoke()
+        }
+        shell.hasGame = sim != null
+    }
+
+    /** Touch tap normalized 0..1 over the presented frame. */
+    fun onTouchTap(nx: Float, ny: Float): Boolean {
+        val handled = shell.onTouchTap((nx * 320).toInt(), (ny * 200).toInt())
+        drainShellEvents()
+        if (shell.phase == GamePhase.PLAYING && sim == null) {
+            startMap(packManifest?.map ?: shell.position.mapLumpName(),
+                packManifest?.seed ?: 1)
+        }
+        return handled
     }
 
     fun startMap(mapName: String, seed: Int = 1): Boolean {
@@ -230,7 +349,29 @@ class EngineHost(
                         shell.onLevelComplete(simulator)
                     }
                 }
-                GamePhase.TITLE -> shell.tickTitle()
+                GamePhase.SPLASH, GamePhase.TITLE -> {
+                    shell.tickTitle(); drainShellEvents()
+                }
+                GamePhase.ATTRACT -> {
+                    val playback = attract
+                    val simulator = sim
+                    if (playback == null || simulator == null || playback.finished) {
+                        attract = null; sim = null
+                        shell.onAction(MenuAction.ANY_KEY) // -> TITLE
+                    } else {
+                        prevCamera = simulator.camera()
+                        simulator.tick(playback.next())
+                        audio?.let { engine ->
+                            engine.consumeSimEvents(simulator)
+                            engine.renderToSink(
+                                engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
+                        }
+                        if (simulator.levelComplete || playback.finished) {
+                            attract = null; sim = null
+                            shell.onAction(MenuAction.ANY_KEY)
+                        }
+                    }
+                }
                 else -> Unit
             }
         }
@@ -240,9 +381,12 @@ class EngineHost(
 
     fun onMenuAction(action: MenuAction) {
         val before = shell.phase
+        if (before == GamePhase.ATTRACT) { attract = null; sim = null }
         shell.onAction(action)
+        drainShellEvents()
         if (before != GamePhase.PLAYING && shell.phase == GamePhase.PLAYING && sim == null) {
-            startMap(shell.position.mapLumpName())
+            startMap(packManifest?.map ?: shell.position.mapLumpName(),
+                packManifest?.seed ?: 1)
         }
         if (shell.phase == GamePhase.PLAYING && before == GamePhase.INTERMISSION) {
             startMap(shell.position.mapLumpName())
@@ -268,9 +412,29 @@ class EngineHost(
             return dst
         }
         val fb = when (shell.phase) {
-            GamePhase.TITLE, GamePhase.ATTRACT -> screen { Screens.drawTitle(it, gfx) }
+            GamePhase.SPLASH -> screen { Screens.drawSplash(it) }
+            GamePhase.TITLE -> screen { Screens.drawTitle(it, gfx) }
+            GamePhase.ATTRACT -> if (simulator == null || gfx == null) {
+                screen { Screens.drawTitle(it, gfx) }
+            } else {
+                Renderer.render(simulator.toMapData(), gfx, simulator.camera(),
+                    skyDefs = lastRegistries?.id24?.skyDefs,
+                    tic = simulator.tic, viewport = vp).also { frame ->
+                    Hud.drawStatusBarAnchored(frame, simulator, gfx)
+                    Hud.drawText(frame, 8, 8, "DEMO", Hud.YELLOW, scale = 2)
+                }
+            }
             GamePhase.MAIN_MENU -> screen {
-                Screens.drawMenu(it, "SOVEREIGN NODES", shell.mainMenuItems, shell.menuCursor)
+                Screens.drawMenu(it, if (isDemo) "ULTRADOOM" else "SOVEREIGN NODES", shell.mainMenuItems, shell.menuCursor)
+            }
+            GamePhase.LOAD_MENU -> screen {
+                Screens.drawMenu(it, "LOAD GAME", shell.slotLabels, shell.menuCursor)
+            }
+            GamePhase.SAVE_MENU -> screen {
+                Screens.drawMenu(it, "SAVE GAME", shell.slotLabels, shell.menuCursor)
+            }
+            GamePhase.SETTINGS -> screen {
+                Screens.drawMenu(it, "SETTINGS", shell.demoSettings.rows(), shell.menuCursor)
             }
             GamePhase.TROPHIES -> screen { Screens.drawTrophyCase(it, shell.position) }
             GamePhase.CHAPTER_SELECT -> screen {
@@ -294,7 +458,7 @@ class EngineHost(
             }
             GamePhase.CAST -> screen { Screens.drawCast(it, 0) }
             GamePhase.QUIT_CONFIRM -> screen {
-                Screens.drawMenu(it, "QUIT?", listOf("YES", "NO"), 0)
+                Screens.drawMenu(it, "QUIT ULTRADOOM?", listOf("YES", "NO"), shell.menuCursor)
             }
             GamePhase.PLAYING, GamePhase.PAUSED, GamePhase.AUTOMAP -> {
                 if (simulator == null || gfx == null) {
@@ -337,9 +501,20 @@ class EngineHost(
                             Hud.drawStatusBarAnchored(frame, simulator, gfx)
                         }
                         if (shell.phase == GamePhase.PAUSED) {
-                            Hud.drawText(
-                                frame, frame.width / 2 - 24, frame.height / 2 - 10,
-                                "PAUSED", Hud.YELLOW, scale = 2)
+                            if (isDemo) {
+                                val overlay = FrameBuffer()
+                                Screens.drawMenu(overlay, "PAUSED",
+                                    shell.pauseMenuItems, shell.menuCursor)
+                                val rect = Presentation.layout(
+                                    frame.width, frame.height, 320, 200,
+                                    displaySettings.copy(
+                                        integerScale = false, aspectCorrection = false))
+                                OverlayScaler.scaleInto(overlay, frame, rect)
+                            } else {
+                                Hud.drawText(
+                                    frame, frame.width / 2 - 24, frame.height / 2 - 10,
+                                    "PAUSED", Hud.YELLOW, scale = 2)
+                            }
                         }
                     }
                 }

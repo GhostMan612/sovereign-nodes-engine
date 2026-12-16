@@ -1,0 +1,12 @@
+{
+  "pack": "ultradoom-demo",
+  "map": "E1M1",
+  "skill": 2,
+  "seed": 42,
+  "attractTics": 0,
+  "attractFinalHash": "filled-by-bake-script",
+  "files": [
+    {"name": "demo.wad", "sha256": "filled-by-bake-script"},
+    {"name": "attract.sntc", "sha256": "filled-by-bake-script"}
+  ]
+}

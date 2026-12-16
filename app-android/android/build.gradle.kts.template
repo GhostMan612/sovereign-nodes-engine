@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.11.0-m11"
+        versionName = "0.1.0-demo"
     }
     buildTypes {
         release {
@@ -44,18 +44,24 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets {
         getByName("main") {
             java.srcDirs("android/src/main/kotlin")
             manifest.srcFile("android/src/main/AndroidManifest.xml")
+            res.srcDirs("android/src/main/res")
         }
+        // WO-D1 baked pack: laptop-only assets, git-ignored.
+        getByName("personal") { assets.srcDirs("src/personal/assets") }
     }
     // Flavor solve (Glenn dual-mode): personal bakes owner's WADs on his
     // machine only, never committed; public ships Freedoom + import.
     flavorDimensions += "distribution"
     productFlavors {
-        create("personal") { dimension = "distribution" }
+        create("personal") {
+            dimension = "distribution"
+            applicationId = "dev.sovereign.ultradoom"
+        }
         create("public") { dimension = "distribution" }
     }
 }
@@ -69,3 +75,33 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.datastore:datastore-preferences:1.1.2")
 }
+
+// WO-D1 fail-closed bake gate: personal build refuses to assemble
+// without a complete, hash-exact baked pack in src/personal/assets.
+val verifyPersonalPack = tasks.register("verifyPersonalPack") {
+    doLast {
+        val dir = file("src/personal/assets")
+        val manifestFile = File(dir, "pack-manifest.json")
+        check(manifestFile.exists()) {
+            "Baked pack missing: run scripts/bake-demo-pack.sh <wad> first"
+        }
+        val json = manifestFile.readText()
+        val entries = Regex(
+            "\\{\\s*\"name\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"sha256\"\\s*:\\s*\"([0-9a-fA-F]{64})\"\\s*}",
+        ).findAll(json).toList()
+        check(entries.isNotEmpty()) { "pack-manifest.json lists no files" }
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        for (e in entries) {
+            val f = File(dir, e.groupValues[1])
+            check(f.exists()) { "Baked file missing: ${f.name}" }
+            val actual = md.digest(f.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(actual.equals(e.groupValues[2], ignoreCase = true)) {
+                "Baked file hash mismatch: ${f.name}"
+            }
+        }
+        println("verifyPersonalPack: ${entries.size} files hash-exact")
+    }
+}
+tasks.matching { it.name.contains("Personal") && it.name.contains("assemble") }
+    .configureEach { dependsOn(verifyPersonalPack) }

@@ -30,3 +30,8 @@ out/
 .gradle/
 .kotlin/
 local.properties
+
+# UltraDooM baked pack (WO-D1): laptop-only, never committed
+app-android/src/personal/assets/*
+!app-android/src/personal/assets/README.md
+!app-android/src/personal/assets/pack-manifest.template.json

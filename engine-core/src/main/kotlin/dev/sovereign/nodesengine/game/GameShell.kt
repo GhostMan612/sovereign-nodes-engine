@@ -30,6 +30,9 @@ data class FrontDoorConfig(
     val profile: EngineProfile = EngineProfile.SOVEREIGN_EXTENDED,
     val settings: CampaignSettings = CampaignSettings(),
     val skill: Int = 3,
+    /** UltraDooM demo APK front door (WO-D1..D5): splash, baked
+     *  demo menu, attract, settings. No BYO/SAF in this mode. */
+    val demo: Boolean = false,
 ) {
     /** VANILLA_STRICT forces Classic/no-director semantics in Engine mode. */
     val effectiveMode: CampaignMode
@@ -37,8 +40,9 @@ data class FrontDoorConfig(
 }
 
 enum class GamePhase {
-    TITLE, MAIN_MENU, CHAPTER_SELECT, SKILL_SELECT, PLAYING, PAUSED,
+    SPLASH, TITLE, MAIN_MENU, CHAPTER_SELECT, SKILL_SELECT, PLAYING, PAUSED,
     AUTOMAP, INTERMISSION, FINALE, CAST, QUIT_CONFIRM, ATTRACT, TROPHIES,
+    LOAD_MENU, SAVE_MENU, SETTINGS,
 }
 
 enum class MenuAction {
@@ -120,7 +124,7 @@ class GameStateMachine(
     var config: FrontDoorConfig = FrontDoorConfig(),
     var position: CampaignPosition = CampaignPosition(),
 ) {
-    var phase: GamePhase = GamePhase.TITLE
+    var phase: GamePhase = if (config.demo) GamePhase.SPLASH else GamePhase.TITLE
         private set
     var menuCursor: Int = 0
         private set
@@ -137,29 +141,94 @@ class GameStateMachine(
     var attractIndex: Int = 0
         private set
     private var attractEntryTics: Int = 0
+    private var splashTics: Int = 0
+    private var quitReturn: GamePhase = GamePhase.MAIN_MENU
+    private var settingsReturn: GamePhase = GamePhase.MAIN_MENU
+    private var saveReturn: GamePhase = GamePhase.MAIN_MENU
+    /** Demo settings (host persists/applies on SettingsChanged). */
+    var demoSettings: DemoSettings = DemoSettings()
+    /** Host-supplied save slot labels/occupancy (UltraDooM.SAVE_SLOTS). */
+    var slotLabels: List<String> = UltraDooM.SAVE_SLOTS.map { UltraDooM.slotName(it) + "  EMPTY" }
+    var slotOccupied: List<Boolean> = List(UltraDooM.SAVE_SLOTS.size) { false }
+    /** True when a sim exists (SAVE GAME enabled from title). */
+    var hasGame: Boolean = false
+    var toast: String = ""
+    private val events = mutableListOf<ShellEvent>()
+    fun pollEvents(): List<ShellEvent> = events.toList().also { events.clear() }
+    val pauseMenuItems: List<String>
+        get() = listOf("RESUME", "SAVE GAME", "SETTINGS", "QUIT TO TITLE")
     val currentAttractEntry: DemoLoopEntry?
         get() = demoLoop?.entries?.getOrNull(attractIndex)
 
     val mainMenuItems: List<String>
-        get() = when (config.door) {
+        get() = if (config.demo) listOf(
+            "NEW GAME", "LOAD GAME", "SAVE GAME", "SETTINGS", "DEMO", "QUIT")
+        else when (config.door) {
             FrontDoor.CAMPAIGN -> listOf("NEW GAME", "CHAPTER SELECT", "TROPHIES", "LOAD GAME", "OPTIONS", "QUIT")
             FrontDoor.ENGINE -> listOf("LOAD WAD", "PROFILE", "LOAD GAME", "OPTIONS", "QUIT")
         }
 
     fun onAction(action: MenuAction) {
         when (phase) {
+            GamePhase.SPLASH -> if (action == MenuAction.ANY_KEY || action == MenuAction.CONFIRM) {
+                phase = GamePhase.TITLE; attractTics = 0
+            }
             GamePhase.TITLE -> if (action == MenuAction.ANY_KEY || action == MenuAction.CONFIRM) {
                 phase = GamePhase.MAIN_MENU; menuCursor = 0
             }
             GamePhase.ATTRACT -> { phase = GamePhase.TITLE; attractTics = 0 }
             GamePhase.MAIN_MENU -> menuNav(mainMenuItems.size, action) {
                 when (mainMenuItems[menuCursor]) {
-                    "NEW GAME", "LOAD WAD" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    "NEW GAME" -> if (config.demo) {
+                        phase = GamePhase.SKILL_SELECT; menuCursor = config.skill - 1
+                    } else { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    "LOAD WAD" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    "LOAD GAME" -> if (config.demo) { phase = GamePhase.LOAD_MENU; menuCursor = 0 }
+                    "SAVE GAME" -> if (config.demo) {
+                        if (hasGame) { saveReturn = GamePhase.MAIN_MENU; phase = GamePhase.SAVE_MENU; menuCursor = 0 }
+                        else toast = "NO GAME IN PROGRESS"
+                    }
+                    "SETTINGS" -> if (config.demo) {
+                        settingsReturn = GamePhase.MAIN_MENU
+                        phase = GamePhase.SETTINGS; menuCursor = 0
+                    }
+                    "DEMO" -> if (config.demo) {
+                        phase = GamePhase.ATTRACT; events += ShellEvent.StartAttract
+                    }
                     "CHAPTER SELECT" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
                     "TROPHIES" -> phase = GamePhase.TROPHIES
-                    "QUIT" -> phase = GamePhase.QUIT_CONFIRM
+                    "QUIT" -> { quitReturn = GamePhase.MAIN_MENU; phase = GamePhase.QUIT_CONFIRM; menuCursor = 0 }
                     else -> Unit // LOAD GAME / OPTIONS / PROFILE: host panels
                 }
+            }
+            GamePhase.LOAD_MENU -> menuNav(UltraDooM.SAVE_SLOTS.size, action) {
+                if (slotOccupied.getOrElse(menuCursor) { false }) {
+                    events += ShellEvent.LoadSlot(UltraDooM.SAVE_SLOTS[menuCursor])
+                } else toast = "EMPTY SLOT"
+            }
+            GamePhase.SAVE_MENU -> menuNav(UltraDooM.SAVE_SLOTS.size, action) {
+                events += ShellEvent.SaveSlot(UltraDooM.SAVE_SLOTS[menuCursor])
+                phase = saveReturn
+                menuCursor = 0
+            }
+            GamePhase.SETTINGS -> when (action) {
+                MenuAction.UP -> menuCursor =
+                    (menuCursor + demoSettings.rows().size - 1) % demoSettings.rows().size
+                MenuAction.DOWN -> menuCursor =
+                    (menuCursor + 1) % demoSettings.rows().size
+                MenuAction.LEFT, MenuAction.RIGHT -> {
+                    demoSettings = demoSettings.adjust(
+                        menuCursor, if (action == MenuAction.RIGHT) 1 else -1)
+                    events += ShellEvent.SettingsChanged(demoSettings)
+                }
+                MenuAction.CONFIRM -> if (menuCursor == demoSettings.rows().lastIndex) {
+                    phase = settingsReturn; menuCursor = 0
+                } else {
+                    demoSettings = demoSettings.adjust(menuCursor, 1)
+                    events += ShellEvent.SettingsChanged(demoSettings)
+                }
+                MenuAction.BACK -> { phase = settingsReturn; menuCursor = 0 }
+                else -> Unit
             }
             GamePhase.CHAPTER_SELECT -> menuNav(Campaign.chapters.size, action) {
                 position = position.copy(chapterIndex = menuCursor, mapIndex = 0, branch = null)
@@ -175,7 +244,7 @@ class GameStateMachine(
                 phase = GamePhase.PLAYING
             }
             GamePhase.PLAYING -> when (action) {
-                MenuAction.PAUSE -> { phaseBeforePause = phase; phase = GamePhase.PAUSED }
+                MenuAction.PAUSE -> { phaseBeforePause = phase; phase = GamePhase.PAUSED; menuCursor = 0 }
                 MenuAction.AUTOMAP_TOGGLE -> phase = GamePhase.AUTOMAP
                 MenuAction.QUIT_REQUEST -> phase = GamePhase.QUIT_CONFIRM
                 else -> Unit
@@ -185,7 +254,26 @@ class GameStateMachine(
                 MenuAction.PAUSE -> { phaseBeforePause = phase; phase = GamePhase.PAUSED }
                 else -> Unit
             }
-            GamePhase.PAUSED -> when (action) {
+            GamePhase.PAUSED -> if (config.demo) {
+                when (action) {
+                    MenuAction.PAUSE, MenuAction.BACK -> phase = phaseBeforePause
+                    MenuAction.UP -> menuCursor =
+                        (menuCursor + pauseMenuItems.size - 1) % pauseMenuItems.size
+                    MenuAction.DOWN -> menuCursor = (menuCursor + 1) % pauseMenuItems.size
+                    MenuAction.CONFIRM -> when (pauseMenuItems[menuCursor]) {
+                        "RESUME" -> phase = phaseBeforePause
+                        "SAVE GAME" -> { saveReturn = GamePhase.PAUSED; phase = GamePhase.SAVE_MENU; menuCursor = 0 }
+                        "SETTINGS" -> {
+                            settingsReturn = GamePhase.PAUSED
+                            phase = GamePhase.SETTINGS; menuCursor = 0
+                        }
+                        "QUIT TO TITLE" -> {
+                            phase = GamePhase.TITLE; attractTics = 0; menuCursor = 0
+                        }
+                    }
+                    else -> Unit
+                }
+            } else when (action) {
                 MenuAction.PAUSE, MenuAction.BACK, MenuAction.CONFIRM -> phase = phaseBeforePause
                 MenuAction.QUIT_REQUEST -> phase = GamePhase.QUIT_CONFIRM
                 else -> Unit
@@ -204,8 +292,15 @@ class GameStateMachine(
                 phase = GamePhase.MAIN_MENU
             }
             GamePhase.QUIT_CONFIRM -> when (action) {
-                MenuAction.CONFIRM -> phase = GamePhase.TITLE
-                MenuAction.BACK -> phase = GamePhase.PLAYING
+                MenuAction.UP, MenuAction.DOWN, MenuAction.LEFT, MenuAction.RIGHT ->
+                    menuCursor = 1 - menuCursor.coerceIn(0, 1)
+                MenuAction.CONFIRM -> if (config.demo && menuCursor == 0) {
+                    events += ShellEvent.QuitApp
+                } else if (config.demo) {
+                    phase = quitReturn; menuCursor = 0
+                } else phase = GamePhase.TITLE
+                MenuAction.BACK -> phase =
+                    if (config.demo) quitReturn else GamePhase.PLAYING
                 else -> Unit
             }
         }
@@ -216,7 +311,11 @@ class GameStateMachine(
             MenuAction.UP -> menuCursor = (menuCursor + count - 1) % count
             MenuAction.DOWN -> menuCursor = (menuCursor + 1) % count
             MenuAction.CONFIRM -> confirm()
-            MenuAction.BACK -> { phase = GamePhase.MAIN_MENU; menuCursor = 0 }
+            MenuAction.BACK -> {
+                phase = if (config.demo && phase == GamePhase.SAVE_MENU)
+                    saveReturn else GamePhase.MAIN_MENU
+                menuCursor = 0
+            }
             else -> Unit
         }
     }
@@ -226,8 +325,13 @@ class GameStateMachine(
      *  (secondary lump = music, host-side), demo entries hold for a
      *  host-reported playback length via [attractDemoFinished]. */
     fun tickTitle() {
-        if (phase == GamePhase.TITLE && ++attractTics >= 35 * 15) {
+        if (phase == GamePhase.SPLASH) {
+            if (++splashTics >= UltraDooM.SPLASH_TICS) {
+                phase = GamePhase.TITLE; attractTics = 0
+            }
+        } else if (phase == GamePhase.TITLE && ++attractTics >= 35 * 15) {
             phase = GamePhase.ATTRACT; attractTics = 0
+            if (config.demo) events += ShellEvent.StartAttract
             attractIndex = 0; attractEntryTics = 0
         } else if (phase == GamePhase.ATTRACT) {
             val entry = currentAttractEntry ?: return
@@ -295,9 +399,41 @@ class GameStateMachine(
         return result
     }
 
+    /** Touch tap in 320x200 menu coords (WO-D3): row = select+confirm,
+     *  title/splash/attract tap advances. Returns true if consumed. */
+    fun onTouchTap(x: Int, y: Int): Boolean {
+        val items = when (phase) {
+            GamePhase.MAIN_MENU -> mainMenuItems
+            GamePhase.SKILL_SELECT -> List(5) { "" }
+            GamePhase.LOAD_MENU, GamePhase.SAVE_MENU -> slotLabels
+            GamePhase.SETTINGS -> demoSettings.rows()
+            GamePhase.PAUSED -> if (config.demo) pauseMenuItems else return false
+            GamePhase.QUIT_CONFIRM -> listOf("YES", "NO")
+            GamePhase.SPLASH, GamePhase.TITLE, GamePhase.ATTRACT -> {
+                onAction(MenuAction.ANY_KEY); return true
+            }
+            else -> return false
+        }
+        val row = MenuGeometry.hitRow(x, y, items.size)
+        if (row < 0) return false
+        menuCursor = row
+        onAction(MenuAction.CONFIRM)
+        return true
+    }
+
     fun restoreSave(position: CampaignPosition, config: FrontDoorConfig) {
         this.position = position
         this.config = config
         phase = GamePhase.PLAYING
     }
+}
+
+
+/** Host-side effects the shell requests (WO-D3/D4/D5). */
+sealed interface ShellEvent {
+    data class SaveSlot(val slot: Int) : ShellEvent
+    data class LoadSlot(val slot: Int) : ShellEvent
+    data class SettingsChanged(val settings: DemoSettings) : ShellEvent
+    data object StartAttract : ShellEvent
+    data object QuitApp : ShellEvent
 }
