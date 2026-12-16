@@ -1,0 +1,17 @@
+{
+ "level": "UD01 Cold Open",
+ "map": "MAP01",
+ "sectors": 13,
+ "linedefs": 62,
+ "sidedefs": 80,
+ "vertexes": 59,
+ "segs": 87,
+ "subsectors": 11,
+ "nodes": 10,
+ "things": 36,
+ "monster_hp": 1480,
+ "monsters": 18,
+ "secrets": 1,
+ "wad_bytes": 8092,
+ "sha256": "b2ebff1db363634c2beffeb474c908aececc3cdc0d5eadb5b57e836ea7d5adf6"
+}

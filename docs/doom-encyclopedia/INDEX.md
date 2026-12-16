@@ -59,3 +59,7 @@ listings, no GPL code, no WAD/music data in git.
 - Codex Brain routing: `~/brain.md` → `~/workspace/codex-brain/INDEX.md` →
   UltraDooM nodes; this encyclopedia is the long-form companion.
 - Master plan: draft PR #13 `docs/ultradoom-master-plan`; engine code PR #11.
+
+## Research library
+
+- Local: `~/workspace/doom-research-library/INDEX.md` — specs/manuals/design/catalog, manifests with source URL/license/size/SHA256. Legal free docs only; copyrighted booklet scans link-only.

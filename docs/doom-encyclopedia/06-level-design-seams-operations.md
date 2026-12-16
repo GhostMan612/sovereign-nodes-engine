@@ -1,5 +1,11 @@
 # 06 — Level Design, Seams, and Operations
 
+> **Correction (Glenn, 16 Dec 2026 01:29 CST): "Nah, let's keep the
+> director."** The director stays built-in engine-core for UltraDooM
+> (wave/arsenal scaling) and later Sovereign Nodes genealogy. Any
+> "director deferred to Sovereign Nodes" wording below is superseded;
+> authored anchors/presets are director inputs/defaults.
+
 > **Scope.** How a Doom map is put together, how Doom levels are designed,
 > and how Glenn's UltraDooM MegaWar stitches 175 campaign maps plus 21
 > Master Levels hidden branches into roughly thirty **Operations** without
@@ -951,8 +957,12 @@ Local design record (read for this chapter, not edited):
   (§12); dynamic music cross-referenced to
   [07 — Audio and Music](07-audio-and-music.md).
 - `~/workspace/your_files/ultradoom-operations-hybrid-design-2026-12-16.md`
-  — did not exist at writing time; Glenn's ~30-Operation hybrid
-  direction is taken from the tasking for this chapter.
+  — ~30 Operations, hybrid stitch, modes (v1).
+- `~/workspace/your_files/ultradoom-operations-timeline-deathdrop-2026-12-16.md`
+  — v2: timeline-faithful Operation splits/stitch codes, Master peppering
+  (secret-in-secret / annex / nested / dual-door), monster-wave + arsenal
+  presets with director deferred to Sovereign Nodes, death-restarts-
+  Operation corpse-drop retrieval mechanics, Glenn calls queued.
 
 Web (format facts only; no geometry or assets taken):
 

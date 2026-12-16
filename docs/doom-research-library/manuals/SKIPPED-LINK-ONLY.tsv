@@ -1,0 +1,16 @@
+title	source_url	reason_skipped
+Doom (1993) Manual (scan)	https://archive.org/details/doom-manual	archive.org user upload (uploader harshulvravindran@gmail.com); metadata has no licenseurl/rights; manual itself Copyright 1993 id Software, all rights reserved - not public domain/CC/publisher-hosted
+Doom II Instruction Manual (scan)	https://archive.org/details/doom-ii-instruction-manual	Same: user upload, no licenseurl/rights in metadata, copyrighted GT Interactive/id booklet
+Doom 2 Instruction Manual (scan)	https://archive.org/details/doom-2-instruction-manual	Same: user upload, no licenseurl/rights
+Doom 2 Addendum (scan)	https://archive.org/details/doom-2-addendum	Same: user upload, no licenseurl/rights
+Depths of Doom manual - Ultimate Doom + Master Levels (scan)	https://archive.org/details/depths-of-doom-the-pc-windows-english	Same: user upload, no licenseurl/rights, copyrighted booklet
+Final Doom PlayStation manual (scan)	https://archive.org/download/SonyPlaystationManuals/Final%20Doom%20%28USA%29_text.pdf	User-uploaded console manual collection, no free license verified
+DOOM 3 BFG Edition manual incl. Doom/Doom II section (scan)	https://archive.org/details/doom3-bfg-manual	User upload, no licenseurl/rights; also primarily Doom 3 (out of requested scope)
+Doom II Official Strategy Guide (Prima)	https://archive.org/details/doom-2-official-strategy-guide	Commercial strategy book, Copyright 1994 id Software/Prima, all rights reserved - explicitly excluded, not downloaded
+Master Levels documentation (former idsoftware.com/text/masterlv.txt)	https://classicdoom.com/hosted/idbackup/masterlv.htm	Copyright 1995 Id Software; current host is an unofficial mirror, not publisher-hosted - link only
+Final Doom manual text	https://idsoftware.narod.ws/text/findoom.txt	Unofficial host, no license verified - link only
+Doom PlayStation manual	https://manuals.plus/m/06a35ee70d3cb60abafcda1fd2f3d6f5140a4668714d884efa7cf153578984bb	Third-party manual aggregator, no license verified - link only
+Shareware Doom v1.8 README (mirror)	https://www.classicdoom.com/doominfo.htm	Copyright 1995 Id Software text on unofficial mirror; shareware zip docs are inside installer DAT, not extracted - link only
+Steam manuals for Ultimate Doom/Doom II/Final Doom/Master Levels	https://store.steampowered.com/app/2280/DOOM__DOOM_II/	Checked Steam appdetails API 2026-12-16 for appids 2280/2300/2290/9160: manual field is null for all - no publisher manual offered
+No Rest for the Living manual	https://doomwiki.org/wiki/No_Rest_for_the_Living	No standalone official manual found; shipped inside Doom II XBLA / Doom 3 BFG / Doom+Doom II (paid) - CC wiki doc saved instead
+Legacy of Rust manual	https://doomwiki.org/wiki/Legacy_of_Rust	No standalone official manual found; shipped inside paid Doom+Doom II - Bethesda free release notes + CC wiki doc saved instead

@@ -1,0 +1,84 @@
+{
+ "start_sector": "start-dock",
+ "exit_switch_lines": 1,
+ "exit_hall_reachable": true,
+ "key_reachable": true,
+ "secret_reachable": true,
+ "all_play_sectors_reachable": true,
+ "unreached": [],
+ "exit_blocked_without_key": true,
+ "monsters": 18,
+ "monster_hp": 1480,
+ "ammo_placed_plus_start": {
+  "bullets": 120,
+  "shells": 76
+ },
+ "health_placed_plus_start": 185,
+ "armor_placed_excl_secret": 100,
+ "damage_potential_est": 6520,
+ "damage_vs_monster_hp_ratio": 4.41,
+ "things_outside_sectors": [],
+ "things_inside_crates": [],
+ "director_anchors": [
+  {
+   "id": "hub-entry",
+   "sector": "hub",
+   "trigger": "enter-hub",
+   "cap_alive": 6,
+   "cap_hitscan": 2,
+   "budget": {
+    "lean": 0,
+    "standard": 40,
+    "heavy": 90,
+    "arsenal": 140
+   }
+  },
+  {
+   "id": "key-ambush",
+   "sector": "key-chamber",
+   "trigger": "key-grab",
+   "cap_alive": 5,
+   "cap_hitscan": 1,
+   "budget": {
+    "lean": 0,
+    "standard": 50,
+    "heavy": 100,
+    "arsenal": 150
+   }
+  },
+  {
+   "id": "armory",
+   "sector": "south-armory",
+   "trigger": "shotgun-grab",
+   "cap_alive": 5,
+   "cap_hitscan": 0,
+   "budget": {
+    "lean": 0,
+    "standard": 40,
+    "heavy": 90,
+    "arsenal": 130
+   }
+  },
+  {
+   "id": "exit-finale",
+   "sector": "exit-hall",
+   "trigger": "blue-door-open",
+   "cap_alive": 6,
+   "cap_hitscan": 1,
+   "budget": {
+    "lean": 0,
+    "standard": 60,
+    "heavy": 120,
+    "arsenal": 180
+   },
+   "elite_slot": "named-elite-optional"
+  }
+ ],
+ "director_rules": [
+  "never spawn in sightline/seam/key-exit tile",
+  "exits never blocked",
+  "lean PPS budget 0 = authored placement only",
+  "deterministic seed+bucket+mission recorded"
+ ],
+ "VERDICT": "PASS"
+}

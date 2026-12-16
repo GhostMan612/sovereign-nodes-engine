@@ -1,0 +1,84 @@
+b5d543aa5c8ec8dacc53f0974b13b608b908da414eb9de52c205d15514f2da2c  ./INDEX.md
+742f4a53a8a0b3c45029c7a655b3a4a3e5d95e5d56aefef360d69a664bddd13c  ./catalog/LINKS.md
+b192c901a237cc2ea1fc11913bbebecabb27a737ae75b5c08a4776c2e5afe88c  ./catalog/freedoom-manual-en.pdf
+a59696282b76561f5de1ab33792ca04dcf5cd550cfe06d0ef303f69676fdd5e7  ./design/MANIFEST.tsv
+deeca936df294754e884fe536ef47135dabfcb538ea3e1b7dd125c814307e0ae  ./design/bethesda-sigil-ii-romero-interview.html
+bf246c5e381121282aa4ab3ea79247afc80937d1f71d003d5b74a0e504b4d814  ./design/codemotion-romero-doom-design-principles.html
+f4993e5114d5669b2de76cad9b7f5253625dcee46e33778f8e7de5f06113e41b  ./design/doombuilder-illustrated-guide.pdf
+dc5433d499aba16312300415bff9a41f17e8bec4606f20bd4278ac451321e5b4  ./design/doomlegacy-map-editing-tutorial.html
+a1a52759751edc9595bbd7b7f035ae3b6cc89a06999a63e5c492a548139e519e  ./design/eev-ee-make-a-doom-level-part1.html
+9b7687fad37c7881cd0a8e432316c564701d764f37469a32f274a1bd56237087  ./design/eev-ee-make-a-doom-level-part2-design.html
+2829cb884c1fa81725a568949d0938c1caa32eeb3d628e527f699b85c4d2e264  ./design/freedoom-about.html
+34aefcc0c1fcb3e19c2b9a29e1e1b41830144cc257f5b0cfa8ca5b1eafad9cab  ./design/freedoom-github-repo.html
+f15bf58bb118cfc7d94c00c20dbba4ae13b1b55a756ce937283ae1f5e07dd329  ./design/freedoom-help.html
+b192c901a237cc2ea1fc11913bbebecabb27a737ae75b5c08a4776c2e5afe88c  ./design/freedoom-manual-en.pdf
+dd793d32001ef977f33f16e173d8693b13b91138d3dfba137f1399128cfc4c1a  ./design/freedoom-manual.html
+8614adc1a465f8886f7e2e3c3e9426a4fcbc3acb3799a70eecf1124f18f1804e  ./design/romero-sigil.html
+933dd5ec8872e6bf5b1292849a9cc2649179e20981e9c759d6783a290bd4cbf4  ./design/soulsphere-design-of-e1m1.html
+cf8abec9af0e8f432b784e323011d0c91cae29f6537801c9f452fc5fecfcaee4  ./design/wad-designers-handbook.txt
+07431da12773c5cddd555885ff883f5469a96bf196fb91884eaf0aff807726e4  ./manuals/MANIFEST.tsv
+40a8ff7d402fc537492493da524091a78368f7e0f275a9b94549de3987f7377c  ./manuals/README.md
+0f5dd1f0f1f4bb790ca70573ba82dcefaa41f9e661111924cb1437df25f589b4  ./manuals/SKIPPED-LINK-ONLY.tsv
+251773cedf5081bc8e545d1bcfa0aee35cdbd64b2fb2503aa84dd273205cf815  ./manuals/doom-ii/d2_19pat-descriptor.txt
+cb5a7c8e15a06542b627b31c6c619c1455c8f368418eda7c7fd8225872dab2c7  ./manuals/doom-ii/doom-wiki-doom-ii.wikitext
+76030d829ee99a71c00c837bfd5998f12c0e2652de40837a3954ab6fd4d65db1  ./manuals/doom-plus-doom-ii/bethesda-doom-doomii-release-notes.html
+21eb1c36ce42963f95e5dc7c6e8c94d6310b377d8a151c9410351fb1b89c8ee2  ./manuals/doom-plus-doom-ii/bethesda-doom-doomii-update-1-release-notes.html
+519c850764cefe9c01fc8eb60bcfdfd21372211dda3397df8fe7a4189e422cfd  ./manuals/doom/doom-wiki-doom.wikitext
+b432c18c97bba0a201619c6ccee7c111a8e56c2c15eab997b3a50cdf7a6e4dc2  ./manuals/doom/doom19s-shareware-descriptor.txt
+d9cd1766aed7a86e6f3b2f50f3f1730347a48f79cdf4e210979b54c46232cbf3  ./manuals/final-doom/doom-wiki-final-doom.wikitext
+a5345168f7befd9daad59fcb64a7516dbc186cb778924893bb67009d47e61168  ./manuals/legacy-of-rust/doom-wiki-legacy-of-rust.wikitext
+0265ec73a9a23142dbfa084a6f9f61830cd1a884fb051aab7c328b1cb61ac778  ./manuals/master-levels/doom-wiki-master-levels.wikitext
+e57e2d1f6c537fd8a47077aa39dd168c720886ce7210e89093571d643487f4a3  ./manuals/no-rest-for-the-living/doom-wiki-no-rest-for-the-living.wikitext
+0db9b8f0ffdad6a36e48d9dbad1be2c72885f1164a75b52665327c5396700706  ./manuals/sigil/SIGIL_II_README_V1_0.txt
+7c6dab2977c157311d945fb2afa7f8a27399d9a5040e768a82a506a333733f4a  ./manuals/sigil/SIGIL_II_V1_0.txt
+9d3877d88eb49a0475300f465b1c2771c847ac0e83550d31c74de24018fbef6c  ./manuals/sigil/SIGIL_README_V1_23.txt
+d1445fb883296f69dde7dbd300032bb0c8804f6a6a4b944f8fbb5231bcb79b9e  ./manuals/sigil/SIGIL_V1_23.txt
+31c1be01d815ac50fd9049de11d8e61b50daf1f4ef19300e18d0e0691b148031  ./manuals/sigil/doom-wiki-sigil.wikitext
+373bd35f07af3030bab71707de3dbdf7848118eee80010beea545125fcf63861  ./manuals/ultimate-doom/19_udpat-descriptor.txt
+b35ec6af82fe3482ef711036bce274338b54025fb3f898dcbdc06a367a70a1b0  ./manuals/ultimate-doom/doom-wiki-ultimate-doom.wikitext
+60e9df8446c57af0000ea510a94217e2eb506d68fdfa3ac63cc18c8432899901  ./specs/MANIFEST.tsv
+78b3e5828ab46d6c3c7dba0f9716998f6b53d196978e5be53a1ee3eaf10e43a7  ./specs/boom/README-boom-repo.md
+fc6ec28637fdc5d42e8a4c8aa04867fc6d89642744af26ff43fc540a6172c2be  ./specs/boom/boom.txt
+e79b9b369714e334c304c06e97b10c988e0eb11ab3344d236080f8bd24cf01ab  ./specs/boom/boomdeh.txt
+6c09bdfbfb4eb03f62deca1122e316fb3c994e8f465ec72e44d590d68a197ab3  ./specs/boom/boomref.txt
+1cba07ce0f6d1366d84b7cc62b76966ba79075e5f379c1e230c3ff0635fa789f  ./specs/boom/copying-GPL.txt
+ba4ec1bbf4660db98b8619c04026a0af52d5f79be7d2c26f4d466fe89a9c8b2b  ./specs/id24-0.99.2/docx/DEMOLOOP formal specification 0.99.2.docx
+4768c65e2be8270127bb1ff911e7707fabddc3c08a72391308bb31d099480abc  ./specs/id24-0.99.2/docx/Finale lumps formal specification 0.99.2.docx
+8cfcf23d008fcde828de861234d63ef4008d4f063d3ff59c0719c3a0fe45c174  ./specs/id24-0.99.2/docx/GAMECONF formal specification 0.99.2.docx
+a723ea345c12dfc6e415ee91034a170d4360e23397c130b09b936adcd88284a3  ./specs/id24-0.99.2/docx/ID24 Mapping Additions formal specification 0.99.2.docx
+b145f7ec772c0eabd9098e53e1bf92930270f5cf216e47ab95d04621db58cac7  ./specs/id24-0.99.2/docx/ID24 formal specification 0.99.2.docx
+80f221181a89b421e0da353787b86ef50afa46729362616b951138810a005d97  ./specs/id24-0.99.2/docx/ID24HACKED formal specification 0.99.2.docx
+430c01d9fcb5918cc17644cd3b61dbe0716e5ef2400795c728c8eb418d4a562b  ./specs/id24-0.99.2/docx/ID24HACKED hashing formal specification 0.99.2.docx
+0a96e37b131326e16cdd8ce13de289c262bf4cce9ae73b246c7eca241b2c8576  ./specs/id24-0.99.2/docx/Implementation cheat sheet 0.99.2.xlsx
+ac365df2b8e651a7e41bb535e316e8fef1cbc43c4b0c96e8e629d4af76b435bb  ./specs/id24-0.99.2/docx/Interlevel Lumps formal specification 0.99.2.docx
+40bf8464d242e9b568406d95da166790a9186a21ca4d3f96ec55611aff0c19af  ./specs/id24-0.99.2/docx/JSON Lump formal specification 0.9.2.docx
+2aae1e4caa8608e3b0e7e4788433b5459fcde695092a11082f1c04a3e0d99a06  ./specs/id24-0.99.2/docx/SBARDEF formal specification 0.99.2.docx
+888eb8d9100ebc6978d4506efde82d88f14ea4e069f911e4ff09cce24e0cd1ce  ./specs/id24-0.99.2/docx/SKYDEFS formal specification 0.99.2.docx
+e4a8c504f3713824e3921af0731667d7f20c5e51eb28c655d970dd7b8a17df7c  ./specs/id24-0.99.2/docx/Translations formal specification 0.99.2.docx
+7d63b6d6d4093789e77232ce6cedf70859804574db0691b3ef62a528670761ec  ./specs/id24-0.99.2/md/DEMOLOOP.md
+e6955e8e74bb918505d477b17d26d11f7f9fd1431dca720c71e75e4363752408  ./specs/id24-0.99.2/md/Finale_lumps.md
+e77eb1451d7d07e22950d6f4721712210b9c1240666c1ad09c8d3a8a35910dbd  ./specs/id24-0.99.2/md/GAMECONF.md
+7cafa00cba73bb03ee8e6056512ada45832b5b92b4f8cdc2e330a2e3e087cd0f  ./specs/id24-0.99.2/md/ID24HACKED.md
+6c5f3bdabefd9caeb46bc69634c2deb8c759de1c7d3986fae75747eeb33608d5  ./specs/id24-0.99.2/md/ID24HACKED_hashing.md
+7d88e60b34eb51ad545b647008508685c2e340ab3eb9036e0f2cfd5a1b6b63ee  ./specs/id24-0.99.2/md/ID24_formal_specification_0.99.2.md
+122127fc1ab3456fbc97edaa45acb08e4bdfe8485a7739a42b895d1972c296cb  ./specs/id24-0.99.2/md/Interlevel_lumps.md
+dbf14a77146f0cc729fba1b46e21b42b1ed0d37cbe9dc7df1e7e7f666fc043b0  ./specs/id24-0.99.2/md/JSON_Lump.md
+ac5d1f8fca74d1a44e5a5f47be64398a3b4397bc29d2c0b4b2861064a27f03d5  ./specs/id24-0.99.2/md/Mapping_Additions.md
+1baf2cdef48ddea21e1ad0783097b285aa0d85f7c41e338013c1d5d8dce523ef  ./specs/id24-0.99.2/md/SBARDEF.md
+540c7ba4998658ce3081ea0b24a96b2e5f580138c93cc63bd95b0187142886e8  ./specs/id24-0.99.2/md/SKYDEFS.md
+8198ca43d4ff6d899774c11ba23bd806fb46b976ee8ed4b9927520130df1948d  ./specs/id24-0.99.2/md/Translations.md
+e0e25d0b6d94f3a17a3f2a09efc89bd1a04169e373f9f01047f788a67545c475  ./specs/mbf21/README.md
+40667e5e5ca27251cef34a639513ad107c779a5b74a721607d129d2cdfd02eab  ./specs/mbf21/developer_spec.md
+ada7e3212b82ff79d990d0e7529bfa248a91bfd05099c06d0e98993d2b133a43  ./specs/mbf21/level_editor_spec.md
+6e821b8f60e91b0bba248ffe1363782a92d77b19ba5dc6bb0d7d9868ff51d91a  ./specs/mbf21/options.md
+59688f19353f8df6d4b3dfbaf2f555245991560bc74d563560690ce7f61b59d1  ./specs/mbf21/spec.md
+d53b43e312ef768e2ea6fce05fff27d484d872641cc7a54598b3e318262e66ca  ./specs/musinfo/README-boom-standards.md
+383f3a422e00cb7843f1e9437fb341073d209de1dabdbe968c3ab2586910324c  ./specs/musinfo/musinfo-boom-standards.md
+e1a95e0e20df64a945e1adceb5ebe2863d2c53179c24fedad7cdfe0dbb7e2d6e  ./specs/sbardef/SBARDEF-v1.2.0-community.md
+4f584472fbf79c59454bf8a95c409c3a73b90686f842118e182d8fb75d9b3844  ./specs/sbardef/sbardefs-boom-standards.md
+1befd2242090f70ece723a42e8509f194769ae8611bc736d6846d47ef371125e  ./specs/umapinfo/README.md
+2c58988ef99b61004d8a22979ba47dd61bacde2d947104bd127825300b842de4  ./specs/umapinfo/doom-thingtypes.md
+3b0b8e5283218d75182c9e7ed2d298c97cf6840f43a4a1d9e98dd7372e118bee  ./specs/umapinfo/heretic-thingtypes.md
+1ea4e8a594c506730a7d67bbcf50fe8e7ae227f6b09c4bceb4793c1b769cfa98  ./specs/umapinfo/spec.md
+e1fff19e25d9a81795553deb516297fbf850f9cad0f466d816c6d27b9504d7b3  ./specs/unofficial-doom-specs/uds.1666.txt
+a1fa3090fefe0afd64956e447cdcc829e0f43f2b39d48fe52334843f68d631f9  ./specs/unofficial-doom-specs/uds.errata.txt
