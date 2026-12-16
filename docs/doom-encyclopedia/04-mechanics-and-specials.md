@@ -340,11 +340,19 @@ table is in the cited references; the categories are:
 | Stairs | Raise a staircase of sectors step by step | 7, 8, 100, 127 |
 | Donut | Lower a ring, raise the centre (§10) | 9 |
 | Teleports | Move the crosser to a teleport destination thing | 39 (W1), 97 (WR), 125/126 (monster-only) |
-| Exits | End the level, normal or secret | 11, 51 (secret), 52 |
+| Exits | End the level, normal or secret | 11, 51 (secret), 52, 124 |
 | Lighting | Set/blink/flicker tagged sector light | 12, 13, 17, 35, 79–81, 104 |
 | Texture/type change | Copy floor texture and/or sector type from a neighbour | 15, 24, 30, 37, 45 (overlapping floor specials) |
 | Scrolling | Scroll a wall texture | 48 |
 | Boss / misc | Level-specific triggers (e.g. tag-666/667 style actions are hardcoded per map, not specials) | — |
+
+> **Correction (16 Dec 2026):** exit special **124** was missing from the
+> table above and is now listed with the exits. **[verified from census
+> usage]** 124 occurs in maps as an exit special; **[assumed]** its exact
+> semantics (trigger class, normal vs secret destination) are not
+> asserted here — audit it against the linedef-type reference and census
+> usage before hardcoding behaviour. Do not treat 11/51/52 as the
+> complete vanilla exit set.
 
 [Assumed] Category boundaries above are a teaching grouping, not a spec
 artefact; several numbers combine a floor move with a texture/type change.

@@ -265,6 +265,12 @@ load like Boom's static scrollers.
 
 ### 7.5 Reserved specials: 2048–4095
 
+> **Correction (16 Dec 2026):** the ID24 **reserved** special range is
+> **2048–4095**; **2048–2098** is only the portion **defined** so far
+> (§7.4). Any shorthand that calls 2048–2098 itself "the reserved range"
+> is wrong and must not be used to justify allocating Sovereign specials
+> at 2099–4095.
+
 [Verified, correcting a common shorthand] The **reserved** range is
 **2048–4095 inclusive** — every special with bit 0x0800 set, outside the
 Boom generalised range — reserved for id Software and affiliates. 2048–2098
@@ -285,6 +291,13 @@ Mindweaver, Shocktrooper, Vassago, Tyrant and two Tyrant boss variants),
 decorations 36873–36895, obstacles 36872 and 36896–36906, light sources
 36907–36909, ambient-sound things 36910–36913, ammunition 36914–36915
 (fuel can/tank), and weapons 36916–36917 (heatwave generator, incinerator).
+
+> **Correction (16 Dec 2026):** spec numbers are not the only numbers in
+> the wild — the Legacy of Rust `id1.wad` build uses **legacy editor
+> numbers 3007–3014** for the ID24 monsters, versus the spec range
+> **36864–36917** above **[verified]**. Thing-type resolution must accept
+> both (see [02](02-monsters.md) §3); neither range may be treated as a
+> typo for the other.
 Behaviour is defined via ID24HACKED (the ID24 extension of DEHACKED,
 including a self-damage factor from 0.99.2); the sprites/sounds live in the
 separate `id24res.wad` resource file, with Freedoom's FD24 as the free

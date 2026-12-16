@@ -324,6 +324,15 @@ finale and text screens. Doom's E1M1 plays `D_E1M1`; Doom II's MAP01 plays
 `D_RUNNIN`; and so on, with tracks reused across maps in Doom II's 32-map
 campaign.
 
+> **Correction (16 Dec 2026):** Episode 4 (*Thy Flesh Consumed*) has no
+> `D_E4Mx` tracks and does **not** reuse earlier tracks sequentially. Its
+> music is a **shuffled reuse** of E1–E3 tracks **[verified — DOOM.WAD
+> census]**: E4M1=`D_E3M4`, E4M2=`D_E3M2`, E4M3=`D_E3M3`, E4M4=`D_E1M5`,
+> E4M5=`D_E2M7`, E4M6=`D_E2M4`, E4M7=`D_E2M6`, E4M8=`D_E2M5`,
+> E4M9=`D_E1M9`. Any table or assumption of sequential E4 reuse
+> (E4Mn → the nth earlier track) is wrong; UltraDooM's assignment table
+> must carry this exact mapping.
+
 UltraDooM's campaign is chaptered (see chapter 01), so assignment is
 **per chapter** as well as per map: each chapter declares its map tracks,
 boss track, secret-map track, intermission and title pieces, and — for the

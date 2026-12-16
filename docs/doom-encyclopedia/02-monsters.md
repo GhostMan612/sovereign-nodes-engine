@@ -131,6 +131,14 @@ The monster block is 36864–36871; decorations, obstacles, lights, sounds,
 fuel ammo (36914–36915) and the two new weapons (36916–36917, see
 [03](03-weapons-and-items.md)) fill the rest of the range. **[verified]**
 
+> **Correction (16 Dec 2026):** the Legacy of Rust build in `id1.wad`
+> places the ID24 monsters at **legacy editor numbers 3007–3014**, not at
+> the ID24 spec numbers **36864–36917** (monster block 36864–36871)
+> **[verified]**. A loader that only recognises the spec numbers will
+> silently drop every Legacy monster; UltraDooM must alias both ranges.
+> The per-monster mapping inside 3007–3014 is **[assumed]** sequential
+> until checked against the census — verify before hardcoding it.
+
 | Monster | Thing # (signed) | HP | Behaviour | UltraDooM role |
 |---|---|---|---|---|
 | Ghoul | 36864 (−28672) | 50 | Flies; fast projectiles 3–24. Based on an early lost-soul design — a lost soul that shoots back. | Aerial skirmisher |

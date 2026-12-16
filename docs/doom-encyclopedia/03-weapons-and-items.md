@@ -80,6 +80,11 @@ notes that called it a "blade as melee slot upgrade" are superseded by the
 verified behaviour above; if Glenn wants a true melee blade in Sovereign
 chapters it is a *new* definition, not this one. **[flagged, not decided]**
 
+> **Correction (16 Dec 2026):** the Calamity Blade is a **ranged
+> hold-to-charge heatwave** weapon (charge levels fire ripping heatwave
+> projectiles, table above) — **not melee**. Any design note, slot plan,
+> or balance assumption treating it as a melee weapon is superseded.
+
 **NG+ carry-back [decided]:** on New Game+, the flamethrower (Incinerator)
 and Calamity Blade carry back into earlier chapters. Fuel economy must
 therefore exist (or be gracefully absent) in chapters that never placed a

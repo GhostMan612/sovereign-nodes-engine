@@ -6,6 +6,21 @@
 > "director deferred to Sovereign Nodes" wording below is superseded;
 > authored anchors/presets are director inputs/defaults.
 
+> **Lock (Glenn, 16 Dec 2026): physical stitch is maximal, with vista
+> windows; director kept.** Physical stitching is the default ambition
+> for every join — stitch as much of the campaign into continuous
+> geometry as the §6.2 ceilings allow, and fall back to a virtual seam
+> only where a gate genuinely fails, the transition must stay hidden, or
+> the world/sky/music break demands theatre (§8). "Wherever feasible"
+> below means maximal under those gates, not "only small same-theme
+> pairs." Seam design includes **vista windows**: sightlines through
+> windows/openings into the next mission's space before the player
+> crosses, so a stitch reads as one continuous place the player can
+> already see into `[design; exact placement per join is assumed until
+> the seam atlas carries it]`. The director stays built-in (banner
+> above) — maximal stitching does not remove director wave redesign in
+> Continuous mode.
+
 > **Scope.** How a Doom map is put together, how Doom levels are designed,
 > and how Glenn's UltraDooM MegaWar stitches 175 campaign maps plus 21
 > Master Levels hidden branches into roughly thirty **Operations** without
@@ -427,11 +442,16 @@ passes, measured from atlas headroom data (§4), not asserted:
    missions is accepted for this join (Classic mode can still load the
    exact separate maps; the stitch is a Continuous/Arcade presentation).
 
-`[design]` In practice this favours **small, same-theme, same-sky
-adjacent pairs** — early techbase missions, short city maps — and rules
-out most cross-world joins, most Plutonia-density joins, and anything
-involving a hidden branch. That is not a failure of the hybrid rule;
-that is the hybrid rule working. The physical prototype (Freedoom
+`[design]` In practice the gates pass most easily for **small,
+same-theme, same-sky adjacent pairs** — early techbase missions, short
+city maps — and rule out most cross-world joins, most Plutonia-density
+joins, and anything involving a hidden branch. That is not a failure of
+the hybrid rule; that is the hybrid rule working. **Correction
+(16 Dec 2026):** per Glenn's maximal-stitch lock (banner at top), that
+ease gradient is not a scope limit — every join is attempted as a
+physical stitch first, with vista windows where geometry allows, and a
+virtual seam is the documented fallback when a gate fails, not the
+default for anything larger than a small pair. The physical prototype (Freedoom
 E1M1→E1M2-style pair, merged and measured) exists to put numbers on
 these gates: headroom consumed by just two small maps is the evidence
 for where the line sits.
@@ -961,7 +981,8 @@ Local design record (read for this chapter, not edited):
 - `~/workspace/your_files/ultradoom-operations-timeline-deathdrop-2026-12-16.md`
   — v2: timeline-faithful Operation splits/stitch codes, Master peppering
   (secret-in-secret / annex / nested / dual-door), monster-wave + arsenal
-  presets with director deferred to Sovereign Nodes, death-restarts-
+  presets with director deferred to Sovereign Nodes **[superseded —
+  director kept, see banner at top]**, death-restarts-
   Operation corpse-drop retrieval mechanics, Glenn calls queued.
 
 Web (format facts only; no geometry or assets taken):
