@@ -1,0 +1,147 @@
+{
+ "palette_target": "Freedoom PLAYPAL[0] (indices only; no palette lump embedded)",
+ "reserved_indices_excluded": [
+  248
+ ],
+ "assets": {
+  "SVPTCH01": {
+   "size": [
+    64,
+    128
+   ],
+   "dither": "bayer4",
+   "offsets": [
+    0,
+    0
+   ],
+   "lump_bytes": 8776,
+   "mean_quant_error": 6.06,
+   "indices_used": 41,
+   "roundtrip": "exact"
+  },
+  "SVTRIM01": {
+   "size": [
+    64,
+    16
+   ],
+   "dither": "none",
+   "offsets": [
+    0,
+    0
+   ],
+   "lump_bytes": 1608,
+   "mean_quant_error": 11.06,
+   "indices_used": 4,
+   "roundtrip": "exact"
+  },
+  "SVLMA0": {
+   "size": [
+    36,
+    60
+   ],
+   "dither": "none",
+   "offsets": [
+    18,
+    60
+   ],
+   "lump_bytes": 876,
+   "mean_quant_error": 16.76,
+   "indices_used": 11,
+   "roundtrip": "exact"
+  },
+  "SVLMB0": {
+   "size": [
+    36,
+    60
+   ],
+   "dither": "none",
+   "offsets": [
+    18,
+    60
+   ],
+   "lump_bytes": 1092,
+   "mean_quant_error": 16.28,
+   "indices_used": 12,
+   "roundtrip": "exact"
+  },
+  "SVFLOR01": {
+   "size": [
+    64,
+    64
+   ],
+   "dither": "none",
+   "lump_bytes": 4096,
+   "mean_quant_error": 4.69,
+   "indices_used": 9,
+   "roundtrip": "exact (raw row-major)"
+  }
+ },
+ "pwad": {
+  "file": "sv-sample.wad",
+  "bytes": 16804,
+  "sha256": "328dd872c2063bcb3c33fcf797e5f139b4078a8f82f5f3285ddcfcacba13787e",
+  "lumps": [
+   "PNAMES",
+   "TEXTURE1",
+   "P_START",
+   "SVPTCH01",
+   "SVTRIM01",
+   "P_END",
+   "F_START",
+   "SVFLOR01",
+   "F_END",
+   "S_START",
+   "SVLMA0",
+   "SVLMB0",
+   "S_END"
+  ],
+  "textures": {
+   "SVPANEL1": {
+    "size": [
+     64,
+     128
+    ],
+    "patches": [
+     [
+      "SVPTCH01",
+      0,
+      0
+     ],
+     [
+      "SVTRIM01",
+      0,
+      112
+     ]
+    ]
+   },
+   "SVPANEL2": {
+    "size": [
+     128,
+     128
+    ],
+    "patches": [
+     [
+      "SVPTCH01",
+      0,
+      0
+     ],
+     [
+      "SVPTCH01",
+      64,
+      0
+     ],
+     [
+      "SVTRIM01",
+      0,
+      112
+     ],
+     [
+      "SVTRIM01",
+      64,
+      112
+     ]
+    ]
+   }
+  }
+ }
+}

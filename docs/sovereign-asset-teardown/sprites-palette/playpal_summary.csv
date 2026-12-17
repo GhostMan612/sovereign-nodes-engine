@@ -1,0 +1,5 @@
+wad,playpal_bytes,palettes,remainder_bytes,sha256_16,distinct_colors_pal0,duplicate_slots_pal0,black_slots,white_slots,grayscale_slots,near_gray_sat_lt_0p08,mean_luminance,median_luminance,mean_saturation,dark_lum_lt_32,bright_lum_gt_200
+DOOM.WAD,10752,14,0,0f6f1953cc6eb502,249,7,2,4,43,43,107.3,97.9,0.54,43,36
+DOOM2.WAD,10752,14,0,0f6f1953cc6eb502,249,7,2,4,43,43,107.3,97.9,0.54,43,36
+PLUTONIA.WAD,10752,14,0,0f6f1953cc6eb502,249,7,2,4,43,43,107.3,97.9,0.54,43,36
+TNT.WAD,10752,14,0,0f6f1953cc6eb502,249,7,2,4,43,43,107.3,97.9,0.54,43,36

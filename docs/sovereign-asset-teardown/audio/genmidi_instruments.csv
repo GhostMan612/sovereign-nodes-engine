@@ -1,0 +1,701 @@
+wad,index,kind,name,flags,fixed_pitch,double_voice,fine_tune,fixed_note
+DOOM.WAD,0,melodic,Acoustic Grand Piano,0,False,False,128,0
+DOOM.WAD,1,melodic,Bright Acoustic Piano,0,False,False,128,0
+DOOM.WAD,2,melodic,Electric Grand Piano,4,False,False,128,0
+DOOM.WAD,3,melodic,Honky-tonk Piano,4,False,False,130,0
+DOOM.WAD,4,melodic,Rhodes Paino,0,False,False,128,0
+DOOM.WAD,5,melodic,Chorused Piano,4,False,False,128,0
+DOOM.WAD,6,melodic,Harpsichord,0,False,False,128,0
+DOOM.WAD,7,melodic,Clavinet,0,False,False,128,0
+DOOM.WAD,8,melodic,Celesta,0,False,False,128,0
+DOOM.WAD,9,melodic,* Glockenspiel,0,False,False,128,0
+DOOM.WAD,10,melodic,* Music Box,0,False,False,128,0
+DOOM.WAD,11,melodic,Vibraphone,0,False,False,128,0
+DOOM.WAD,12,melodic,Marimba,0,False,False,128,0
+DOOM.WAD,13,melodic,Xylophone,0,False,False,128,0
+DOOM.WAD,14,melodic,* Tubular-bell,0,False,False,128,0
+DOOM.WAD,15,melodic,* Dulcimer,0,False,False,128,0
+DOOM.WAD,16,melodic,Hammond Organ,0,False,False,128,0
+DOOM.WAD,17,melodic,Percussive Organ,0,False,False,128,0
+DOOM.WAD,18,melodic,Rock Organ,4,False,False,138,0
+DOOM.WAD,19,melodic,Church Organ,0,False,False,128,0
+DOOM.WAD,20,melodic,Reed Organ,0,False,False,128,0
+DOOM.WAD,21,melodic,Accordion,4,False,False,125,0
+DOOM.WAD,22,melodic,Harmonica,0,False,False,128,0
+DOOM.WAD,23,melodic,Tango Accordion,4,False,False,129,0
+DOOM.WAD,24,melodic,Acoustic Guitar (nylon),0,False,False,128,0
+DOOM.WAD,25,melodic,Acoustic Guitar (steel),0,False,False,128,0
+DOOM.WAD,26,melodic,Electric Guitar (jazz),0,False,False,128,0
+DOOM.WAD,27,melodic,* Electric Guitar (clean),0,False,False,128,0
+DOOM.WAD,28,melodic,Electric Guitar (muted),0,False,False,128,0
+DOOM.WAD,29,melodic,Overdriven Guitar,0,False,False,128,0
+DOOM.WAD,30,melodic,Distortion Guitar,0,False,False,128,0
+DOOM.WAD,31,melodic,* Guitar Harmonics,0,False,False,128,0
+DOOM.WAD,32,melodic,Acoustic Bass,0,False,False,128,0
+DOOM.WAD,33,melodic,Electric Bass (finger),0,False,False,128,0
+DOOM.WAD,34,melodic,Electric Bass (pick),0,False,False,128,0
+DOOM.WAD,35,melodic,Fretless Bass,0,False,False,128,0
+DOOM.WAD,36,melodic,* Slap Bass 1,4,False,False,128,0
+DOOM.WAD,37,melodic,Slap Bass 2,0,False,False,128,0
+DOOM.WAD,38,melodic,Synth Bass 1,0,False,False,128,0
+DOOM.WAD,39,melodic,Synth Bass 2,4,False,False,118,0
+DOOM.WAD,40,melodic,Violin,0,False,False,128,0
+DOOM.WAD,41,melodic,Viola,0,False,False,128,0
+DOOM.WAD,42,melodic,Cello,0,False,False,128,0
+DOOM.WAD,43,melodic,Contrabass,0,False,False,128,0
+DOOM.WAD,44,melodic,Tremolo Strings,4,False,False,139,0
+DOOM.WAD,45,melodic,Pizzicato Strings,0,False,False,128,0
+DOOM.WAD,46,melodic,Orchestral Harp,0,False,False,128,0
+DOOM.WAD,47,melodic,* Timpani,0,False,False,128,0
+DOOM.WAD,48,melodic,String Ensemble 1,4,False,False,120,0
+DOOM.WAD,49,melodic,String Ensemble 2,4,False,False,133,0
+DOOM.WAD,50,melodic,Synth Strings 1,4,False,False,123,0
+DOOM.WAD,51,melodic,Synth Strings 2,4,False,False,132,0
+DOOM.WAD,52,melodic,Choir Aahs,4,False,False,138,0
+DOOM.WAD,53,melodic,Voice Oohs,0,False,False,128,0
+DOOM.WAD,54,melodic,Synth Voice,0,False,False,128,0
+DOOM.WAD,55,melodic,Orchestra Hit,4,False,False,128,0
+DOOM.WAD,56,melodic,Trumpet,0,False,False,128,0
+DOOM.WAD,57,melodic,Trombone,0,False,False,128,0
+DOOM.WAD,58,melodic,Tuba,0,False,False,128,0
+DOOM.WAD,59,melodic,Muted Trumpet,0,False,False,128,0
+DOOM.WAD,60,melodic,French Horn,4,False,False,129,0
+DOOM.WAD,61,melodic,Brass Section,4,False,False,131,0
+DOOM.WAD,62,melodic,Synth Brass 1,4,False,False,134,0
+DOOM.WAD,63,melodic,Synth Bass 2,4,False,False,134,0
+DOOM.WAD,64,melodic,Soprano Sax,0,False,False,128,0
+DOOM.WAD,65,melodic,Alto Sax,2,False,True,128,0
+DOOM.WAD,66,melodic,Tenor Sax,0,False,False,128,0
+DOOM.WAD,67,melodic,Baritone Sax,0,False,False,128,0
+DOOM.WAD,68,melodic,Oboe,0,False,False,128,0
+DOOM.WAD,69,melodic,English Horn,0,False,False,128,0
+DOOM.WAD,70,melodic,Bassoon,0,False,False,128,0
+DOOM.WAD,71,melodic,Clarinet,0,False,False,128,0
+DOOM.WAD,72,melodic,Piccolo,0,False,False,128,0
+DOOM.WAD,73,melodic,Flute,0,False,False,128,0
+DOOM.WAD,74,melodic,Recorder,0,False,False,128,0
+DOOM.WAD,75,melodic,Pan Flute,0,False,False,128,0
+DOOM.WAD,76,melodic,Bottle Blow,0,False,False,128,0
+DOOM.WAD,77,melodic,* Shakuhachi,0,False,False,128,0
+DOOM.WAD,78,melodic,Whistle,0,False,False,128,0
+DOOM.WAD,79,melodic,Ocarina,0,False,False,128,0
+DOOM.WAD,80,melodic,Lead 1 (square),4,False,False,130,0
+DOOM.WAD,81,melodic,Lead 2 (sawtooth),4,False,False,127,0
+DOOM.WAD,82,melodic,Lead 3 (calliope),0,False,False,128,0
+DOOM.WAD,83,melodic,Lead 4 (chiffer),4,False,False,130,0
+DOOM.WAD,84,melodic,Lead 5 (charang),0,False,False,128,0
+DOOM.WAD,85,melodic,Lead 6 (voice),4,False,False,122,0
+DOOM.WAD,86,melodic,Lead 7 (5th sawtooth),4,False,False,125,0
+DOOM.WAD,87,melodic,Lead 8 (bass & lead),0,False,False,128,0
+DOOM.WAD,88,melodic,* Lead 8 (bass & lead),0,False,False,128,0
+DOOM.WAD,89,melodic,Pad 2 (warm),4,False,False,130,0
+DOOM.WAD,90,melodic,Pad 3 (polysynth),4,False,False,130,0
+DOOM.WAD,91,melodic,Pad 4 (choir),4,False,False,139,0
+DOOM.WAD,92,melodic,Pad 5 (bowed glass),0,False,False,128,0
+DOOM.WAD,93,melodic,Pad 6 (metal),0,False,False,128,0
+DOOM.WAD,94,melodic,Pad 7 (halo),4,False,False,126,0
+DOOM.WAD,95,melodic,Pad 8 (sweep),0,False,False,128,0
+DOOM.WAD,96,melodic,FX 1 (rain),0,False,False,128,0
+DOOM.WAD,97,melodic,FX 2 (soundtrack),4,False,False,136,0
+DOOM.WAD,98,melodic,* FX 3 (crystal),0,False,False,128,0
+DOOM.WAD,99,melodic,FX 4 (atmosphere),4,False,False,126,0
+DOOM.WAD,100,melodic,FX 5 (brightness),4,False,False,116,0
+DOOM.WAD,101,melodic,FX 6 (goblin),0,False,False,128,0
+DOOM.WAD,102,melodic,FX 7 (echo drops),0,False,False,128,0
+DOOM.WAD,103,melodic,* FX 8 (star-theme),0,False,False,128,0
+DOOM.WAD,104,melodic,Sitar,0,False,False,128,0
+DOOM.WAD,105,melodic,Banjo,0,False,False,128,0
+DOOM.WAD,106,melodic,Shamisen,4,False,False,128,0
+DOOM.WAD,107,melodic,Koto,0,False,False,128,0
+DOOM.WAD,108,melodic,Kalimba,0,False,False,128,0
+DOOM.WAD,109,melodic,Bag Pipe,0,False,False,128,0
+DOOM.WAD,110,melodic,Fiddle,0,False,False,128,0
+DOOM.WAD,111,melodic,Shanai,0,False,False,128,0
+DOOM.WAD,112,melodic,Tinkle Bell,0,False,False,128,0
+DOOM.WAD,113,melodic,Agogo,0,False,False,128,0
+DOOM.WAD,114,melodic,Steel Drums,0,False,False,128,0
+DOOM.WAD,115,melodic,Woodblock,0,False,False,128,0
+DOOM.WAD,116,melodic,Taiko Drum,0,False,False,128,0
+DOOM.WAD,117,melodic,Melodic Tom,0,False,False,128,0
+DOOM.WAD,118,melodic,Synth Drum,0,False,False,128,0
+DOOM.WAD,119,melodic,Reverse Cymbal,0,False,False,128,0
+DOOM.WAD,120,melodic,Guitar Fret Noise,0,False,False,128,0
+DOOM.WAD,121,melodic,Breath Noise,0,False,False,128,0
+DOOM.WAD,122,melodic,Seashore,0,False,False,128,0
+DOOM.WAD,123,melodic,Bird Tweet,0,False,False,128,0
+DOOM.WAD,124,melodic,Telephone Ring,0,False,False,128,0
+DOOM.WAD,125,melodic,Helicopter,1,True,False,128,17
+DOOM.WAD,126,melodic,Applause,1,True,False,128,65
+DOOM.WAD,127,melodic,Gun Shot,0,False,False,128,0
+DOOM.WAD,128,percussion,Acoustic Bass Drum,1,True,False,128,38
+DOOM.WAD,129,percussion,Acoustic Bass Drum,1,True,False,128,25
+DOOM.WAD,130,percussion,Slide Stick,1,True,False,128,83
+DOOM.WAD,131,percussion,Acoustic Snare,1,True,False,128,32
+DOOM.WAD,132,percussion,Hand Clap,1,True,False,128,60
+DOOM.WAD,133,percussion,Electric Snare,5,True,False,128,36
+DOOM.WAD,134,percussion,Low Floor Tom,1,True,False,128,15
+DOOM.WAD,135,percussion,Closed High-Hat,1,True,False,128,88
+DOOM.WAD,136,percussion,High Floor Tom,1,True,False,128,19
+DOOM.WAD,137,percussion,Pedal High Hat,1,True,False,128,88
+DOOM.WAD,138,percussion,Low Tom,1,True,False,128,21
+DOOM.WAD,139,percussion,Open High Hat,1,True,False,128,79
+DOOM.WAD,140,percussion,Low-Mid Tom,1,True,False,128,26
+DOOM.WAD,141,percussion,High-Mid Tom,1,True,False,128,28
+DOOM.WAD,142,percussion,Crash Cymbal 1,1,True,False,128,60
+DOOM.WAD,143,percussion,High Tom,1,True,False,128,32
+DOOM.WAD,144,percussion,Ride Cymbal 1,1,True,False,128,60
+DOOM.WAD,145,percussion,Chinses Cymbal,1,True,False,128,96
+DOOM.WAD,146,percussion,Ride Bell,1,True,False,128,72
+DOOM.WAD,147,percussion,Tambourine,1,True,False,128,79
+DOOM.WAD,148,percussion,Splash Cymbal,1,True,False,128,69
+DOOM.WAD,149,percussion,Cowbell,1,True,False,128,71
+DOOM.WAD,150,percussion,Crash Cymbal 2,1,True,False,128,60
+DOOM.WAD,151,percussion,Vibraslap,0,False,False,128,0
+DOOM.WAD,152,percussion,Ride Cymbal 2,1,True,False,128,60
+DOOM.WAD,153,percussion,High Bongo,1,True,False,128,60
+DOOM.WAD,154,percussion,Low Bango,1,True,False,128,54
+DOOM.WAD,155,percussion,Mute High Conga,1,True,False,128,72
+DOOM.WAD,156,percussion,Open High Conga,1,True,False,128,67
+DOOM.WAD,157,percussion,Low Conga,1,True,False,128,60
+DOOM.WAD,158,percussion,High Timbale,1,True,False,128,55
+DOOM.WAD,159,percussion,Low Timbale,1,True,False,128,48
+DOOM.WAD,160,percussion,High Agogo,1,True,False,128,77
+DOOM.WAD,161,percussion,Low Agogo,1,True,False,128,72
+DOOM.WAD,162,percussion,Cabasa,1,True,False,128,88
+DOOM.WAD,163,percussion,Maracas,0,False,False,128,0
+DOOM.WAD,164,percussion,Short Whistle,1,True,False,128,49
+DOOM.WAD,165,percussion,Long Whistle,1,True,False,128,49
+DOOM.WAD,166,percussion,Short Guiro,1,True,False,128,49
+DOOM.WAD,167,percussion,Long Guiro,1,True,False,128,49
+DOOM.WAD,168,percussion,Claves,1,True,False,128,73
+DOOM.WAD,169,percussion,High Wood Block,1,True,False,128,68
+DOOM.WAD,170,percussion,Low Wood Block,1,True,False,128,61
+DOOM.WAD,171,percussion,Mute Cuica,0,False,False,128,0
+DOOM.WAD,172,percussion,Open Cuica,1,True,False,128,49
+DOOM.WAD,173,percussion,Mute Triangle,1,True,False,128,90
+DOOM.WAD,174,percussion,Open Triangle,1,True,False,128,90
+DOOM2.WAD,0,melodic,Acoustic Grand Piano,0,False,False,128,0
+DOOM2.WAD,1,melodic,Bright Acoustic Piano,0,False,False,128,0
+DOOM2.WAD,2,melodic,Electric Grand Piano,4,False,False,128,0
+DOOM2.WAD,3,melodic,Honky-tonk Piano,4,False,False,130,0
+DOOM2.WAD,4,melodic,Rhodes Paino,0,False,False,128,0
+DOOM2.WAD,5,melodic,Chorused Piano,4,False,False,128,0
+DOOM2.WAD,6,melodic,Harpsichord,0,False,False,128,0
+DOOM2.WAD,7,melodic,Clavinet,0,False,False,128,0
+DOOM2.WAD,8,melodic,Celesta,0,False,False,128,0
+DOOM2.WAD,9,melodic,* Glockenspiel,0,False,False,128,0
+DOOM2.WAD,10,melodic,* Music Box,0,False,False,128,0
+DOOM2.WAD,11,melodic,Vibraphone,0,False,False,128,0
+DOOM2.WAD,12,melodic,Marimba,0,False,False,128,0
+DOOM2.WAD,13,melodic,Xylophone,0,False,False,128,0
+DOOM2.WAD,14,melodic,* Tubular-bell,0,False,False,128,0
+DOOM2.WAD,15,melodic,* Dulcimer,0,False,False,128,0
+DOOM2.WAD,16,melodic,Hammond Organ,0,False,False,128,0
+DOOM2.WAD,17,melodic,Percussive Organ,0,False,False,128,0
+DOOM2.WAD,18,melodic,Rock Organ,4,False,False,138,0
+DOOM2.WAD,19,melodic,Church Organ,0,False,False,128,0
+DOOM2.WAD,20,melodic,Reed Organ,0,False,False,128,0
+DOOM2.WAD,21,melodic,Accordion,4,False,False,125,0
+DOOM2.WAD,22,melodic,Harmonica,0,False,False,128,0
+DOOM2.WAD,23,melodic,Tango Accordion,4,False,False,129,0
+DOOM2.WAD,24,melodic,Acoustic Guitar (nylon),0,False,False,128,0
+DOOM2.WAD,25,melodic,Acoustic Guitar (steel),0,False,False,128,0
+DOOM2.WAD,26,melodic,Electric Guitar (jazz),0,False,False,128,0
+DOOM2.WAD,27,melodic,* Electric Guitar (clean),0,False,False,128,0
+DOOM2.WAD,28,melodic,Electric Guitar (muted),0,False,False,128,0
+DOOM2.WAD,29,melodic,Overdriven Guitar,0,False,False,128,0
+DOOM2.WAD,30,melodic,Distortion Guitar,0,False,False,128,0
+DOOM2.WAD,31,melodic,* Guitar Harmonics,0,False,False,128,0
+DOOM2.WAD,32,melodic,Acoustic Bass,0,False,False,128,0
+DOOM2.WAD,33,melodic,Electric Bass (finger),0,False,False,128,0
+DOOM2.WAD,34,melodic,Electric Bass (pick),0,False,False,128,0
+DOOM2.WAD,35,melodic,Fretless Bass,4,False,False,126,0
+DOOM2.WAD,36,melodic,* Slap Bass 1,0,False,False,128,0
+DOOM2.WAD,37,melodic,Slap Bass 2,0,False,False,128,0
+DOOM2.WAD,38,melodic,Synth Bass 1,0,False,False,128,0
+DOOM2.WAD,39,melodic,Synth Bass 2,4,False,False,118,0
+DOOM2.WAD,40,melodic,Violin,0,False,False,128,0
+DOOM2.WAD,41,melodic,Viola,0,False,False,128,0
+DOOM2.WAD,42,melodic,Cello,0,False,False,128,0
+DOOM2.WAD,43,melodic,Contrabass,0,False,False,128,0
+DOOM2.WAD,44,melodic,Tremolo Strings,4,False,False,139,0
+DOOM2.WAD,45,melodic,Pizzicato Strings,0,False,False,128,0
+DOOM2.WAD,46,melodic,Orchestral Harp,0,False,False,128,0
+DOOM2.WAD,47,melodic,* Timpani,0,False,False,128,0
+DOOM2.WAD,48,melodic,String Ensemble 1,4,False,False,120,0
+DOOM2.WAD,49,melodic,String Ensemble 2,4,False,False,133,0
+DOOM2.WAD,50,melodic,Synth Strings 1,4,False,False,123,0
+DOOM2.WAD,51,melodic,Synth Strings 2,4,False,False,132,0
+DOOM2.WAD,52,melodic,Choir Aahs,4,False,False,138,0
+DOOM2.WAD,53,melodic,Voice Oohs,0,False,False,128,0
+DOOM2.WAD,54,melodic,Synth Voice,0,False,False,128,0
+DOOM2.WAD,55,melodic,Orchestra Hit,4,False,False,128,0
+DOOM2.WAD,56,melodic,Trumpet,0,False,False,128,0
+DOOM2.WAD,57,melodic,Trombone,0,False,False,128,0
+DOOM2.WAD,58,melodic,Tuba,0,False,False,128,0
+DOOM2.WAD,59,melodic,Muted Trumpet,0,False,False,128,0
+DOOM2.WAD,60,melodic,French Horn,4,False,False,129,0
+DOOM2.WAD,61,melodic,Brass Section,4,False,False,131,0
+DOOM2.WAD,62,melodic,Synth Brass 1,4,False,False,134,0
+DOOM2.WAD,63,melodic,Synth Bass 2,4,False,False,134,0
+DOOM2.WAD,64,melodic,Soprano Sax,0,False,False,128,0
+DOOM2.WAD,65,melodic,Alto Sax,2,False,True,128,0
+DOOM2.WAD,66,melodic,Tenor Sax,0,False,False,128,0
+DOOM2.WAD,67,melodic,Baritone Sax,0,False,False,128,0
+DOOM2.WAD,68,melodic,Oboe,0,False,False,128,0
+DOOM2.WAD,69,melodic,English Horn,0,False,False,128,0
+DOOM2.WAD,70,melodic,Bassoon,0,False,False,128,0
+DOOM2.WAD,71,melodic,Clarinet,0,False,False,128,0
+DOOM2.WAD,72,melodic,Piccolo,0,False,False,128,0
+DOOM2.WAD,73,melodic,Flute,0,False,False,128,0
+DOOM2.WAD,74,melodic,Recorder,0,False,False,128,0
+DOOM2.WAD,75,melodic,Pan Flute,0,False,False,128,0
+DOOM2.WAD,76,melodic,Bottle Blow,0,False,False,128,0
+DOOM2.WAD,77,melodic,* Shakuhachi,0,False,False,128,0
+DOOM2.WAD,78,melodic,Whistle,0,False,False,128,0
+DOOM2.WAD,79,melodic,Ocarina,0,False,False,128,0
+DOOM2.WAD,80,melodic,Lead 1 (square),4,False,False,130,0
+DOOM2.WAD,81,melodic,Lead 2 (sawtooth),4,False,False,127,0
+DOOM2.WAD,82,melodic,Lead 3 (calliope),0,False,False,128,0
+DOOM2.WAD,83,melodic,Lead 4 (chiffer),4,False,False,130,0
+DOOM2.WAD,84,melodic,Lead 5 (charang),0,False,False,128,0
+DOOM2.WAD,85,melodic,Lead 6 (voice),4,False,False,122,0
+DOOM2.WAD,86,melodic,Lead 7 (5th sawtooth),4,False,False,125,0
+DOOM2.WAD,87,melodic,Lead 8 (bass & lead),0,False,False,128,0
+DOOM2.WAD,88,melodic,* Lead 8 (bass & lead),0,False,False,128,0
+DOOM2.WAD,89,melodic,Pad 2 (warm),4,False,False,130,0
+DOOM2.WAD,90,melodic,Pad 3 (polysynth),4,False,False,130,0
+DOOM2.WAD,91,melodic,Pad 4 (choir),4,False,False,139,0
+DOOM2.WAD,92,melodic,Pad 5 (bowed glass),0,False,False,128,0
+DOOM2.WAD,93,melodic,Pad 6 (metal),0,False,False,128,0
+DOOM2.WAD,94,melodic,Pad 7 (halo),4,False,False,126,0
+DOOM2.WAD,95,melodic,Pad 8 (sweep),0,False,False,128,0
+DOOM2.WAD,96,melodic,FX 1 (rain),0,False,False,128,0
+DOOM2.WAD,97,melodic,FX 2 (soundtrack),4,False,False,136,0
+DOOM2.WAD,98,melodic,* FX 3 (crystal),0,False,False,128,0
+DOOM2.WAD,99,melodic,FX 4 (atmosphere),4,False,False,126,0
+DOOM2.WAD,100,melodic,FX 5 (brightness),4,False,False,116,0
+DOOM2.WAD,101,melodic,FX 6 (goblin),0,False,False,128,0
+DOOM2.WAD,102,melodic,FX 7 (echo drops),0,False,False,128,0
+DOOM2.WAD,103,melodic,* FX 8 (star-theme),0,False,False,128,0
+DOOM2.WAD,104,melodic,Sitar,0,False,False,128,0
+DOOM2.WAD,105,melodic,Banjo,0,False,False,128,0
+DOOM2.WAD,106,melodic,Shamisen,4,False,False,128,0
+DOOM2.WAD,107,melodic,Koto,0,False,False,128,0
+DOOM2.WAD,108,melodic,Kalimba,0,False,False,128,0
+DOOM2.WAD,109,melodic,Bag Pipe,0,False,False,128,0
+DOOM2.WAD,110,melodic,Fiddle,0,False,False,128,0
+DOOM2.WAD,111,melodic,Shanai,0,False,False,128,0
+DOOM2.WAD,112,melodic,Tinkle Bell,0,False,False,128,0
+DOOM2.WAD,113,melodic,Agogo,0,False,False,128,0
+DOOM2.WAD,114,melodic,Steel Drums,0,False,False,128,0
+DOOM2.WAD,115,melodic,Woodblock,0,False,False,128,0
+DOOM2.WAD,116,melodic,Taiko Drum,0,False,False,128,0
+DOOM2.WAD,117,melodic,Melodic Tom,0,False,False,128,0
+DOOM2.WAD,118,melodic,Synth Drum,0,False,False,128,0
+DOOM2.WAD,119,melodic,Reverse Cymbal,0,False,False,128,0
+DOOM2.WAD,120,melodic,Guitar Fret Noise,0,False,False,128,0
+DOOM2.WAD,121,melodic,Breath Noise,0,False,False,128,0
+DOOM2.WAD,122,melodic,Seashore,0,False,False,128,0
+DOOM2.WAD,123,melodic,Bird Tweet,0,False,False,128,0
+DOOM2.WAD,124,melodic,Telephone Ring,0,False,False,128,0
+DOOM2.WAD,125,melodic,Helicopter,1,True,False,128,17
+DOOM2.WAD,126,melodic,Applause,1,True,False,128,65
+DOOM2.WAD,127,melodic,Gun Shot,0,False,False,128,0
+DOOM2.WAD,128,percussion,Acoustic Bass Drum,1,True,False,128,38
+DOOM2.WAD,129,percussion,Acoustic Bass Drum,1,True,False,128,25
+DOOM2.WAD,130,percussion,Slide Stick,1,True,False,128,83
+DOOM2.WAD,131,percussion,Acoustic Snare,1,True,False,128,32
+DOOM2.WAD,132,percussion,Hand Clap,1,True,False,128,60
+DOOM2.WAD,133,percussion,Electric Snare,5,True,False,128,36
+DOOM2.WAD,134,percussion,Low Floor Tom,1,True,False,128,15
+DOOM2.WAD,135,percussion,Closed High-Hat,1,True,False,128,88
+DOOM2.WAD,136,percussion,High Floor Tom,1,True,False,128,19
+DOOM2.WAD,137,percussion,Pedal High Hat,1,True,False,128,88
+DOOM2.WAD,138,percussion,Low Tom,1,True,False,128,21
+DOOM2.WAD,139,percussion,Open High Hat,1,True,False,128,79
+DOOM2.WAD,140,percussion,Low-Mid Tom,1,True,False,128,26
+DOOM2.WAD,141,percussion,High-Mid Tom,1,True,False,128,28
+DOOM2.WAD,142,percussion,Crash Cymbal 1,1,True,False,128,60
+DOOM2.WAD,143,percussion,High Tom,1,True,False,128,32
+DOOM2.WAD,144,percussion,Ride Cymbal 1,1,True,False,128,60
+DOOM2.WAD,145,percussion,Chinses Cymbal,1,True,False,128,96
+DOOM2.WAD,146,percussion,Ride Bell,1,True,False,128,72
+DOOM2.WAD,147,percussion,Tambourine,1,True,False,128,79
+DOOM2.WAD,148,percussion,Splash Cymbal,1,True,False,128,69
+DOOM2.WAD,149,percussion,Cowbell,1,True,False,128,71
+DOOM2.WAD,150,percussion,Crash Cymbal 2,1,True,False,128,60
+DOOM2.WAD,151,percussion,Vibraslap,0,False,False,128,0
+DOOM2.WAD,152,percussion,Ride Cymbal 2,1,True,False,128,60
+DOOM2.WAD,153,percussion,High Bongo,1,True,False,128,60
+DOOM2.WAD,154,percussion,Low Bango,1,True,False,128,54
+DOOM2.WAD,155,percussion,Mute High Conga,1,True,False,128,72
+DOOM2.WAD,156,percussion,Open High Conga,1,True,False,128,67
+DOOM2.WAD,157,percussion,Low Conga,1,True,False,128,60
+DOOM2.WAD,158,percussion,High Timbale,1,True,False,128,55
+DOOM2.WAD,159,percussion,Low Timbale,1,True,False,128,48
+DOOM2.WAD,160,percussion,High Agogo,1,True,False,128,77
+DOOM2.WAD,161,percussion,Low Agogo,1,True,False,128,72
+DOOM2.WAD,162,percussion,Cabasa,1,True,False,128,88
+DOOM2.WAD,163,percussion,Maracas,0,False,False,128,0
+DOOM2.WAD,164,percussion,Short Whistle,1,True,False,128,49
+DOOM2.WAD,165,percussion,Long Whistle,1,True,False,128,49
+DOOM2.WAD,166,percussion,Short Guiro,1,True,False,128,49
+DOOM2.WAD,167,percussion,Long Guiro,1,True,False,128,49
+DOOM2.WAD,168,percussion,Claves,1,True,False,128,73
+DOOM2.WAD,169,percussion,High Wood Block,1,True,False,128,68
+DOOM2.WAD,170,percussion,Low Wood Block,1,True,False,128,61
+DOOM2.WAD,171,percussion,Mute Cuica,0,False,False,128,0
+DOOM2.WAD,172,percussion,Open Cuica,1,True,False,128,49
+DOOM2.WAD,173,percussion,Mute Triangle,1,True,False,128,90
+DOOM2.WAD,174,percussion,Open Triangle,1,True,False,128,90
+PLUTONIA.WAD,0,melodic,Acoustic Grand Piano,0,False,False,128,0
+PLUTONIA.WAD,1,melodic,Bright Acoustic Piano,0,False,False,128,0
+PLUTONIA.WAD,2,melodic,Electric Grand Piano,4,False,False,128,0
+PLUTONIA.WAD,3,melodic,Honky-tonk Piano,4,False,False,130,0
+PLUTONIA.WAD,4,melodic,Rhodes Paino,0,False,False,128,0
+PLUTONIA.WAD,5,melodic,Chorused Piano,4,False,False,128,0
+PLUTONIA.WAD,6,melodic,Harpsichord,0,False,False,128,0
+PLUTONIA.WAD,7,melodic,Clavinet,0,False,False,128,0
+PLUTONIA.WAD,8,melodic,Celesta,0,False,False,128,0
+PLUTONIA.WAD,9,melodic,* Glockenspiel,0,False,False,128,0
+PLUTONIA.WAD,10,melodic,* Music Box,0,False,False,128,0
+PLUTONIA.WAD,11,melodic,Vibraphone,0,False,False,128,0
+PLUTONIA.WAD,12,melodic,Marimba,0,False,False,128,0
+PLUTONIA.WAD,13,melodic,Xylophone,0,False,False,128,0
+PLUTONIA.WAD,14,melodic,* Tubular-bell,0,False,False,128,0
+PLUTONIA.WAD,15,melodic,* Dulcimer,0,False,False,128,0
+PLUTONIA.WAD,16,melodic,Hammond Organ,0,False,False,128,0
+PLUTONIA.WAD,17,melodic,Percussive Organ,0,False,False,128,0
+PLUTONIA.WAD,18,melodic,Rock Organ,4,False,False,138,0
+PLUTONIA.WAD,19,melodic,Church Organ,0,False,False,128,0
+PLUTONIA.WAD,20,melodic,Reed Organ,0,False,False,128,0
+PLUTONIA.WAD,21,melodic,Accordion,4,False,False,125,0
+PLUTONIA.WAD,22,melodic,Harmonica,0,False,False,128,0
+PLUTONIA.WAD,23,melodic,Tango Accordion,4,False,False,129,0
+PLUTONIA.WAD,24,melodic,Acoustic Guitar (nylon),0,False,False,128,0
+PLUTONIA.WAD,25,melodic,Acoustic Guitar (steel),0,False,False,128,0
+PLUTONIA.WAD,26,melodic,Electric Guitar (jazz),0,False,False,128,0
+PLUTONIA.WAD,27,melodic,* Electric Guitar (clean),0,False,False,128,0
+PLUTONIA.WAD,28,melodic,Electric Guitar (muted),0,False,False,128,0
+PLUTONIA.WAD,29,melodic,Overdriven Guitar,0,False,False,128,0
+PLUTONIA.WAD,30,melodic,Distortion Guitar,0,False,False,128,0
+PLUTONIA.WAD,31,melodic,* Guitar Harmonics,0,False,False,128,0
+PLUTONIA.WAD,32,melodic,Acoustic Bass,0,False,False,128,0
+PLUTONIA.WAD,33,melodic,Electric Bass (finger),0,False,False,128,0
+PLUTONIA.WAD,34,melodic,Electric Bass (pick),0,False,False,128,0
+PLUTONIA.WAD,35,melodic,Fretless Bass,4,False,False,126,0
+PLUTONIA.WAD,36,melodic,* Slap Bass 1,0,False,False,128,0
+PLUTONIA.WAD,37,melodic,Slap Bass 2,0,False,False,128,0
+PLUTONIA.WAD,38,melodic,Synth Bass 1,0,False,False,128,0
+PLUTONIA.WAD,39,melodic,Synth Bass 2,4,False,False,118,0
+PLUTONIA.WAD,40,melodic,Violin,0,False,False,128,0
+PLUTONIA.WAD,41,melodic,Viola,0,False,False,128,0
+PLUTONIA.WAD,42,melodic,Cello,0,False,False,128,0
+PLUTONIA.WAD,43,melodic,Contrabass,0,False,False,128,0
+PLUTONIA.WAD,44,melodic,Tremolo Strings,4,False,False,139,0
+PLUTONIA.WAD,45,melodic,Pizzicato Strings,0,False,False,128,0
+PLUTONIA.WAD,46,melodic,Orchestral Harp,0,False,False,128,0
+PLUTONIA.WAD,47,melodic,* Timpani,0,False,False,128,0
+PLUTONIA.WAD,48,melodic,String Ensemble 1,4,False,False,120,0
+PLUTONIA.WAD,49,melodic,String Ensemble 2,4,False,False,133,0
+PLUTONIA.WAD,50,melodic,Synth Strings 1,4,False,False,123,0
+PLUTONIA.WAD,51,melodic,Synth Strings 2,4,False,False,132,0
+PLUTONIA.WAD,52,melodic,Choir Aahs,4,False,False,138,0
+PLUTONIA.WAD,53,melodic,Voice Oohs,0,False,False,128,0
+PLUTONIA.WAD,54,melodic,Synth Voice,0,False,False,128,0
+PLUTONIA.WAD,55,melodic,Orchestra Hit,4,False,False,128,0
+PLUTONIA.WAD,56,melodic,Trumpet,0,False,False,128,0
+PLUTONIA.WAD,57,melodic,Trombone,0,False,False,128,0
+PLUTONIA.WAD,58,melodic,Tuba,0,False,False,128,0
+PLUTONIA.WAD,59,melodic,Muted Trumpet,0,False,False,128,0
+PLUTONIA.WAD,60,melodic,French Horn,4,False,False,129,0
+PLUTONIA.WAD,61,melodic,Brass Section,4,False,False,131,0
+PLUTONIA.WAD,62,melodic,Synth Brass 1,4,False,False,134,0
+PLUTONIA.WAD,63,melodic,Synth Bass 2,4,False,False,134,0
+PLUTONIA.WAD,64,melodic,Soprano Sax,0,False,False,128,0
+PLUTONIA.WAD,65,melodic,Alto Sax,2,False,True,128,0
+PLUTONIA.WAD,66,melodic,Tenor Sax,0,False,False,128,0
+PLUTONIA.WAD,67,melodic,Baritone Sax,0,False,False,128,0
+PLUTONIA.WAD,68,melodic,Oboe,0,False,False,128,0
+PLUTONIA.WAD,69,melodic,English Horn,0,False,False,128,0
+PLUTONIA.WAD,70,melodic,Bassoon,0,False,False,128,0
+PLUTONIA.WAD,71,melodic,Clarinet,0,False,False,128,0
+PLUTONIA.WAD,72,melodic,Piccolo,0,False,False,128,0
+PLUTONIA.WAD,73,melodic,Flute,0,False,False,128,0
+PLUTONIA.WAD,74,melodic,Recorder,0,False,False,128,0
+PLUTONIA.WAD,75,melodic,Pan Flute,0,False,False,128,0
+PLUTONIA.WAD,76,melodic,Bottle Blow,0,False,False,128,0
+PLUTONIA.WAD,77,melodic,* Shakuhachi,0,False,False,128,0
+PLUTONIA.WAD,78,melodic,Whistle,0,False,False,128,0
+PLUTONIA.WAD,79,melodic,Ocarina,0,False,False,128,0
+PLUTONIA.WAD,80,melodic,Lead 1 (square),4,False,False,130,0
+PLUTONIA.WAD,81,melodic,Lead 2 (sawtooth),4,False,False,127,0
+PLUTONIA.WAD,82,melodic,Lead 3 (calliope),0,False,False,128,0
+PLUTONIA.WAD,83,melodic,Lead 4 (chiffer),4,False,False,130,0
+PLUTONIA.WAD,84,melodic,Lead 5 (charang),0,False,False,128,0
+PLUTONIA.WAD,85,melodic,Lead 6 (voice),4,False,False,122,0
+PLUTONIA.WAD,86,melodic,Lead 7 (5th sawtooth),4,False,False,125,0
+PLUTONIA.WAD,87,melodic,Lead 8 (bass & lead),0,False,False,128,0
+PLUTONIA.WAD,88,melodic,* Lead 8 (bass & lead),0,False,False,128,0
+PLUTONIA.WAD,89,melodic,Pad 2 (warm),4,False,False,130,0
+PLUTONIA.WAD,90,melodic,Pad 3 (polysynth),4,False,False,130,0
+PLUTONIA.WAD,91,melodic,Pad 4 (choir),4,False,False,139,0
+PLUTONIA.WAD,92,melodic,Pad 5 (bowed glass),0,False,False,128,0
+PLUTONIA.WAD,93,melodic,Pad 6 (metal),0,False,False,128,0
+PLUTONIA.WAD,94,melodic,Pad 7 (halo),4,False,False,126,0
+PLUTONIA.WAD,95,melodic,Pad 8 (sweep),0,False,False,128,0
+PLUTONIA.WAD,96,melodic,FX 1 (rain),0,False,False,128,0
+PLUTONIA.WAD,97,melodic,FX 2 (soundtrack),4,False,False,136,0
+PLUTONIA.WAD,98,melodic,* FX 3 (crystal),0,False,False,128,0
+PLUTONIA.WAD,99,melodic,FX 4 (atmosphere),4,False,False,126,0
+PLUTONIA.WAD,100,melodic,FX 5 (brightness),4,False,False,116,0
+PLUTONIA.WAD,101,melodic,FX 6 (goblin),0,False,False,128,0
+PLUTONIA.WAD,102,melodic,FX 7 (echo drops),0,False,False,128,0
+PLUTONIA.WAD,103,melodic,* FX 8 (star-theme),0,False,False,128,0
+PLUTONIA.WAD,104,melodic,Sitar,0,False,False,128,0
+PLUTONIA.WAD,105,melodic,Banjo,0,False,False,128,0
+PLUTONIA.WAD,106,melodic,Shamisen,4,False,False,128,0
+PLUTONIA.WAD,107,melodic,Koto,0,False,False,128,0
+PLUTONIA.WAD,108,melodic,Kalimba,0,False,False,128,0
+PLUTONIA.WAD,109,melodic,Bag Pipe,0,False,False,128,0
+PLUTONIA.WAD,110,melodic,Fiddle,0,False,False,128,0
+PLUTONIA.WAD,111,melodic,Shanai,0,False,False,128,0
+PLUTONIA.WAD,112,melodic,Tinkle Bell,0,False,False,128,0
+PLUTONIA.WAD,113,melodic,Agogo,0,False,False,128,0
+PLUTONIA.WAD,114,melodic,Steel Drums,0,False,False,128,0
+PLUTONIA.WAD,115,melodic,Woodblock,0,False,False,128,0
+PLUTONIA.WAD,116,melodic,Taiko Drum,0,False,False,128,0
+PLUTONIA.WAD,117,melodic,Melodic Tom,0,False,False,128,0
+PLUTONIA.WAD,118,melodic,Synth Drum,0,False,False,128,0
+PLUTONIA.WAD,119,melodic,Reverse Cymbal,0,False,False,128,0
+PLUTONIA.WAD,120,melodic,Guitar Fret Noise,0,False,False,128,0
+PLUTONIA.WAD,121,melodic,Breath Noise,0,False,False,128,0
+PLUTONIA.WAD,122,melodic,Seashore,0,False,False,128,0
+PLUTONIA.WAD,123,melodic,Bird Tweet,0,False,False,128,0
+PLUTONIA.WAD,124,melodic,Telephone Ring,0,False,False,128,0
+PLUTONIA.WAD,125,melodic,Helicopter,1,True,False,128,17
+PLUTONIA.WAD,126,melodic,Applause,1,True,False,128,65
+PLUTONIA.WAD,127,melodic,Gun Shot,0,False,False,128,0
+PLUTONIA.WAD,128,percussion,Acoustic Bass Drum,1,True,False,128,38
+PLUTONIA.WAD,129,percussion,Acoustic Bass Drum,1,True,False,128,25
+PLUTONIA.WAD,130,percussion,Slide Stick,1,True,False,128,83
+PLUTONIA.WAD,131,percussion,Acoustic Snare,1,True,False,128,32
+PLUTONIA.WAD,132,percussion,Hand Clap,1,True,False,128,60
+PLUTONIA.WAD,133,percussion,Electric Snare,5,True,False,128,36
+PLUTONIA.WAD,134,percussion,Low Floor Tom,1,True,False,128,15
+PLUTONIA.WAD,135,percussion,Closed High-Hat,1,True,False,128,88
+PLUTONIA.WAD,136,percussion,High Floor Tom,1,True,False,128,19
+PLUTONIA.WAD,137,percussion,Pedal High Hat,1,True,False,128,88
+PLUTONIA.WAD,138,percussion,Low Tom,1,True,False,128,21
+PLUTONIA.WAD,139,percussion,Open High Hat,1,True,False,128,79
+PLUTONIA.WAD,140,percussion,Low-Mid Tom,1,True,False,128,26
+PLUTONIA.WAD,141,percussion,High-Mid Tom,1,True,False,128,28
+PLUTONIA.WAD,142,percussion,Crash Cymbal 1,1,True,False,128,60
+PLUTONIA.WAD,143,percussion,High Tom,1,True,False,128,32
+PLUTONIA.WAD,144,percussion,Ride Cymbal 1,1,True,False,128,60
+PLUTONIA.WAD,145,percussion,Chinses Cymbal,1,True,False,128,96
+PLUTONIA.WAD,146,percussion,Ride Bell,1,True,False,128,72
+PLUTONIA.WAD,147,percussion,Tambourine,1,True,False,128,79
+PLUTONIA.WAD,148,percussion,Splash Cymbal,1,True,False,128,69
+PLUTONIA.WAD,149,percussion,Cowbell,1,True,False,128,71
+PLUTONIA.WAD,150,percussion,Crash Cymbal 2,1,True,False,128,60
+PLUTONIA.WAD,151,percussion,Vibraslap,0,False,False,128,0
+PLUTONIA.WAD,152,percussion,Ride Cymbal 2,1,True,False,128,60
+PLUTONIA.WAD,153,percussion,High Bongo,1,True,False,128,60
+PLUTONIA.WAD,154,percussion,Low Bango,1,True,False,128,54
+PLUTONIA.WAD,155,percussion,Mute High Conga,1,True,False,128,72
+PLUTONIA.WAD,156,percussion,Open High Conga,1,True,False,128,67
+PLUTONIA.WAD,157,percussion,Low Conga,1,True,False,128,60
+PLUTONIA.WAD,158,percussion,High Timbale,1,True,False,128,55
+PLUTONIA.WAD,159,percussion,Low Timbale,1,True,False,128,48
+PLUTONIA.WAD,160,percussion,High Agogo,1,True,False,128,77
+PLUTONIA.WAD,161,percussion,Low Agogo,1,True,False,128,72
+PLUTONIA.WAD,162,percussion,Cabasa,1,True,False,128,88
+PLUTONIA.WAD,163,percussion,Maracas,0,False,False,128,0
+PLUTONIA.WAD,164,percussion,Short Whistle,1,True,False,128,49
+PLUTONIA.WAD,165,percussion,Long Whistle,1,True,False,128,49
+PLUTONIA.WAD,166,percussion,Short Guiro,1,True,False,128,49
+PLUTONIA.WAD,167,percussion,Long Guiro,1,True,False,128,49
+PLUTONIA.WAD,168,percussion,Claves,1,True,False,128,73
+PLUTONIA.WAD,169,percussion,High Wood Block,1,True,False,128,68
+PLUTONIA.WAD,170,percussion,Low Wood Block,1,True,False,128,61
+PLUTONIA.WAD,171,percussion,Mute Cuica,0,False,False,128,0
+PLUTONIA.WAD,172,percussion,Open Cuica,1,True,False,128,49
+PLUTONIA.WAD,173,percussion,Mute Triangle,1,True,False,128,90
+PLUTONIA.WAD,174,percussion,Open Triangle,1,True,False,128,90
+TNT.WAD,0,melodic,Acoustic Grand Piano,0,False,False,128,0
+TNT.WAD,1,melodic,Bright Acoustic Piano,0,False,False,128,0
+TNT.WAD,2,melodic,Electric Grand Piano,4,False,False,128,0
+TNT.WAD,3,melodic,Honky-tonk Piano,4,False,False,130,0
+TNT.WAD,4,melodic,Rhodes Paino,0,False,False,128,0
+TNT.WAD,5,melodic,Chorused Piano,4,False,False,128,0
+TNT.WAD,6,melodic,Harpsichord,0,False,False,128,0
+TNT.WAD,7,melodic,Clavinet,0,False,False,128,0
+TNT.WAD,8,melodic,Celesta,0,False,False,128,0
+TNT.WAD,9,melodic,* Glockenspiel,0,False,False,128,0
+TNT.WAD,10,melodic,* Music Box,0,False,False,128,0
+TNT.WAD,11,melodic,Vibraphone,0,False,False,128,0
+TNT.WAD,12,melodic,Marimba,0,False,False,128,0
+TNT.WAD,13,melodic,Xylophone,0,False,False,128,0
+TNT.WAD,14,melodic,* Tubular-bell,0,False,False,128,0
+TNT.WAD,15,melodic,* Dulcimer,0,False,False,128,0
+TNT.WAD,16,melodic,Hammond Organ,0,False,False,128,0
+TNT.WAD,17,melodic,Percussive Organ,0,False,False,128,0
+TNT.WAD,18,melodic,Rock Organ,4,False,False,138,0
+TNT.WAD,19,melodic,Church Organ,0,False,False,128,0
+TNT.WAD,20,melodic,Reed Organ,0,False,False,128,0
+TNT.WAD,21,melodic,Accordion,4,False,False,125,0
+TNT.WAD,22,melodic,Harmonica,0,False,False,128,0
+TNT.WAD,23,melodic,Tango Accordion,4,False,False,129,0
+TNT.WAD,24,melodic,Acoustic Guitar (nylon),0,False,False,128,0
+TNT.WAD,25,melodic,Acoustic Guitar (steel),0,False,False,128,0
+TNT.WAD,26,melodic,Electric Guitar (jazz),0,False,False,128,0
+TNT.WAD,27,melodic,* Electric Guitar (clean),0,False,False,128,0
+TNT.WAD,28,melodic,Electric Guitar (muted),0,False,False,128,0
+TNT.WAD,29,melodic,Overdriven Guitar,0,False,False,128,0
+TNT.WAD,30,melodic,Distortion Guitar,0,False,False,128,0
+TNT.WAD,31,melodic,* Guitar Harmonics,0,False,False,128,0
+TNT.WAD,32,melodic,Acoustic Bass,0,False,False,128,0
+TNT.WAD,33,melodic,Electric Bass (finger),0,False,False,128,0
+TNT.WAD,34,melodic,Electric Bass (pick),0,False,False,128,0
+TNT.WAD,35,melodic,Fretless Bass,4,False,False,126,0
+TNT.WAD,36,melodic,* Slap Bass 1,0,False,False,128,0
+TNT.WAD,37,melodic,Slap Bass 2,0,False,False,128,0
+TNT.WAD,38,melodic,Synth Bass 1,0,False,False,128,0
+TNT.WAD,39,melodic,Synth Bass 2,4,False,False,118,0
+TNT.WAD,40,melodic,Violin,0,False,False,128,0
+TNT.WAD,41,melodic,Viola,0,False,False,128,0
+TNT.WAD,42,melodic,Cello,0,False,False,128,0
+TNT.WAD,43,melodic,Contrabass,0,False,False,128,0
+TNT.WAD,44,melodic,Tremolo Strings,4,False,False,139,0
+TNT.WAD,45,melodic,Pizzicato Strings,0,False,False,128,0
+TNT.WAD,46,melodic,Orchestral Harp,0,False,False,128,0
+TNT.WAD,47,melodic,* Timpani,0,False,False,128,0
+TNT.WAD,48,melodic,String Ensemble 1,4,False,False,120,0
+TNT.WAD,49,melodic,String Ensemble 2,4,False,False,133,0
+TNT.WAD,50,melodic,Synth Strings 1,4,False,False,123,0
+TNT.WAD,51,melodic,Synth Strings 2,4,False,False,132,0
+TNT.WAD,52,melodic,Choir Aahs,4,False,False,138,0
+TNT.WAD,53,melodic,Voice Oohs,0,False,False,128,0
+TNT.WAD,54,melodic,Synth Voice,0,False,False,128,0
+TNT.WAD,55,melodic,Orchestra Hit,4,False,False,128,0
+TNT.WAD,56,melodic,Trumpet,0,False,False,128,0
+TNT.WAD,57,melodic,Trombone,0,False,False,128,0
+TNT.WAD,58,melodic,Tuba,0,False,False,128,0
+TNT.WAD,59,melodic,Muted Trumpet,0,False,False,128,0
+TNT.WAD,60,melodic,French Horn,4,False,False,129,0
+TNT.WAD,61,melodic,Brass Section,4,False,False,131,0
+TNT.WAD,62,melodic,Synth Brass 1,4,False,False,134,0
+TNT.WAD,63,melodic,Synth Bass 2,4,False,False,134,0
+TNT.WAD,64,melodic,Soprano Sax,0,False,False,128,0
+TNT.WAD,65,melodic,Alto Sax,2,False,True,128,0
+TNT.WAD,66,melodic,Tenor Sax,0,False,False,128,0
+TNT.WAD,67,melodic,Baritone Sax,0,False,False,128,0
+TNT.WAD,68,melodic,Oboe,0,False,False,128,0
+TNT.WAD,69,melodic,English Horn,0,False,False,128,0
+TNT.WAD,70,melodic,Bassoon,0,False,False,128,0
+TNT.WAD,71,melodic,Clarinet,0,False,False,128,0
+TNT.WAD,72,melodic,Piccolo,0,False,False,128,0
+TNT.WAD,73,melodic,Flute,0,False,False,128,0
+TNT.WAD,74,melodic,Recorder,0,False,False,128,0
+TNT.WAD,75,melodic,Pan Flute,0,False,False,128,0
+TNT.WAD,76,melodic,Bottle Blow,0,False,False,128,0
+TNT.WAD,77,melodic,* Shakuhachi,0,False,False,128,0
+TNT.WAD,78,melodic,Whistle,0,False,False,128,0
+TNT.WAD,79,melodic,Ocarina,0,False,False,128,0
+TNT.WAD,80,melodic,Lead 1 (square),4,False,False,130,0
+TNT.WAD,81,melodic,Lead 2 (sawtooth),4,False,False,127,0
+TNT.WAD,82,melodic,Lead 3 (calliope),0,False,False,128,0
+TNT.WAD,83,melodic,Lead 4 (chiffer),4,False,False,130,0
+TNT.WAD,84,melodic,Lead 5 (charang),0,False,False,128,0
+TNT.WAD,85,melodic,Lead 6 (voice),4,False,False,122,0
+TNT.WAD,86,melodic,Lead 7 (5th sawtooth),4,False,False,125,0
+TNT.WAD,87,melodic,Lead 8 (bass & lead),0,False,False,128,0
+TNT.WAD,88,melodic,* Lead 8 (bass & lead),0,False,False,128,0
+TNT.WAD,89,melodic,Pad 2 (warm),4,False,False,130,0
+TNT.WAD,90,melodic,Pad 3 (polysynth),4,False,False,130,0
+TNT.WAD,91,melodic,Pad 4 (choir),4,False,False,139,0
+TNT.WAD,92,melodic,Pad 5 (bowed glass),0,False,False,128,0
+TNT.WAD,93,melodic,Pad 6 (metal),0,False,False,128,0
+TNT.WAD,94,melodic,Pad 7 (halo),4,False,False,126,0
+TNT.WAD,95,melodic,Pad 8 (sweep),0,False,False,128,0
+TNT.WAD,96,melodic,FX 1 (rain),0,False,False,128,0
+TNT.WAD,97,melodic,FX 2 (soundtrack),4,False,False,136,0
+TNT.WAD,98,melodic,* FX 3 (crystal),0,False,False,128,0
+TNT.WAD,99,melodic,FX 4 (atmosphere),4,False,False,126,0
+TNT.WAD,100,melodic,FX 5 (brightness),4,False,False,116,0
+TNT.WAD,101,melodic,FX 6 (goblin),0,False,False,128,0
+TNT.WAD,102,melodic,FX 7 (echo drops),0,False,False,128,0
+TNT.WAD,103,melodic,* FX 8 (star-theme),0,False,False,128,0
+TNT.WAD,104,melodic,Sitar,0,False,False,128,0
+TNT.WAD,105,melodic,Banjo,0,False,False,128,0
+TNT.WAD,106,melodic,Shamisen,4,False,False,128,0
+TNT.WAD,107,melodic,Koto,0,False,False,128,0
+TNT.WAD,108,melodic,Kalimba,0,False,False,128,0
+TNT.WAD,109,melodic,Bag Pipe,0,False,False,128,0
+TNT.WAD,110,melodic,Fiddle,0,False,False,128,0
+TNT.WAD,111,melodic,Shanai,0,False,False,128,0
+TNT.WAD,112,melodic,Tinkle Bell,0,False,False,128,0
+TNT.WAD,113,melodic,Agogo,0,False,False,128,0
+TNT.WAD,114,melodic,Steel Drums,0,False,False,128,0
+TNT.WAD,115,melodic,Woodblock,0,False,False,128,0
+TNT.WAD,116,melodic,Taiko Drum,0,False,False,128,0
+TNT.WAD,117,melodic,Melodic Tom,0,False,False,128,0
+TNT.WAD,118,melodic,Synth Drum,0,False,False,128,0
+TNT.WAD,119,melodic,Reverse Cymbal,0,False,False,128,0
+TNT.WAD,120,melodic,Guitar Fret Noise,0,False,False,128,0
+TNT.WAD,121,melodic,Breath Noise,0,False,False,128,0
+TNT.WAD,122,melodic,Seashore,0,False,False,128,0
+TNT.WAD,123,melodic,Bird Tweet,0,False,False,128,0
+TNT.WAD,124,melodic,Telephone Ring,0,False,False,128,0
+TNT.WAD,125,melodic,Helicopter,1,True,False,128,17
+TNT.WAD,126,melodic,Applause,1,True,False,128,65
+TNT.WAD,127,melodic,Gun Shot,0,False,False,128,0
+TNT.WAD,128,percussion,Acoustic Bass Drum,1,True,False,128,38
+TNT.WAD,129,percussion,Acoustic Bass Drum,1,True,False,128,25
+TNT.WAD,130,percussion,Slide Stick,1,True,False,128,83
+TNT.WAD,131,percussion,Acoustic Snare,1,True,False,128,32
+TNT.WAD,132,percussion,Hand Clap,1,True,False,128,60
+TNT.WAD,133,percussion,Electric Snare,5,True,False,128,36
+TNT.WAD,134,percussion,Low Floor Tom,1,True,False,128,15
+TNT.WAD,135,percussion,Closed High-Hat,1,True,False,128,88
+TNT.WAD,136,percussion,High Floor Tom,1,True,False,128,19
+TNT.WAD,137,percussion,Pedal High Hat,1,True,False,128,88
+TNT.WAD,138,percussion,Low Tom,1,True,False,128,21
+TNT.WAD,139,percussion,Open High Hat,1,True,False,128,79
+TNT.WAD,140,percussion,Low-Mid Tom,1,True,False,128,26
+TNT.WAD,141,percussion,High-Mid Tom,1,True,False,128,28
+TNT.WAD,142,percussion,Crash Cymbal 1,1,True,False,128,60
+TNT.WAD,143,percussion,High Tom,1,True,False,128,32
+TNT.WAD,144,percussion,Ride Cymbal 1,1,True,False,128,60
+TNT.WAD,145,percussion,Chinses Cymbal,1,True,False,128,96
+TNT.WAD,146,percussion,Ride Bell,1,True,False,128,72
+TNT.WAD,147,percussion,Tambourine,1,True,False,128,79
+TNT.WAD,148,percussion,Splash Cymbal,1,True,False,128,69
+TNT.WAD,149,percussion,Cowbell,1,True,False,128,71
+TNT.WAD,150,percussion,Crash Cymbal 2,1,True,False,128,60
+TNT.WAD,151,percussion,Vibraslap,0,False,False,128,0
+TNT.WAD,152,percussion,Ride Cymbal 2,1,True,False,128,60
+TNT.WAD,153,percussion,High Bongo,1,True,False,128,60
+TNT.WAD,154,percussion,Low Bango,1,True,False,128,54
+TNT.WAD,155,percussion,Mute High Conga,1,True,False,128,72
+TNT.WAD,156,percussion,Open High Conga,1,True,False,128,67
+TNT.WAD,157,percussion,Low Conga,1,True,False,128,60
+TNT.WAD,158,percussion,High Timbale,1,True,False,128,55
+TNT.WAD,159,percussion,Low Timbale,1,True,False,128,48
+TNT.WAD,160,percussion,High Agogo,1,True,False,128,77
+TNT.WAD,161,percussion,Low Agogo,1,True,False,128,72
+TNT.WAD,162,percussion,Cabasa,1,True,False,128,88
+TNT.WAD,163,percussion,Maracas,0,False,False,128,0
+TNT.WAD,164,percussion,Short Whistle,1,True,False,128,49
+TNT.WAD,165,percussion,Long Whistle,1,True,False,128,49
+TNT.WAD,166,percussion,Short Guiro,1,True,False,128,49
+TNT.WAD,167,percussion,Long Guiro,1,True,False,128,49
+TNT.WAD,168,percussion,Claves,1,True,False,128,73
+TNT.WAD,169,percussion,High Wood Block,1,True,False,128,68
+TNT.WAD,170,percussion,Low Wood Block,1,True,False,128,61
+TNT.WAD,171,percussion,Mute Cuica,0,False,False,128,0
+TNT.WAD,172,percussion,Open Cuica,1,True,False,128,49
+TNT.WAD,173,percussion,Mute Triangle,1,True,False,128,90
+TNT.WAD,174,percussion,Open Triangle,1,True,False,128,90

@@ -1,0 +1,13 @@
+wad,type,lumps,has_s_start_end,has_ss_start_end,has_playpal,has_colormap,has_tranmap
+BETRAY.WAD,PWAD,11,0,0,0,0,0
+DOOM.WAD,IWAD,2306,1,0,1,1,0
+DOOM2.WAD,IWAD,2919,1,0,1,1,0
+NERVE.WAD,PWAD,108,0,0,0,0,0
+PLUTONIA.WAD,IWAD,2984,1,0,1,1,0
+SIGIL_II_V1_0.WAD,PWAD,171,0,0,0,0,0
+SIGIL_v1_21.wad,PWAD,146,0,0,0,0,0
+TNT.WAD,IWAD,3101,1,0,1,1,0
+TNT31.WAD,PWAD,11,0,0,0,0,0
+id1-res.wad,PWAD,2206,0,1,0,0,0
+id1-weap.wad,PWAD,6,0,0,0,0,0
+id1.wad,PWAD,2450,0,1,0,0,0
