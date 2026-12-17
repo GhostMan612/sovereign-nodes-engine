@@ -69,7 +69,7 @@ object Walk {
         SovereignContent.registerInto(it)
     }
 
-    fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null): Outcome {
+    fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null, eyes: EyesRecorder? = null): Outcome {
         val wad = when (val r = WadParser.parse(wadBytes)) {
             is WadResult.Err -> return Outcome.Err("WAD parse error: ${r.error}")
             is WadResult.Ok -> r.wad
@@ -89,10 +89,12 @@ object Walk {
         val pngs = LinkedHashMap<String, ByteArray>()
         val log = StringBuilder()
 
+        eyes?.onTic(sim, map, graphics, TicCmd.EMPTY) // tic-0 capture
         val audioFrames = mutableListOf<FloatArray>()
         fun step(cmd: TicCmd) {
             cmds += cmd.clamped()
             sim.tick(cmd)
+            eyes?.onTic(sim, map, graphics, cmd)
             if (audio != null) {
                 // M5 cosmetic: drain events + render one tic of audio
                 // (44100/35 = 1260 frames). Never feeds back into sim.
@@ -250,6 +252,7 @@ object Walk {
                 else -> return err("unknown directive '${parts[0]}'")
             }
         }
+        eyes?.force(sim, map, graphics, "end")
         log.appendLine(
             "end tic=${sim.tic} x=${"%.1f".format(sim.xUnits)} y=${"%.1f".format(sim.yUnits)} " +
                 "z=${"%.1f".format(sim.zUnits)} levelComplete=${sim.levelComplete} " +
@@ -307,13 +310,16 @@ object Walk {
 
 fun walkMain(args: Array<String>) {
     if (args.size < 5) {
-        println("usage: tools-wad walk <file.wad> <map> <script.txt> <outdir>")
+        println("usage: tools-wad walk <file.wad> <map> <script.txt> <outdir> [--eyes-every N] [--eyes-out dir]")
         return
     }
     val wadBytes = File(args[1]).readBytes()
     val script = File(args[3]).readText()
     val outDir = File(args[4]).apply { mkdirs() }
-    when (val outcome = Walk.walk(wadBytes, args[2], script)) {
+    val eyesEvery = args.toList().windowed(2).firstOrNull { it[0] == "--eyes-every" }
+        ?.get(1)?.toIntOrNull() ?: 0
+    val eyes = if (eyesEvery > 0) EyesRecorder(eyesEvery) else null
+    when (val outcome = Walk.walk(wadBytes, args[2], script, eyes = eyes)) {
         is Walk.Outcome.Err -> println("ERROR: ${outcome.message}")
         is Walk.Outcome.Ok -> {
             val result = outcome.result
@@ -322,6 +328,12 @@ fun walkMain(args: Array<String>) {
             val stream = TicStream.encode(42, result.cmds, result.skill)
             File(outDir, "walk.sntc").writeBytes(stream)
             val replayHash = Walk.replay(wadBytes, args[2], stream)
+            if (eyes != null) {
+                val eyesDir = File(args.toList().windowed(2).firstOrNull { it[0] == "--eyes-out" }
+                    ?.get(1) ?: File(outDir, "eyes").path)
+                Eyes.writeSession(eyesDir, eyes.captures)
+                println("eyes: ${eyes.captures.size} captures, ${eyes.stuck.events} stuck events -> $eyesDir")
+            }
             println(result.log.trim())
             println("events: ${result.events}")
             println("replay stateSha256=$replayHash match=${replayHash == result.finalStateHash}")

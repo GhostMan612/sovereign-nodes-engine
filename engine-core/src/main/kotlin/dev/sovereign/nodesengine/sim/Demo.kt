@@ -291,6 +291,10 @@ object DemoCorpus {
         checkpointEvery: Int = 35,
         seed: Int = 0,
         isolation: DemoIsolation = DemoIsolation.FULL,
+        /** Diagnostic observer (agent eyes): called after each tic
+         *  with (sim, tic, cmd). Default null = bit-identical run;
+         *  observers must not mutate the sim. */
+        observer: ((Simulator, Int, TicCmd) -> Unit)? = null,
     ): Report {
         val sim = Simulator(
             map, registries, seed = seed, skill = demo.header.skill,
@@ -332,6 +336,7 @@ object DemoCorpus {
             val px = sim.xRaw; val py = sim.yRaw
             val eventsBefore = sim.events.size
             sim.tick(cmd)
+            observer?.invoke(sim, i + 1, cmd)
             val tic = i + 1
             // Use press edge: did a special/locked door answer?
             if (cmd.use && !prevUse && useEvents.size < 24) {

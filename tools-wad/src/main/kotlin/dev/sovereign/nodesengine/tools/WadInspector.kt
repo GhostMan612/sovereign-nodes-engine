@@ -58,6 +58,10 @@ fun main(args: Array<String>) {
         demoMain(args)
         return
     }
+    if (args.isNotEmpty() && args[0] == "audit") {
+        auditMain(args)
+        return
+    }
     if (args.isNotEmpty() && args[0] == "audio") {
         audioMain(args)
         return
@@ -73,6 +77,8 @@ fun main(args: Array<String>) {
         println("       tools-wad view <file.wad> <map>   (desktop dev viewer)")
         println("       tools-wad campaign <file.wad> <script.txt> <outdir>")
         println("       tools-wad audio <file.wad> <map> <script.txt> <outdir>")
+        println("       tools-wad demo <file.wad> [--eyes-every N] [--eyes-out dir] [DEMO1 ...]")
+        println("       tools-wad audit <file.wad> [MAP ...]   (linedef texture-visibility audit)")
         return
     }
     for (path in args) {
