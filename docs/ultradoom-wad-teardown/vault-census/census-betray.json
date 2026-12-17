@@ -1,0 +1,155 @@
+[
+ {
+  "wad": "BETRAY.WAD",
+  "wad_kind": "PWAD",
+  "map": "MAP01",
+  "lumps_present": "BLOCKMAP;LINEDEFS;NODES;REJECT;SECTORS;SEGS;SIDEDEFS;SSECTORS;THINGS;VERTEXES",
+  "udmf_textmap": 0,
+  "sectors": 125,
+  "linedefs": 589,
+  "sidedefs": 841,
+  "vertexes": 741,
+  "things": 296,
+  "reject_bytes": 1954,
+  "reject_present": 1,
+  "blockmap_bytes": 7202,
+  "blockmap_present": 1,
+  "behavior_present": 0,
+  "secrets": 3,
+  "exit_normal_lines": 4,
+  "exit_secret_lines": 0,
+  "exit_detail": "S1_exit=4",
+  "monsters_easy": 95,
+  "monsters_combat_easy": 95,
+  "monster_hp_easy": 12870,
+  "monster_hp_combat_easy": 12870,
+  "monsters_medium": 95,
+  "monsters_combat_medium": 95,
+  "monster_hp_medium": 12870,
+  "monster_hp_combat_medium": 12870,
+  "monsters_hard": 96,
+  "monsters_combat_hard": 96,
+  "monster_hp_hard": 12890,
+  "monster_hp_combat_hard": 12890,
+  "monsters_mp_only": 5,
+  "monsters_ambush_hard": 0,
+  "things_mp_only": 5,
+  "player_starts": 4,
+  "dm_starts": 8,
+  "barrels": 39,
+  "keys_total": 3,
+  "keys_present": "blue_card=1;red_card=1;yellow_card=1",
+  "weapons_total": 10,
+  "weapons_present": "bfg9000=1;chainsaw=2;plasma_gun=1;rocket_launcher=3;super_shotgun=3",
+  "ammo_bullets_units": 150,
+  "ammo_bullets_units_hard": 150,
+  "ammo_shells_units": 72,
+  "ammo_shells_units_hard": 72,
+  "ammo_rockets_units": 57,
+  "ammo_rockets_units_hard": 57,
+  "ammo_cells_units": 3000,
+  "ammo_cells_units_hard": 3000,
+  "ammo_fuel_units": 0,
+  "ammo_fuel_units_hard": 0,
+  "health_points_placed": 1060,
+  "health_points_hard": 1060,
+  "armor_pickups_total": 7,
+  "powerups_total": 4,
+  "powerups_present": "backpack=1;blur_artifact=1;light_visor=1;megasphere=1",
+  "hp_per_health_point_hard": 12.16,
+  "_detail": {
+   "monsters_by_type": {
+    "easy": {
+     "arachnotron": 1,
+     "arch_vile": 2,
+     "cacodemon": 5,
+     "chaingunner": 8,
+     "demon": 7,
+     "hell_knight": 4,
+     "imp": 10,
+     "mancubus": 2,
+     "pain_elemental": 4,
+     "revenant": 2,
+     "shotgun_guy": 24,
+     "wolfenstein_ss": 4,
+     "zombieman": 22
+    },
+    "medium": {
+     "arachnotron": 1,
+     "arch_vile": 2,
+     "cacodemon": 5,
+     "chaingunner": 8,
+     "demon": 7,
+     "hell_knight": 4,
+     "imp": 10,
+     "mancubus": 2,
+     "pain_elemental": 4,
+     "revenant": 2,
+     "shotgun_guy": 24,
+     "wolfenstein_ss": 4,
+     "zombieman": 22
+    },
+    "hard": {
+     "arachnotron": 1,
+     "arch_vile": 2,
+     "cacodemon": 5,
+     "chaingunner": 8,
+     "demon": 7,
+     "hell_knight": 4,
+     "imp": 10,
+     "mancubus": 2,
+     "pain_elemental": 4,
+     "revenant": 2,
+     "shotgun_guy": 24,
+     "wolfenstein_ss": 4,
+     "zombieman": 23
+    }
+   },
+   "weapons": {
+    "bfg9000": 1,
+    "chainsaw": 2,
+    "plasma_gun": 1,
+    "rocket_launcher": 3,
+    "super_shotgun": 3
+   },
+   "ammo_pickups": {
+    "bullets": 3,
+    "cells": 30,
+    "rockets": 13,
+    "shells": 6
+   },
+   "health_pickups": {
+    "medikit": 38,
+    "stimpack": 11
+   },
+   "armor_pickups": {
+    "armor_bonus": 5,
+    "blue_armor": 1,
+    "green_armor": 1
+   },
+   "powerups": {
+    "backpack": 1,
+    "blur_artifact": 1,
+    "light_visor": 1,
+    "megasphere": 1
+   },
+   "keys": {
+    "blue_card": 1,
+    "red_card": 1,
+    "yellow_card": 1
+   },
+   "keys_hard": {
+    "blue_card": 1,
+    "red_card": 1,
+    "yellow_card": 1
+   },
+   "weapons_hard": {
+    "bfg9000": 1,
+    "chainsaw": 2,
+    "plasma_gun": 1,
+    "rocket_launcher": 3,
+    "super_shotgun": 3
+   }
+  }
+ }
+]

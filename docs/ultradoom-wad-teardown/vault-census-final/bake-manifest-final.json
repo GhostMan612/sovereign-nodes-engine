@@ -1,0 +1,134 @@
+{
+ "generated": "2026-12-16",
+ "coverage_maps_verified": 196,
+ "coverage_total": 196,
+ "missing": [],
+ "bonus_not_in_196": [
+  "BETRAY.WAD MAP01",
+  "TNT31.WAD MAP31 fix duplicate",
+  "id1.wad MAP99 test map"
+ ],
+ "legacy_dependency_verdict": "id1.wad is self-contained for campaign bake (maps+music+textures/flats/sprites/SFX/control); id1-res/id1-weap content already inside id1.wad; id24res/id1-mus/id1-tex not needed; iddm1 deathmatch only, not campaign. GAMECONF iwad=doom2.wad.",
+ "legacy_overlap": {
+  "id1-res.wad": {
+   "lumps": 2206,
+   "unique_names": 2204,
+   "identical_in_id1": 2199,
+   "differ_in_id1": [
+    "CREDITS",
+    "DECOHACK",
+    "DEHACKED",
+    "WADINFO",
+    "__VER__"
+   ],
+   "only_in_file": []
+  },
+  "id1-weap.wad": {
+   "lumps": 6,
+   "unique_names": 6,
+   "identical_in_id1": 3,
+   "differ_in_id1": [
+    "CREDITS",
+    "WADINFO",
+    "__VER__"
+   ],
+   "only_in_file": []
+  }
+ },
+ "legacy_census_correction": {
+  "monsters_hard_added": 981,
+  "hp_hard_added": 375900
+ },
+ "files": [
+  {
+   "name": "BETRAY.WAD",
+   "size": 77007,
+   "md5": "2bb99c282627b58ef3c753a9544255b9",
+   "sha256": "baf72c38f40311dbc78fd84927ac96dc8453f86cbeca86ab563d12df2573cb73"
+  },
+  {
+   "name": "DOOM.WAD",
+   "size": 12408292,
+   "md5": "c4fe9fd920207691a9f493668e0a2083",
+   "sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f"
+  },
+  {
+   "name": "DOOM2.WAD",
+   "size": 14599800,
+   "md5": "4c3db5f23b145fccd24c9b84aba3b7dd",
+   "sha256": "613e5742affa6795b638dd80b008403e2c725bac9ee567b4eff124a1e44696dc"
+  },
+  {
+   "name": "MASTERLEVELS.WAD",
+   "size": 3479715,
+   "md5": "84cb8640f599c4a17c8eb526f90d2b7a",
+   "sha256": "458bbd4e43425b1fdb882a51b23224abaf5e6713a7bfcdc19830bd4196f402f5"
+  },
+  {
+   "name": "NERVE.WAD",
+   "size": 3819855,
+   "md5": "967d5ae23daf45196212ae1b605da3b0",
+   "sha256": "2d234de8700ee403375fda278e50ea17739b36703b3316e0429b05aca4458fa9"
+  },
+  {
+   "name": "PLUTONIA.WAD",
+   "size": 17417800,
+   "md5": "b77ca6a809c4fae086162dad8e7a1335",
+   "sha256": "569721b81bedc1803c8005c3120418cd16bf930de469a4c344d253c53a64fbc3"
+  },
+  {
+   "name": "SIGIL_II_V1_0.WAD",
+   "size": 5632323,
+   "md5": "d0442f5a75f2faef3405c09a0c3acc58",
+   "sha256": "9cadd239ea960ad40eeb655757941313cc8cb4f5f1c07a701ac986be4710a359"
+  },
+  {
+   "name": "SIGIL_v1_21.wad",
+   "size": 4640210,
+   "md5": "743d6323cb2b9be24c258ff0fc350883",
+   "sha256": "8aabb1fb729f8a9a4ed9316d8f42dd57ebe2dfdc70fc1416e66a6cd43eb61de9"
+  },
+  {
+   "name": "TNT.WAD",
+   "size": 18222568,
+   "md5": "be626c12b7c9d94b1dfb9c327566b4ff",
+   "sha256": "6183b28a225e3e9494beaad74f4b1c3459e953c637a0e3f40fa3ac9eabe79a47"
+  },
+  {
+   "name": "TNT31.WAD",
+   "size": 282000,
+   "md5": "7a77ee148fd9ee5bc599356218f6f6b5",
+   "sha256": "75545a6e9b8e5459749a0552675d53ca0e99222f1b9fadeb82de595122f659cd"
+  },
+  {
+   "name": "id1-res.wad",
+   "size": 18263585,
+   "md5": "b6b2370ae8733aaf1377b0ef12351572",
+   "sha256": "04f55904a595359ed888d1adf38962a4dc2e6ba95b2eebf240516218a04be78b"
+  },
+  {
+   "name": "id1-weap.wad",
+   "size": 123775,
+   "md5": "b50da800b17db51fa06b5191becad82d",
+   "sha256": "27ff50234101e4de3c2b2384858e8db5d652d93e695698d61c115e1e4691bca6"
+  },
+  {
+   "name": "id1.wad",
+   "size": 34793603,
+   "md5": "681bcea18c1286e8b9986c335034bdd1",
+   "sha256": "369e0ef508b359a0b72dc9dfc33627f914b8684d474b1f405169a7baa522fb64"
+  },
+  {
+   "name": "psxload.pk3",
+   "size": 291,
+   "md5": "03e21568433a9c3706b65db8d6d0d142",
+   "sha256": "99f8d82323f4c9c953d3d9ed99520c6e695e3ac213c7cf09c5e141a1ff1fb0be"
+  },
+  {
+   "name": "psxtcmus.pk3",
+   "size": 80247802,
+   "md5": "97e2808b2fb3937487379bab1f2cb911",
+   "sha256": "8718a34aee101fd8eb94e6b1ac1dfb79c2589c42ee552dbbc181196246b94030"
+  }
+ ]
+}

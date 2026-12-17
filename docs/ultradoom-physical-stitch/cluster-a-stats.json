@@ -1,0 +1,111 @@
+{
+ "cluster": "A E1M1+E1M2+E1M3 physical stitch prototype",
+ "src": {
+  "E1M1": {
+   "sectors": 88,
+   "linedefs": 486,
+   "things": 143,
+   "offset": [
+    768,
+    4864
+   ]
+  },
+  "E1M2": {
+   "sectors": 200,
+   "linedefs": 1033,
+   "things": 262,
+   "offset": [
+    7840,
+    1152
+   ]
+  },
+  "E1M3": {
+   "sectors": 177,
+   "linedefs": 1026,
+   "things": 380,
+   "offset": [
+    14208,
+    3408
+   ]
+  }
+ },
+ "connective_sectors": 26,
+ "sectors": 491,
+ "linedefs": 2626,
+ "sidedefs": 3435,
+ "vertexes": 2498,
+ "segs": 3922,
+ "subsectors": 1062,
+ "nodes": 1061,
+ "things": 785,
+ "dropped_internal_segments": 108,
+ "bbox": {
+  "minx": 0,
+  "miny": -384,
+  "maxx": 15520,
+  "maxy": 4288,
+  "width": 15520,
+  "height": 4672
+ },
+ "blockmap": {
+  "cols": 122,
+  "rows": 37,
+  "cells": 4514,
+  "words": 18806,
+  "max_offset_words": 18802
+ },
+ "reject": {
+  "bytes": 30136,
+  "rejected_pairs": 178052,
+  "total_pairs": 241081
+ },
+ "ceilings": {
+  "linedefs_pct": 8.0,
+  "segs_pct": 12.0,
+  "sidedefs_pct": 10.5,
+  "vertexes_pct": 7.6,
+  "sectors_pct": 1.5
+ },
+ "pwad": {
+  "bytes": 319378,
+  "sha256": "79913a3c44ba3f39a2ada715c7c2fc076499f2ab7376076cb9ff928e9d84c734"
+ },
+ "merged": {
+  "bytes": 12669967,
+  "sha256": "f9c857eeb22a6c094a9b63363e9773f4394ba2b4987c5404f92b048970b3b014"
+ },
+ "key_points": {
+  "e1m1_start": [
+   1824,
+   1248
+  ],
+  "e1m1_exit": [
+   3680,
+   96
+  ],
+  "e1m2_start": [
+   7808,
+   912
+  ],
+  "e1m2_exit": [
+   7584,
+   3520
+  ],
+  "e1m3_start": [
+   12736,
+   64
+  ],
+  "vista_window": {
+   "x": [
+    10240,
+    11072
+   ],
+   "y": [
+    1152,
+    1664
+   ],
+   "sill": 128,
+   "lintel": 320
+  }
+ }
+}
