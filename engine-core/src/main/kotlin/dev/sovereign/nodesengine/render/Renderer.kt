@@ -344,7 +344,12 @@ object Renderer {
                         val openingBottom = min(frontFloorY, backFloorY)
                         topClipArr[x - x1] = openingTop
                         bottomClipArr[x - x1] = openingBottom - 1
-                        if (back.ceilingHeight < front.ceilingHeight) {
+                        // "-" upper/lower = no texture authored for that
+                        // strip (open air above a crate, etc.): draw
+                        // nothing, never the missing-texture checker.
+                        if (back.ceilingHeight < front.ceilingHeight &&
+                            sidedef.upperTexture.isNotEmpty() && sidedef.upperTexture != "-"
+                        ) {
                             val tex = gfx.texture(sidedef.upperTexture)
                             val vTop = if (line.upperUnpegged) {
                                 (front.ceilingHeight - back.ceilingHeight - tex.height).toDouble()
@@ -356,7 +361,9 @@ object Renderer {
                                 colormapName = front.colormapName,
                             )
                         }
-                        if (back.floorHeight > front.floorHeight) {
+                        if (back.floorHeight > front.floorHeight &&
+                            sidedef.lowerTexture.isNotEmpty() && sidedef.lowerTexture != "-"
+                        ) {
                             val tex = gfx.texture(sidedef.lowerTexture)
                             // Lower texture bottom anchored to front floor
                             // unless lower-unpegged (top anchored to back floor).

@@ -205,7 +205,12 @@ object SyntheticMapWad {
      * floor32/sky. Divider x=128 two-sided with lower + masked middle.
      * Imp at (256,0) facing west (angle 180).
      */
-    fun step(): ByteArray {
+    fun step(
+        middleTexture: String = "MASKTEX",
+        upperTexture: String = "-",
+        eastCeiling: Int = 128,
+        eastCeilFlat: String = "F_SKY1",
+    ): ByteArray {
         // v0(-128,128) v1(128,128) v2(384,128) v3(384,-128) v4(128,-128) v5(-128,-128)
         val vertexes = listOf(
             -128 to 128, 128 to 128, 384 to 128, 384 to -128, 128 to -128, -128 to -128,
@@ -220,14 +225,14 @@ object SyntheticMapWad {
             Line(1, 2, 0, side0 = 7), // east north
         )
         val sides = listOf(
-            Side(lower = "WALLTEX", middle = "MASKTEX", sector = 0),
-            Side(lower = "WALLTEX", middle = "MASKTEX", sector = 1),
+            Side(upper = upperTexture, lower = "WALLTEX", middle = middleTexture, sector = 0),
+            Side(upper = upperTexture, lower = "WALLTEX", middle = middleTexture, sector = 1),
             Side(sector = 0), Side(sector = 0), Side(sector = 0),
             Side(sector = 1), Side(sector = 1), Side(sector = 1),
         )
         val sectors = listOf(
             Sect(0, 128),
-            Sect(32, 128, ceilFlat = "F_SKY1"),
+            Sect(32, eastCeiling, ceilFlat = eastCeilFlat),
         )
         // Segs: west subsector (divider side0 + west walls), east subsector
         // (divider reversed side1 + east walls).

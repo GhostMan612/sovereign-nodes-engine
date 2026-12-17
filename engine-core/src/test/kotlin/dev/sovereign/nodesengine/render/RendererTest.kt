@@ -59,6 +59,25 @@ class RendererTest {
     }
 
     @Test
+    fun `doorway opening with no middle texture is see-through`() {
+        // Regression (UD01 start doorway, Glenn 16 Dec): a two-sided
+        // opening authored middle="-" must show the room beyond, not a
+        // wall. East ceiling lower than west also exercises the upper
+        // strip: upper="-" draws nothing (no checker), sprite visible.
+        val fb = render(
+            SyntheticMapWad.step(middleTexture = "-", eastCeiling = 96, eastCeilFlat = "CEIL1")
+        )
+        assertTrue(
+            (140..180).any { x -> (70..130).any { y -> fb[x, y] == 90 } },
+            "sprite visible through doorway opening",
+        )
+        assertTrue(
+            (0 until 320).none { x -> (0 until 200).any { y -> fb[x, y] == 0xF8 } },
+            "no missing-texture checker for '-' upper strip",
+        )
+    }
+
+    @Test
     fun `lower unpegged changes wall texture anchoring`() {
         val pegged = render(SyntheticMapWad.room(ceiling = 96))
         val unpegged = render(SyntheticMapWad.room(ceiling = 96, eastFlags = 0x0010))
