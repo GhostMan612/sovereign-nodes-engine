@@ -1,0 +1,4 @@
+namespace,id1_count,id1_bytes,doom2_count,doom2_bytes,common_names,common_identical,only_id1,only_doom2,common_name_list
+sprite,479,1367592,1381,3750270,0,0,479,1381,
+flat,273,1118208,147,602112,6,6,267,141,BLOOD1 BLOOD2 BLOOD3 NUKAGE1 NUKAGE2 NUKAGE3
+patch,1389,14890819,470,4202576,2,0,1387,467,AGB128_1 TTALL1_2

@@ -1,0 +1,54 @@
+{
+ "wad": "DOOM.WAD",
+ "wad_bytes": 12408292,
+ "wad_kind": "IWAD",
+ "lumps_total": 2306,
+ "wad_sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f",
+ "audio_entries": 291,
+ "audio_unique_names": 168,
+ "duplicate_entries": 123,
+ "all_duplicates_hash_identical": true,
+ "music": {
+  "entries": 45,
+  "unique": 32,
+  "unique_bytes": 608128,
+  "entry_bytes": 853307,
+  "e4_lumps": [],
+  "duration_s_min": 6.857,
+  "duration_s_max": 272.0,
+  "map_track_duration_s_total": 3905.53
+ },
+ "sfx_ds": {
+  "entries": 122,
+  "unique": 67,
+  "unique_bytes": 687489,
+  "entry_bytes": 1222616,
+  "sample_rates": [
+   11025,
+   22050
+  ],
+  "dmx_formats": [
+   3
+  ],
+  "all_size_checks_ok": true,
+  "total_duration_s": 61.609
+ },
+ "sfx_dp": {
+  "entries": 122,
+  "unique": 67,
+  "unique_bytes": 4114,
+  "mirrors_ds": true
+ },
+ "bank": {
+  "GENMIDI": 11908,
+  "DMXGUS": 5342
+ },
+ "sfx_by_category": {
+  "door": 4,
+  "monster": 31,
+  "pickup": 4,
+  "player_ui": 6,
+  "weapon": 14,
+  "world": 8
+ }
+}

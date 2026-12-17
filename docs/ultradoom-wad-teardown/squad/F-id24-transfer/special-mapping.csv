@@ -1,0 +1,52 @@
+special,trigger,description,e1_e4_disposition
+2048,Always,Offset target floor texture by line direction.,Seam-chamber texture alignment only; never in transferred maps
+2049,Always,Offset target ceiling texture by line direction.,Seam-chamber texture alignment only; never in transferred maps
+2050,Always,Offset target floor and ceiling texture by line direction.,Seam-chamber texture alignment only; never in transferred maps
+2051,Always,Rotate target floor texture by line angle.,Seam-chamber texture alignment only; never in transferred maps
+2052,Always,Rotate target ceiling texture by line angle.,Seam-chamber texture alignment only; never in transferred maps
+2053,Always,Rotate target floor and ceiling texture by line angle.,Seam-chamber texture alignment only; never in transferred maps
+2054,Always,Offset then rotate target floor texture by line direction and angle.,Seam-chamber texture alignment only; never in transferred maps
+2055,Always,Offset then rotate target ceiling texture by line direction and angle.,Seam-chamber texture alignment only; never in transferred maps
+2056,Always,Offset then rotate target floor and ceiilng texture by line direction and angle.,Seam-chamber texture alignment only; never in transferred maps
+2057,W1,Change music and make it loop only if a track is defined.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2058,WR,Change music and make it loop only if a track is defined.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2059,S1,Change music and make it loop only if a track is defined.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2060,SR,Change music and make it loop only if a track is defined.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2061,G1,Change music and make it loop only if a track is defined.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2062,GR,Change music and make it loop only if a track is defined.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2063,W1,Change music and make it play only once and stop all music after.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2064,WR,Change music and make it play only once and stop all music after.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2065,S1,Change music and make it play only once and stop all music after.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2066,SR,Change music and make it play only once and stop all music after.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2067,G1,Change music and make it play only once and stop all music after.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2068,GR,Change music and make it play only once and stop all music after.,Seam music change candidate (upper=front/lower=back lump name); director/dynamic deck remains engine-side
+2069,W1,Exit to the next map and reset inventory.,REJECT for Operation flow (wipes carryover; toll is engine-side). Pistol-start bridge use = Glenn call
+2070,S1,Exit to the next map and reset inventory.,REJECT for Operation flow (wipes carryover; toll is engine-side). Pistol-start bridge use = Glenn call
+2071,G1,Exit to the next map and reset inventory.,REJECT for Operation flow (wipes carryover; toll is engine-side). Pistol-start bridge use = Glenn call
+2072,W1,Exit to the secret map and reset inventory.,REJECT for Operation flow (wipes carryover; toll is engine-side). Pistol-start bridge use = Glenn call
+2073,S1,Exit to the secret map and reset inventory.,REJECT for Operation flow (wipes carryover; toll is engine-side). Pistol-start bridge use = Glenn call
+2074,G1,Exit to the secret map and reset inventory.,REJECT for Operation flow (wipes carryover; toll is engine-side). Pistol-start bridge use = Glenn call
+2075,Always,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2076,W1,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2077,WR,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2078,S1,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2079,SR,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2080,G1,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2081,GR,Set the target sector’s colormap.,Seam-chamber tint candidate only
+2082,Always,Scroll both front and back sidedef’s textures according to the line’s left direction.,Seam-chamber scroll candidate only
+2083,Always,Scroll both front and back sidedef’s textures according to the line’s right direction.,Seam-chamber scroll candidate only
+2084,Always,Scroll both front and back sidedef’s textures according the target sector’s scroll values divided by 8.,Seam-chamber scroll candidate only
+2085,Always,Scroll both front and back sidedef’s textures according the target sector’s movement divided by 8.,Seam-chamber scroll candidate only
+2086,Always,Scroll both front and back sidedef’s textures and accelerate the scroll value by the target sector’s movement divided by 8.,Seam-chamber scroll candidate only
+2087,W1,"Change music and make it loop, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2088,WR,"Change music and make it loop, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2089,S1,"Change music and make it loop, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2090,SR,"Change music and make it loop, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2091,G1,"Change music and make it loop, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2092,GR,"Change music and make it loop, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2093,W1,"Change music and make it play only once, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2094,WR,"Change music and make it play only once, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2095,S1,"Change music and make it play only once, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2096,SR,"Change music and make it play only once, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2097,G1,"Change music and make it play only once, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted
+2098,GR,"Change music and make it play only once, reset to looping default if no track defined.",Seam music change/reset candidate; preferred over 2057-2068 where fallback to map default is wanted

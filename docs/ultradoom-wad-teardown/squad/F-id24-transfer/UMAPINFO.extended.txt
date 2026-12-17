@@ -1,0 +1,429 @@
+// UltraDooM E1-E4 UMAPINFO draft - Team F ID24 transfer, 2026-12-16
+// Profile: SOVEREIGN_EXTENDED continuous campaign
+// Map/episode names and lump names only; intermission text is original.
+// Bake selects exactly ONE UMAPINFO lump; never ship both variants.
+// partime omitted on purpose: vanilla defaults stand, nothing invented.
+// bossaction omitted on purpose: hardcoded ExM8 boss-death behaviour stands.
+
+MAP E1M1
+{
+    levelname = "Hangar"
+    next = "E1M2"
+    skytexture = "SKY1"
+    music = "D_E1M1"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M2
+{
+    levelname = "Nuclear Plant"
+    next = "E1M3"
+    skytexture = "SKY1"
+    music = "D_E1M2"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M3
+{
+    levelname = "Toxin Refinery"
+    next = "E1M4"
+    nextsecret = "E1M9"
+    skytexture = "SKY1"
+    music = "D_E1M3"
+    intertextsecret = "A side door, a stocked yard, a bad idea.",
+        "Take what you can carry. Leave quickly."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M4
+{
+    levelname = "Command Control"
+    next = "E1M5"
+    skytexture = "SKY1"
+    music = "D_E1M4"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M5
+{
+    levelname = "Phobos Lab"
+    next = "E1M6"
+    skytexture = "SKY1"
+    music = "D_E1M5"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M6
+{
+    levelname = "Central Processing"
+    next = "E1M7"
+    skytexture = "SKY1"
+    music = "D_E1M6"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M7
+{
+    levelname = "Computer Station"
+    next = "E1M8"
+    skytexture = "SKY1"
+    music = "D_E1M7"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M8
+{
+    levelname = "Phobos Anomaly"
+    next = "E2M1"
+    endgame = false
+    nointermission = false
+    skytexture = "SKY1"
+    music = "D_E1M8"
+    intertext = "The anomaly is quiet, for now.",
+        "Whatever opened here did not close behind you.",
+        "The next moon is already waiting."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E1M9
+{
+    levelname = "Military Base"
+    next = "E1M4"
+    skytexture = "SKY1"
+    music = "D_E1M9"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M1
+{
+    levelname = "Deimos Anomaly"
+    next = "E2M2"
+    skytexture = "SKY2"
+    music = "D_E2M1"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M2
+{
+    levelname = "Containment Area"
+    next = "E2M3"
+    skytexture = "SKY2"
+    music = "D_E2M2"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M3
+{
+    levelname = "Refinery"
+    next = "E2M4"
+    skytexture = "SKY2"
+    music = "D_E2M3"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M4
+{
+    levelname = "Deimos Lab"
+    next = "E2M5"
+    skytexture = "SKY2"
+    music = "D_E2M4"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M5
+{
+    levelname = "Command Center"
+    next = "E2M6"
+    nextsecret = "E2M9"
+    skytexture = "SKY2"
+    music = "D_E2M5"
+    intertextsecret = "Some rooms are kept off every map.",
+        "This one was kept off for a reason."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M6
+{
+    levelname = "Halls of the Damned"
+    next = "E2M7"
+    skytexture = "SKY2"
+    music = "D_E2M6"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M7
+{
+    levelname = "Spawning Vats"
+    next = "E2M8"
+    skytexture = "SKY2"
+    music = "D_E2M7"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M8
+{
+    levelname = "Tower of Babel"
+    next = "E3M1"
+    endgame = false
+    nointermission = false
+    skytexture = "SKY2"
+    music = "D_E2M8"
+    intertext = "The tower falls silent over a borrowed sky.",
+        "Below, the ground itself has changed sides.",
+        "There is no road back. Only down."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E2M9
+{
+    levelname = "Fortress of Mystery"
+    next = "E2M6"
+    skytexture = "SKY2"
+    music = "D_E2M9"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M1
+{
+    levelname = "Hell Keep"
+    next = "E3M2"
+    skytexture = "SKY3"
+    music = "D_E3M1"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M2
+{
+    levelname = "Slough of Despair"
+    next = "E3M3"
+    skytexture = "SKY3"
+    music = "D_E3M2"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M3
+{
+    levelname = "Pandemonium"
+    next = "E3M4"
+    skytexture = "SKY3"
+    music = "D_E3M3"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M4
+{
+    levelname = "House of Pain"
+    next = "E3M5"
+    skytexture = "SKY3"
+    music = "D_E3M4"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M5
+{
+    levelname = "Unholy Cathedral"
+    next = "E3M6"
+    skytexture = "SKY3"
+    music = "D_E3M5"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M6
+{
+    levelname = "Mt. Erebus"
+    next = "E3M7"
+    nextsecret = "E3M9"
+    skytexture = "SKY3"
+    music = "D_E3M6"
+    intertextsecret = "The mountain hides a familiar shape.",
+        "Familiar is not the same as safe."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M7
+{
+    levelname = "Limbo"
+    next = "E3M8"
+    skytexture = "SKY3"
+    music = "D_E3M7"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M8
+{
+    levelname = "Dis"
+    next = "E4M1"
+    endgame = false
+    nointermission = false
+    skytexture = "SKY3"
+    music = "D_E3M8"
+    intertext = "The city of the dead keeps its own counsel.",
+        "You leave it standing, and it lets you.",
+        "What followed you home is still hungry."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E3M9
+{
+    levelname = "Warrens"
+    next = "E3M7"
+    skytexture = "SKY3"
+    music = "D_E3M9"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M1
+{
+    levelname = "Hell Beneath"
+    next = "E4M2"
+    skytexture = "SKY4"
+    music = "D_E1M1"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M2
+{
+    levelname = "Perfect Hatred"
+    next = "E4M3"
+    nextsecret = "E4M9"
+    skytexture = "SKY4"
+    music = "D_E1M2"
+    intertextsecret = "Hatred, perfected, still leaves a door ajar.",
+        "Mind the step on the way back."
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M3
+{
+    levelname = "Sever the Wicked"
+    next = "E4M4"
+    skytexture = "SKY4"
+    music = "D_E1M3"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M4
+{
+    levelname = "Unruly Evil"
+    next = "E4M5"
+    skytexture = "SKY4"
+    music = "D_E1M4"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M5
+{
+    levelname = "They Will Repent"
+    next = "E4M6"
+    skytexture = "SKY4"
+    music = "D_E1M5"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M6
+{
+    levelname = "Against Thee Wickedly"
+    next = "E4M7"
+    skytexture = "SKY4"
+    music = "D_E1M6"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M7
+{
+    levelname = "And Hell Followed"
+    next = "E4M8"
+    skytexture = "SKY4"
+    music = "D_E1M7"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M8
+{
+    levelname = "Unto the Cruel"
+    endgame = true
+    skytexture = "SKY4"
+    music = "D_E1M8"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}
+
+MAP E4M9
+{
+    levelname = "Fear"
+    next = "E4M3"
+    skytexture = "SKY4"
+    music = "D_E1M9"
+    jumping = disallow
+    crouching = disallow
+    freeaim = disallow
+}

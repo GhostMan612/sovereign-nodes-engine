@@ -1,0 +1,5 @@
+PASS pack=ultradoom.op1.phobos-incursion packHash=2507ac2c85a06f449775f658198456ddd93e4fca0da5d78d739335aa5ee36fc1
+PASS files=11 iwadLumps=2306 iwadMaps=36 op1Maps=6 op1Lumps=71 order=E1M1>E1M2>E1M3>E1M9>E1M4>E1M5
+PASS transits=8 directorMaps=6 corpseKeysNeverDrop=true perms=600/700
+PASS mergedLoad maps=36 op1OverlayWins=6 musicLumps=6 normalWalk=E1M1>E1M2>E1M3>E1M4>E1M5 secretWalk=E1M1>E1M2>E1M3>E1M9>E1M4>E1M5
+verify-exit=0

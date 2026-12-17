@@ -1,0 +1,491 @@
+{
+ "schema": 1,
+ "packId": "ultradoom.op1.phobos-incursion",
+ "packVersion": 1,
+ "personalOnly": true,
+ "bakedIn": true,
+ "source": {
+  "file": "DOOM.WAD",
+  "edition": "Ultimate Doom v1.9ud",
+  "bytes": 12408292,
+  "md5": "c4fe9fd920207691a9f493668e0a2083",
+  "sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f",
+  "kind": "IWAD",
+  "lumps": 2306,
+  "maps": [
+   "E1M1",
+   "E1M2",
+   "E1M3",
+   "E1M4",
+   "E1M5",
+   "E1M6",
+   "E1M7",
+   "E1M8",
+   "E1M9",
+   "E2M1",
+   "E2M2",
+   "E2M3",
+   "E2M4",
+   "E2M5",
+   "E2M6",
+   "E2M7",
+   "E2M8",
+   "E2M9",
+   "E3M1",
+   "E3M2",
+   "E3M3",
+   "E3M4",
+   "E3M5",
+   "E3M6",
+   "E3M7",
+   "E3M8",
+   "E3M9",
+   "E4M1",
+   "E4M2",
+   "E4M3",
+   "E4M4",
+   "E4M5",
+   "E4M6",
+   "E4M7",
+   "E4M8",
+   "E4M9"
+  ]
+ },
+ "loadOrder": [
+  "DOOM.WAD",
+  "OP1.WAD"
+ ],
+ "sequence": [
+  "E1M1",
+  "E1M2",
+  "E1M3",
+  "E1M9",
+  "E1M4",
+  "E1M5"
+ ],
+ "op1Maps": {
+  "E1M1": {
+   "aggregate": {
+    "sectors": 88,
+    "linedefs": 486,
+    "sidedefs": 666,
+    "vertexes": 470,
+    "things": 143,
+    "secrets": 3,
+    "monsters_hard": 29,
+    "monster_hp_hard": 900,
+    "health_points_placed": 98,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   },
+   "lumps": {
+    "THINGS": {
+     "bytes": 1430,
+     "sha256": "250b647feb31756fb9c1c3bf57c3281de7938ef66fd1ad3d7af4143fa6114d5a"
+    },
+    "LINEDEFS": {
+     "bytes": 6804,
+     "sha256": "11d7886dfdcde1be7d7b32c91d7406ed47b1f5b760b40f6a2b3f56b4a1f37426"
+    },
+    "SIDEDEFS": {
+     "bytes": 19980,
+     "sha256": "1a68e51682ba506341084583611eee89762b8a5bf1e78610b3ba50f9f1b25990"
+    },
+    "VERTEXES": {
+     "bytes": 1880,
+     "sha256": "81237cd4ad15265c7cb571fddf790b8e25f5f611bc125a58357066ab3ad663d1"
+    },
+    "SEGS": {
+     "bytes": 8964,
+     "sha256": "f1dc5329de219bf57374185145080594152d42d544974c0c32b3d2f4a56f8600"
+    },
+    "SSECTORS": {
+     "bytes": 956,
+     "sha256": "1321f36011353f1c94201ee0cce3bf983c35ab812cc12f70f07cb96e8f4fcdab"
+    },
+    "NODES": {
+     "bytes": 6664,
+     "sha256": "9e2a3d7f93666a30d381f497d4b82f2c85a1276d050ab5114815e9b531a0a85d"
+    },
+    "SECTORS": {
+     "bytes": 2288,
+     "sha256": "8456dd82e86a320d3c24eae475ccfe61890d5570f510d091e19a672d71fe48d4"
+    },
+    "REJECT": {
+     "bytes": 968,
+     "sha256": "1f6afde8c09ba06d92770e9aae105b4b95f3b939c579f3a8cfb4ad3d7491c528"
+    },
+    "BLOCKMAP": {
+     "bytes": 6948,
+     "sha256": "860f627cf8b263880e3cb60e790416c42d0c0c10bd503712d0604fd64888292b"
+    }
+   }
+  },
+  "E1M2": {
+   "aggregate": {
+    "sectors": 200,
+    "linedefs": 1033,
+    "sidedefs": 1323,
+    "vertexes": 942,
+    "things": 262,
+    "secrets": 6,
+    "monsters_hard": 79,
+    "monster_hp_hard": 2380,
+    "health_points_placed": 456,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   },
+   "lumps": {
+    "THINGS": {
+     "bytes": 2620,
+     "sha256": "d0d94dceb86140ff32ee1a4b8612710a768dbfd723e57f9c991b8c0a229c6d04"
+    },
+    "LINEDEFS": {
+     "bytes": 14462,
+     "sha256": "2a1c378c32b3b2cc96dd38dea34ab329d6386001dd2767477e5258870fa98310"
+    },
+    "SIDEDEFS": {
+     "bytes": 39690,
+     "sha256": "d1d228938ef16200ba73a73f3f212a96596490abf014ae73af04232899cd8a5e"
+    },
+    "VERTEXES": {
+     "bytes": 3768,
+     "sha256": "27334ab1335651ae402c9ad9e00dc851dc059cf50a6732aff7efbdeaeded487a"
+    },
+    "SEGS": {
+     "bytes": 17556,
+     "sha256": "fa12e2fdb74e22418b0dedec0e288e04938418298b4875578776d3e998a72c36"
+    },
+    "SSECTORS": {
+     "bytes": 1792,
+     "sha256": "6d50a7ea4990bf09b57ca9835bb4510e09fee8c0657e40130188a60d25dd207e"
+    },
+    "NODES": {
+     "bytes": 12516,
+     "sha256": "0c03a0ad2ca64eff80025000c3eadda0c52ce69b087ae438eba903d1ff6bda1c"
+    },
+    "SECTORS": {
+     "bytes": 5200,
+     "sha256": "57b3203c57d618698f44b3d00a7960ec6e84547d0d18120285928e158afab198"
+    },
+    "REJECT": {
+     "bytes": 5000,
+     "sha256": "ef598da4efaf404706bb86b1f7658b412685912315918f45e50be84ef241e220"
+    },
+    "BLOCKMAP": {
+     "bytes": 11870,
+     "sha256": "f234dd84f819aa4275357d5f5d8890c94099faeebf631835f26ad4927ee0831a"
+    }
+   }
+  },
+  "E1M3": {
+   "aggregate": {
+    "sectors": 177,
+    "linedefs": 1026,
+    "sidedefs": 1326,
+    "vertexes": 946,
+    "things": 380,
+    "secrets": 7,
+    "monsters_hard": 131,
+    "monster_hp_hard": 6140,
+    "health_points_placed": 763,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 1,
+    "player_starts": 4
+   },
+   "lumps": {
+    "THINGS": {
+     "bytes": 3800,
+     "sha256": "ed76e23a34f5d77e1d912de2d4a36ad901289e2d3177acf1fd6407f3c2b9f4a7"
+    },
+    "LINEDEFS": {
+     "bytes": 14364,
+     "sha256": "5812bc9a1d9d8605ab8b0e0ca428bfa2bb7c0d0954d8743106147803d45004fd"
+    },
+    "SIDEDEFS": {
+     "bytes": 39780,
+     "sha256": "b83f77f28aac699035f9d63b2421d040ce184ba2ec31e876b05e490bfdae3876"
+    },
+    "VERTEXES": {
+     "bytes": 3784,
+     "sha256": "2e0e6589630c271e72e04cd62d678452e3cd52ff56e123260b806fc41bc795da"
+    },
+    "SEGS": {
+     "bytes": 17340,
+     "sha256": "1bf7dfd13e33dad55ccd15a1ea368153b8f6b1e2ad21e03440edbf72b6ed3370"
+    },
+    "SSECTORS": {
+     "bytes": 1844,
+     "sha256": "37386288c014dd7ba719e41b067148583fbd865a7e4f93f4ea9821ce23d1c606"
+    },
+    "NODES": {
+     "bytes": 12880,
+     "sha256": "e00386cc07eaffc0ae28528d495dd0544fe365f4a5c7514671048d1d7d436cc8"
+    },
+    "SECTORS": {
+     "bytes": 4602,
+     "sha256": "198dcad471cf94f49175fdbd65623aa364ff214d7637b4527d9968f9f360ae38"
+    },
+    "REJECT": {
+     "bytes": 3917,
+     "sha256": "3f967116f935bb35eb9be00e6a4049b62ef42afcb1f9d2eb9fcb41c638034368"
+    },
+    "BLOCKMAP": {
+     "bytes": 8894,
+     "sha256": "5ecd87830f0f1788600142eb07783cce3ab04027c157be563f6f0f32b47cd6b5"
+    }
+   }
+  },
+  "E1M9": {
+   "aggregate": {
+    "sectors": 147,
+    "linedefs": 653,
+    "sidedefs": 902,
+    "vertexes": 581,
+    "things": 237,
+    "secrets": 2,
+    "monsters_hard": 103,
+    "monster_hp_hard": 7720,
+    "health_points_placed": 226,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   },
+   "lumps": {
+    "THINGS": {
+     "bytes": 2370,
+     "sha256": "4203daf429b6895fdcb341ca5be47746919df6b98eb480a39a5dde51282d933a"
+    },
+    "LINEDEFS": {
+     "bytes": 9142,
+     "sha256": "c3839d8bf604188214fe4d39248cdc3999721a5d640221b16751af1f005a57a7"
+    },
+    "SIDEDEFS": {
+     "bytes": 27060,
+     "sha256": "876075e753e2c71a8a64f65080284dd13f1e986c41de0f8bb5c5eea485cc3613"
+    },
+    "VERTEXES": {
+     "bytes": 2324,
+     "sha256": "b7bf1fa334c154fa91af2dae580ca556710844735681b4a6b798c67558c652c5"
+    },
+    "SEGS": {
+     "bytes": 11736,
+     "sha256": "dfba665989e4261347486fe3c5feb8ea039ba044438508fedb9fb3cb7fcc5b83"
+    },
+    "SSECTORS": {
+     "bytes": 1152,
+     "sha256": "2388a93e846cda1a8de5884c30f061eee11650b9c511692a01507a944aab77f5"
+    },
+    "NODES": {
+     "bytes": 8036,
+     "sha256": "fa2d686f2f5a6819cc7317473cf7eeb399ccf834f3f943b0a67f1027db81bea4"
+    },
+    "SECTORS": {
+     "bytes": 3822,
+     "sha256": "c016e4ec26ba09e4bae40ca2fe10a19d9040f1d769c3ebfd701782cd385d9bd9"
+    },
+    "REJECT": {
+     "bytes": 2702,
+     "sha256": "d2f1b6114a0989a2b75fd2f1cc0103852ac5c0de5c7a492d9488ba14aa7025a5"
+    },
+    "BLOCKMAP": {
+     "bytes": 6780,
+     "sha256": "bcfd9edf45b050746fef1fce7e9a866b9e74a928ad9014f9c9820482681a63cb"
+    }
+   }
+  },
+  "E1M4": {
+   "aggregate": {
+    "sectors": 139,
+    "linedefs": 830,
+    "sidedefs": 1054,
+    "vertexes": 780,
+    "things": 254,
+    "secrets": 3,
+    "monsters_hard": 85,
+    "monster_hp_hard": 4730,
+    "health_points_placed": 345,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   },
+   "lumps": {
+    "THINGS": {
+     "bytes": 2540,
+     "sha256": "45b37b5b4b1cdd0248cf0a87a3e5708244a568f555b9c1d827d5105322617811"
+    },
+    "LINEDEFS": {
+     "bytes": 11620,
+     "sha256": "0bb0355b67d803c9cced96702840302c36563a23238fce275fd3188ab4dfc1e3"
+    },
+    "SIDEDEFS": {
+     "bytes": 31620,
+     "sha256": "28ec52814bddb83edc9801aa8967d0e4afa56d3e5a6da4721facd6be16baeb95"
+    },
+    "VERTEXES": {
+     "bytes": 3120,
+     "sha256": "abaf6a702b9874fc846aa546a91819a40eb8e3dbe2b9a8bc4b00c59f2106f4cb"
+    },
+    "SEGS": {
+     "bytes": 14064,
+     "sha256": "8dc1f7c7f757c58b93eb7973396645ff116e43e275187ecb873704269a73bc27"
+    },
+    "SSECTORS": {
+     "bytes": 1420,
+     "sha256": "b6dc1313f1de73112f8c4e9209b903aabde5b7de461600802440bf5db88bc6c4"
+    },
+    "NODES": {
+     "bytes": 9912,
+     "sha256": "49c199951789d9db90425f29085a0f6064e94857c34513544255ed1fb985b34d"
+    },
+    "SECTORS": {
+     "bytes": 3614,
+     "sha256": "1f3931b98e1d0198226c1d1a3d61d9d75becf650cc7bb6622675bd33db8cbffd"
+    },
+    "REJECT": {
+     "bytes": 2416,
+     "sha256": "1836074770777cebf8666081f974b8a7673ba6225086d123e625bf3d04b827e9"
+    },
+    "BLOCKMAP": {
+     "bytes": 7218,
+     "sha256": "535b0e4355d5f35fa849546fc7773b27cc787712ca524740769309851ed6cc2b"
+    }
+   }
+  },
+  "E1M5": {
+   "aggregate": {
+    "sectors": 143,
+    "linedefs": 825,
+    "sidedefs": 1053,
+    "vertexes": 746,
+    "things": 293,
+    "secrets": 9,
+    "monsters_hard": 131,
+    "monster_hp_hard": 7700,
+    "health_points_placed": 576,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   },
+   "lumps": {
+    "THINGS": {
+     "bytes": 2930,
+     "sha256": "d6f31fca69f45f3ea8954bc6b269c073fb6d6e08cecdd42e60aa24e5e72462d4"
+    },
+    "LINEDEFS": {
+     "bytes": 11550,
+     "sha256": "4ea8d6df7790ddf7dff7048648fa4295f86a7192829f0e9cd3aaa89c832df88f"
+    },
+    "SIDEDEFS": {
+     "bytes": 31590,
+     "sha256": "957cfa073a8100c0b0fd465a104c956c8e616d11bea5f8a0c66f63f31b6d9405"
+    },
+    "VERTEXES": {
+     "bytes": 2984,
+     "sha256": "1b76ae5e8cd578145703c942650b9e236a889b98815bbf36fd7a97962c7e92b3"
+    },
+    "SEGS": {
+     "bytes": 13692,
+     "sha256": "43a726f4137ea2120a19ba76a1219e47dc9247a83942d29678dab267565e0ee7"
+    },
+    "SSECTORS": {
+     "bytes": 1536,
+     "sha256": "fd4c72d860b404dd70b7f39aa3fd4c44740b9a3a705064280b1550275391948e"
+    },
+    "NODES": {
+     "bytes": 10724,
+     "sha256": "bf94ce11a8213e654d25e842f8d5ace0271bd9e258dc2172f854278d083e1bf4"
+    },
+    "SECTORS": {
+     "bytes": 3718,
+     "sha256": "eceb00af408164ae1bcb9f6fc2965c4907933fc78d525aa247cc055ff24809a4"
+    },
+    "REJECT": {
+     "bytes": 2557,
+     "sha256": "e5c31658a108ed7661b921a92b466fd80d8f24cfb558d57ba53e6e483ef5f2c5"
+    },
+    "BLOCKMAP": {
+     "bytes": 8032,
+     "sha256": "227cb66b1f6c9eca9c304fcdc50d6691026af1b6f1a723f3ff56e7f61f6e966f"
+    }
+   }
+  }
+ },
+ "entries": [
+  {
+   "id": "chapter.ultimate",
+   "kind": "iwad",
+   "file": "DOOM.WAD",
+   "bytes": 12408292,
+   "sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f"
+  },
+  {
+   "id": "data.HANDOFF",
+   "kind": "tool",
+   "file": "HANDOFF.md",
+   "bytes": 3916,
+   "sha256": "a839e00685ac434d36a65a1a7c7ad3078936853f8857ac8d32ce64f56c931830"
+  },
+  {
+   "id": "operation.op1-overlay",
+   "kind": "pwad-overlay",
+   "file": "OP1.WAD",
+   "bytes": 547421,
+   "sha256": "0146fe18129721cf83b239b84603ffc225c1c51c3954554be14bc013b21f5569"
+  },
+  {
+   "id": "data.checkpoint",
+   "kind": "data",
+   "file": "data/checkpoint.json",
+   "bytes": 820,
+   "sha256": "05608184359b58fc3b9f295f3392f207a9cb4d94524f094e58802ffce8b61d05"
+  },
+  {
+   "id": "data.corpse",
+   "kind": "data",
+   "file": "data/corpse.json",
+   "bytes": 733,
+   "sha256": "976cb6e19ce1e0af0767b4c08fe43226e59f6f8082b91fde2105a144ad2fd082"
+  },
+  {
+   "id": "data.director",
+   "kind": "data",
+   "file": "data/director.json",
+   "bytes": 1877,
+   "sha256": "8d8ee8b46151ded42d7839a750a6d1c61d7af9b3862e77d6ca49378266a8ca35"
+  },
+  {
+   "id": "data.op1-sequence",
+   "kind": "data",
+   "file": "data/op1-sequence.json",
+   "bytes": 3413,
+   "sha256": "d203df0f538ec35b6531c02f2395e729600e16e8406e978bfdbd13513e44face"
+  },
+  {
+   "id": "data.seam-transit",
+   "kind": "data",
+   "file": "data/seam-transit.json",
+   "bytes": 4888,
+   "sha256": "02c1e85dab40e73d342a85017e299bd37210ed8d8c72908653e6ab96496187e8"
+  },
+  {
+   "id": "data.verify_pack",
+   "kind": "tool",
+   "file": "verify_pack.py",
+   "bytes": 9976,
+   "sha256": "5e0cae95529d6859537a9045865780fd5b0f5fd05c7f06c52e14417d9e420e5e"
+  }
+ ],
+ "totals": {
+  "sectors": 894,
+  "linedefs": 4853,
+  "things": 1569,
+  "secrets": 30,
+  "monstersHard": 558,
+  "monsterHpHard": 29570,
+  "healthPlaced": 2464
+ },
+ "packHash": "2507ac2c85a06f449775f658198456ddd93e4fca0da5d78d739335aa5ee36fc1"
+}

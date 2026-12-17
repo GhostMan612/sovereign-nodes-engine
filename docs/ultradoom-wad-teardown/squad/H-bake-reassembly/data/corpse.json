@@ -1,0 +1,22 @@
+{
+ "schema": 1,
+ "operationId": "op1.phobos-incursion",
+ "keysNeverDrop": true,
+ "maxCorpses": 1,
+ "secondDeath": "overwrites previous corpse",
+ "respawnIssueDrops": false,
+ "permadeathCorpse": false,
+ "drops": [
+  "weapons",
+  "ammo",
+  "armor-at-death"
+ ],
+ "timerSecondsByMode": {
+  "arcade": 420,
+  "continuous": 300,
+  "ironman": 180
+ },
+ "timerStatus": "assumed proposal (master plan s4), Glenn call; HUD-visible, kill extension capped",
+ "placement": "death map + death position, inside the reset Operation; E1M9 death corpse must remain reachable on secret re-entry (E1M9 hard HP 7720 vs placed health 226 is the tightest leg)",
+ "onDeath": "restart Operation from operation-entry snapshot, corpse placed for recovery run"
+}

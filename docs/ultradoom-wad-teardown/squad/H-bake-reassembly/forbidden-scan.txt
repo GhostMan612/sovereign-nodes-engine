@@ -1,0 +1,46 @@
+evidence forbidden-extension scan (expect 0):
+0
+evidence files (bytes path; this scan file excluded from its own listing):
+3916 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/HANDOFF-laptop-android.md
+5309 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/README.md
+13332 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/build_op1_pack.py
+820 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/data/checkpoint.json
+733 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/data/corpse.json
+1877 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/data/director.json
+3413 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/data/op1-sequence.json
+4888 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/data/seam-transit.json
+471 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/negative-tests.log
+12505 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/pack-manifest.json
+2678 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/putback-proof.json
+429 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/verify-run.log
+9976 /home/hatch/workspace/ultradoom-wad-teardown/squad/H-bake-reassembly/verify_pack.py
+pack files (mode bytes path):
+700 142 /home/hatch/workspace/wad-vault-local/op1-pack
+600 12408292 /home/hatch/workspace/wad-vault-local/op1-pack/DOOM.WAD
+600 3916 /home/hatch/workspace/wad-vault-local/op1-pack/HANDOFF.md
+600 547421 /home/hatch/workspace/wad-vault-local/op1-pack/OP1.WAD
+700 146 /home/hatch/workspace/wad-vault-local/op1-pack/data
+600 820 /home/hatch/workspace/wad-vault-local/op1-pack/data/checkpoint.json
+600 733 /home/hatch/workspace/wad-vault-local/op1-pack/data/corpse.json
+600 1877 /home/hatch/workspace/wad-vault-local/op1-pack/data/director.json
+600 3413 /home/hatch/workspace/wad-vault-local/op1-pack/data/op1-sequence.json
+600 4888 /home/hatch/workspace/wad-vault-local/op1-pack/data/seam-transit.json
+600 12505 /home/hatch/workspace/wad-vault-local/op1-pack/manifest.json
+600 80 /home/hatch/workspace/wad-vault-local/op1-pack/manifest.sha256
+600 9976 /home/hatch/workspace/wad-vault-local/op1-pack/verify_pack.py
+pack sha256:
+6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f  DOOM.WAD
+0146fe18129721cf83b239b84603ffc225c1c51c3954554be14bc013b21f5569  OP1.WAD
+dafeb0fd6a628e81c4ce6f888f42927e13c8447bf7d7afcbfa632bff62b2e902  manifest.json
+5e0cae95529d6859537a9045865780fd5b0f5fd05c7f06c52e14417d9e420e5e  verify_pack.py
+05608184359b58fc3b9f295f3392f207a9cb4d94524f094e58802ffce8b61d05  data/checkpoint.json
+976cb6e19ce1e0af0767b4c08fe43226e59f6f8082b91fde2105a144ad2fd082  data/corpse.json
+8d8ee8b46151ded42d7839a750a6d1c61d7af9b3862e77d6ca49378266a8ca35  data/director.json
+d203df0f538ec35b6531c02f2395e729600e16e8406e978bfdbd13513e44face  data/op1-sequence.json
+02c1e85dab40e73d342a85017e299bd37210ed8d8c72908653e6ab96496187e8  data/seam-transit.json
+evidence manifest == pack manifest: identical
+PASS pack=ultradoom.op1.phobos-incursion packHash=2507ac2c85a06f449775f658198456ddd93e4fca0da5d78d739335aa5ee36fc1
+PASS files=11 iwadLumps=2306 iwadMaps=36 op1Maps=6 op1Lumps=71 order=E1M1>E1M2>E1M3>E1M9>E1M4>E1M5
+PASS transits=8 directorMaps=6 corpseKeysNeverDrop=true perms=600/700
+PASS mergedLoad maps=36 op1OverlayWins=6 musicLumps=6 normalWalk=E1M1>E1M2>E1M3>E1M4>E1M5 secretWalk=E1M1>E1M2>E1M3>E1M9>E1M4>E1M5
+final-verify-exit=0
