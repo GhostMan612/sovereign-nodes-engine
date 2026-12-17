@@ -1326,27 +1326,39 @@ class Simulator(
         // itself stays the tangential component, not doubled.
         if (momXRaw > (15 shl 16) || momYRaw > (15 shl 16)) {
             moveStats.halfStepTics++
+            // D5 integration (16 Dec 2026, Glenn-approved survivor
+            // pairing, lane-4 half-step x lane-6 blockmap): the
+            // split is arithmetic-shift remainder-to-second —
+            // first half is floor(v/2) via shr (differs from
+            // truncating v/2 for negative components), second
+            // half carries the remainder v - (v shr 1), so the
+            // two halves sum exactly to v. Failed-second restore
+            // is exact (full tangential/full value, zero stays
+            // zero) instead of doubling the halved value.
             val fullX = momXRaw; val fullY = momYRaw
-            momXRaw = fullX / 2; momYRaw = fullY / 2
+            val firstX = fullX shr 1; val firstY = fullY shr 1
+            momXRaw = firstX; momYRaw = firstY
             val slidFirst = movePlayerStep(fullX, fullY)
             if (slidFirst) {
                 // Momentum is now the full tangential component;
                 // second half-step attempts half of it but slides
                 // the full tangential distance again if blocked.
                 val tangX = momXRaw; val tangY = momYRaw
-                momXRaw = tangX / 2; momYRaw = tangY / 2
+                momXRaw = tangX - (tangX shr 1)
+                momYRaw = tangY - (tangY shr 1)
                 if (!movePlayerStep(tangX, tangY)) {
-                    momXRaw *= 2; momYRaw *= 2
+                    momXRaw = tangX; momYRaw = tangY
                 }
             } else {
                 // Restore full momentum for the second half unless
                 // the first half zeroed a component.
-                momXRaw = if (momXRaw == fullX / 2) fullX / 2 else momXRaw
-                momYRaw = if (momYRaw == fullY / 2) fullY / 2 else momYRaw
+                momXRaw = if (momXRaw == firstX) fullX - firstX else momXRaw
+                momYRaw = if (momYRaw == firstY) fullY - firstY else momYRaw
                 if (!movePlayerStep(fullX, fullY)) {
                     // Momentum after the tic is the full (possibly
                     // axis-zeroed) value, not the halved step value.
-                    momXRaw *= 2; momYRaw *= 2
+                    if (momXRaw != 0) momXRaw = fullX
+                    if (momYRaw != 0) momYRaw = fullY
                 }
             }
             return
@@ -1628,7 +1640,14 @@ class Simulator(
         val rowMax = (maxY - blockmap.originY) shr 7
         for (row in rowMin..rowMax) {
             if (row !in 0 until blockmap.rows) continue
-            for (col in colMin..colMax) {
+            // D5 integration (16 Dec 2026, Glenn-approved survivor
+            // pairing): blockmap columns iterate descending
+            // (lane-6 bracket). Candidate order within the padded
+            // box is load-bearing for slide/contact resolution;
+            // paired with the shr remainder-to-second half-step
+            // split above it cancels that form's E2M4 regression
+            // (PLAYER_ONLY 199/932/77, no per-demo regression).
+            for (col in colMax downTo colMin) {
                 if (col !in 0 until blockmap.columns) continue
                 blockmap.lists.getOrNull(row * blockmap.columns + col)
                     ?.forEach { seen += it }
