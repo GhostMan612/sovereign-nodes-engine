@@ -3312,12 +3312,18 @@ class Simulator(
                 // sight is blocked at execution does not fire.
                 // Near attacks and monster-target attacks keep the
                 // decision-time sight check only.
+                // el-top44 (D5 round 39 strict survivor, integrated
+                // round 40): exec-LOS target point raised z+41 ->
+                // z+44. FULL 10091 -> 10158, zero regression cells,
+                // PLAYER_ONLY/WAKE byte-identical; census: one
+                // MAP03 zombie exec dist466 blocked at z44.
+                // Rollback: revert this commit (z back to 41).
                 val execBlocked = pos != null && thing.targetId == -2 &&
                     (distRaw(thing.xRaw, thing.yRaw, pos.first, pos.second) shr 16) > 256 &&
                     !lineOfSight(
                         thing.xRaw, thing.yRaw,
                         thing.zRaw + ((def.height - 8) shl 16),
-                        pos.first, pos.second, pos.third + (41 shl 16))
+                        pos.first, pos.second, pos.third + (44 shl 16))
                 if (pos != null && thing.alive && !execBlocked) {
                     when (kind) {
                         1 -> monsterMelee(thing, def)
