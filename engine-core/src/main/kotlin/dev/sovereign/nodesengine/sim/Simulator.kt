@@ -3306,7 +3306,19 @@ class Simulator(
                 val kind = thing.pendingAttackKind
                 thing.pendingAttackKind = 0
                 val pos = targetPos(thing.targetId)
-                if (pos != null && thing.alive) {
+                // el-gt256-player (D5 round 37, Glenn keep-call
+                // 18 Dec 2026): recheck LOS at attack execution;
+                // a far (>256u) player-target attack whose line of
+                // sight is blocked at execution does not fire.
+                // Near attacks and monster-target attacks keep the
+                // decision-time sight check only.
+                val execBlocked = pos != null && thing.targetId == -2 &&
+                    (distRaw(thing.xRaw, thing.yRaw, pos.first, pos.second) shr 16) > 256 &&
+                    !lineOfSight(
+                        thing.xRaw, thing.yRaw,
+                        thing.zRaw + ((def.height - 8) shl 16),
+                        pos.first, pos.second, pos.third + (41 shl 16))
+                if (pos != null && thing.alive && !execBlocked) {
                     when (kind) {
                         1 -> monsterMelee(thing, def)
                         2 -> monsterHitscan(thing, def)
