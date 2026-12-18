@@ -3627,6 +3627,16 @@ class Simulator(
         // blocked at zero it goes negative (paralysis shape) until a
         // step succeeds, which re-rolls. A successful step clears
         // justAttacked and decrements the targeting threshold.
+        // D5 keep-candidate integration (Glenn, 17 Dec 2026):
+        // jhnonproj — at a decision step, non-projectile monsters
+        // consume justHit before the chase step. Projectile-kind
+        // monsters retain retaliation state. Census-justified keep:
+        // FULL 6977 -> 9845, zero death regression, PLAYER/WAKE
+        // byte-identical; 2 stuck cells are survival/divergence
+        // artifacts (docs/phase01/D5-INTEGRATION-D3FAR256.md).
+        if (decisionStep && def.attackKind != AttackKind.PROJECTILE) {
+            thing.justHit = false
+        }
         val goalX = if (sees) tx else thing.lastKnownXRaw
         val goalY = if (sees) ty else thing.lastKnownYRaw
         if (frameTics == 0 || stepDue) {
@@ -4417,7 +4427,17 @@ class Simulator(
         proj.zRaw = fromZ
         val dx = (targetX - fromX).toLong(); val dy = (targetY - fromY).toLong()
         val dz = (targetZ - fromZ).toLong()
-        val dist = isqrt((dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16)).coerceAtLeast(1)
+        val distSq = (dx shr 16) * (dx shr 16) + (dy shr 16) * (dy shr 16)
+        val distXY = isqrt(distSq).coerceAtLeast(1)
+        // D5 keep-candidate integration (Glenn, 17 Dec 2026):
+        // d3far256 — monster projectiles (ownerId >= 0) launched
+        // beyond 256 horizontal units use the 3D distance as the
+        // momentum denominator (XY and Z), slowing far shots with
+        // vertical separation. Player projectiles and near shots
+        // keep the horizontal denominator exactly.
+        val dist = if (ownerId >= 0 && distXY > 256) {
+            isqrt(distSq + (dz shr 16) * (dz shr 16)).coerceAtLeast(1)
+        } else distXY
         var momX = dx / dist * speedUnits
         var momY = dy / dist * speedUnits
         if (spreadDegrees != 0) {
