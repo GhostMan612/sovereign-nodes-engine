@@ -3314,16 +3314,22 @@ class Simulator(
                 // decision-time sight check only.
                 // el-top44 (D5 round 39 strict survivor, integrated
                 // round 40): exec-LOS target point raised z+41 ->
-                // z+44. FULL 10091 -> 10158, zero regression cells,
-                // PLAYER_ONLY/WAKE byte-identical; census: one
-                // MAP03 zombie exec dist466 blocked at z44.
-                // Rollback: revert this commit (z back to 41).
+                // z+44. FULL 10091 -> 10158, zero regression cells.
+                // el-top46 (round 40 candidate, Glenn keep-call
+                // stack integrated round 41): z+44 -> z+46.
+                // Stack FULL 10158 -> 10823 (+665: E1M6 +26,
+                // E3M9 +639 via lk-sg below), 5 post-death/survival
+                // artifact cells, zero death regression,
+                // PLAYER_ONLY byte-identical, WAKE items -7
+                // (kills/sectors/stuck better). Corpus 0/8.
+                // Rollback: revert this commit (z back to 44,
+                // shotgun lastKnown back to every-tic).
                 val execBlocked = pos != null && thing.targetId == -2 &&
                     (distRaw(thing.xRaw, thing.yRaw, pos.first, pos.second) shr 16) > 256 &&
                     !lineOfSight(
                         thing.xRaw, thing.yRaw,
                         thing.zRaw + ((def.height - 8) shl 16),
-                        pos.first, pos.second, pos.third + (44 shl 16))
+                        pos.first, pos.second, pos.third + (46 shl 16))
                 if (pos != null && thing.alive && !execBlocked) {
                     when (kind) {
                         1 -> monsterMelee(thing, def)
@@ -3471,7 +3477,12 @@ class Simulator(
         val sees = lineOfSight(thing.xRaw, thing.yRaw, eyeZ, tx, ty, targetEyeZ)
         // D5r18 shadow: would footprint-elevated eye z flip sight?
         val shadowSees = shadowLos(thing, def, tx, ty, targetEyeZ, sees, 1)
-        if (sees) { thing.lastKnownXRaw = tx; thing.lastKnownYRaw = ty }
+        // lk-sg (D5 round 40 candidate, Glenn keep-call stack
+        // integrated round 41): shotgun (type 9) hitscan monsters
+        // refresh lastKnown only on chase-step tics, not every
+        // tic; all other monsters keep every-tic refresh. The
+        // refresh itself happens after stepDue is computed below.
+        val lkSgDefer = thing.type == 9 && def.attackKind == AttackKind.HITSCAN
         val bits = if (mbf21Active) mbf21BitsOf(thing) else 0
         // Documented (D5 round 4): melee used under 64 units;
         // revenant decides under 196 but punches under 64.
@@ -3495,6 +3506,9 @@ class Simulator(
                 true
             }
         } else (tic + thing.id) % 4 == 0
+        if (sees && (!lkSgDefer || stepDue)) {
+            thing.lastKnownXRaw = tx; thing.lastKnownYRaw = ty
+        }
         // Missile probability threshold (byte scale, documented
         // shape): falls with distance. D5 round 10: documented
         // half-distance form — cyberdemon, spiderdemon, revenant
