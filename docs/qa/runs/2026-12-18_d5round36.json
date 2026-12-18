@@ -1,0 +1,30 @@
+{
+ "date": "2026-12-18",
+ "round": "D5 round36 round2-of-3 census-first-new-lever-classes",
+ "baseline": "c2044a2 docs / 401b33b engine (d3far256+jhnonproj integrated)",
+ "corpus": "0/8",
+ "ladderFULL": 9845,
+ "deaths": "739/253/2091/604/922/4253/473/510",
+ "player": "199/932/77",
+ "wake": "40/165/1475/96",
+ "baselineRepro": "FULL md5 c0b6057e byte-identical r35, PLAYER 33ece826, WAKE c4f7db50; census instrumentation non-mutating",
+ "census": {
+  "E2M4": "death253 firstDamage100 shotgun-trio hitscan 102/102, RNG556",
+  "MAP22": "death473 firstDamage313 shotgun hitscan90+zombie12+imp-proj9, sound-flood42, RNG3504",
+  "E4M6": "death604 firstDamage144 zombie hitscan54+imp-proj63, RNG2867",
+  "E1M6": "death739 zombie63+shotgun30+imp-melee15, RNG7242",
+  "MAP23": "death510 imp-proj42+imp-melee18+hellknight-melee48, RNG494"
+ },
+ "formsRun": 38,
+ "rungRuns": 18,
+ "eyes": 7,
+ "survivors": 0,
+ "keepCandidates": 0,
+ "integrated": false,
+ "closest": {"form": "execlos-all", "FULL": 9809, "regCells": 11,
+   "deaths": "798/253/2091/626/922/4127/482/510"},
+ "deathIdenticalNoGain": ["hsvert", "projzrad", "projzstrict", "projxyle",
+   "raise6", "raise8", "painle", "cont4"],
+ "rungs": "8 death-non-regressing forms PLAYER_ONLY+WAKE byte-identical to base",
+ "status": "pass"
+}
