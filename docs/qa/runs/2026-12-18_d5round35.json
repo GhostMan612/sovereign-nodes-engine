@@ -1,0 +1,21 @@
+{
+ "date": "2026-12-18",
+ "round": "D5 round35 round1-of-3 bracket-retest-on-integrated-baseline",
+ "baseline": "401b33b (d3far256+jhnonproj integrated)",
+ "corpus": "0/8",
+ "ladderFULL": 9845,
+ "deaths": "739/253/2091/604/922/4253/473/510",
+ "player": "199/932/77",
+ "wake": "40/165/1475/96",
+ "baselineRepro": "FULL md5 c0b6057e, PLAYER 33ece826, WAKE c4f7db50; 19/19 round34 candidate+form rows identical as form-alone",
+ "formsRun": 22,
+ "rungRuns": 8,
+ "eyes": 3,
+ "survivors": 0,
+ "keepCandidates": 0,
+ "integrated": false,
+ "signFlips": {"halfmz": 8362, "lk-meleekind": 9127, "thrpertic": 8452},
+ "bestCandidate": {"form": "lkstepproj", "FULL": 9985, "regCells": 8, "player": "byte-identical", "wake": "kills down E1M6/E2M4/E3M9/MAP22"},
+ "inert": ["lkstepcharge (FULL/PLAYER identical, WAKE E1M6 diverges)", "thrperticcharge (all rungs identical)"],
+ "status": "pass"
+}
