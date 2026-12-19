@@ -3,6 +3,8 @@
 # recorded attract.sntc + pack-manifest.json into personal assets.
 # Usage: scripts/bake-demo-pack.sh <wad> [map] [script]
 # No BYO at runtime: pack is baked in, personal build fails closed.
+# Prefer scripts/bake-pack.sh (manifest v2, multi-WAD); this v1
+# single-WAD path is kept for the plain demo bake only.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -19,6 +21,9 @@ printf -v ARGS 'walk %q %q %q %q' "$WAD" "$MAP" "$SCRIPT" "$TMP"
 ./gradlew :tools-wad:run --args="$ARGS" | tee "$TMP/walk.log"
 grep -q "match=true" "$TMP/walk.log"
 mkdir -p "$OUT"
+# Clear any previous bake (e.g. Op1 00-iwad.wad): stale files are
+# unlisted in the v1 manifest and verifyPersonalPack rejects them.
+rm -f "$OUT"/*.wad "$OUT"/*.sntc "$OUT/pack-manifest.json"
 cp "$WAD" "$OUT/demo.wad"
 cp "$TMP/walk.sntc" "$OUT/attract.sntc"
 HASH=$(grep -o "replay stateSha256=[0-9a-f]*" "$TMP/walk.log" | cut -d= -f2)

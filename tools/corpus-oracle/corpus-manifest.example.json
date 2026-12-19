@@ -1,0 +1,477 @@
+{
+  "manifest_version": 2,
+  "corpus_id": "d5-vanilla-freedoom-attract-8",
+  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated, FULL 10823 parked, oracle outcomes not yet generated. Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
+  "entries": [
+    {
+      "id": "freedoom1-demo1-e1m6",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO1",
+        "filename": null,
+        "bytes": 28482,
+        "sha256": "1b2be1878d9eabd866dc2766a63254dcb33020532a8d1dee82de7a01d777e27c",
+        "header": {
+          "version": 109,
+          "skill_byte": 2,
+          "episode": 1,
+          "map": 6,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 0,
+          "players": [
+            true,
+            false,
+            false,
+            false
+          ]
+        },
+        "complevel": 3,
+        "terminator": "0x80",
+        "tics": 7117
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom1.wad",
+          "bytes": 28795076,
+          "sha256": "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:1"
+      ],
+      "oracle": null
+    },
+    {
+      "id": "freedoom1-demo2-e2m4",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO2",
+        "filename": null,
+        "bytes": 85082,
+        "sha256": "13aaa90a14b0926d6eb1c91704a5611a23130adba897cd79954fb808a2bf28ef",
+        "header": {
+          "version": 109,
+          "skill_byte": 3,
+          "episode": 2,
+          "map": 4,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 0,
+          "players": [
+            true,
+            true,
+            true,
+            false
+          ]
+        },
+        "complevel": 3,
+        "terminator": "0x80",
+        "tics": 7089
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom1.wad",
+          "bytes": 28795076,
+          "sha256": "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:3"
+      ],
+      "oracle": null
+    },
+    {
+      "id": "freedoom1-demo3-e3m9",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO3",
+        "filename": null,
+        "bytes": 72518,
+        "sha256": "9b160f0b3ec3372c85898f2544efd85dfd423baf118027e1ea01407c378118cb",
+        "header": {
+          "version": 109,
+          "skill_byte": 3,
+          "episode": 3,
+          "map": 9,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 2,
+          "players": [
+            true,
+            true,
+            true,
+            false
+          ]
+        },
+        "complevel": 3,
+        "terminator": "0x80",
+        "tics": 6042
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom1.wad",
+          "bytes": 28795076,
+          "sha256": "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:3"
+      ],
+      "oracle": null
+    },
+    {
+      "id": "freedoom1-demo4-e4m6",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO4",
+        "filename": null,
+        "bytes": 37646,
+        "sha256": "2381aefaa793c6a148727b224feab255187379eb853a53e3c5947ba3a8c54031",
+        "header": {
+          "version": 109,
+          "skill_byte": 3,
+          "episode": 4,
+          "map": 6,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 1,
+          "players": [
+            true,
+            true,
+            true,
+            false
+          ]
+        },
+        "complevel": 3,
+        "terminator": "0x80",
+        "tics": 3136
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom1.wad",
+          "bytes": 28795076,
+          "sha256": "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:3"
+      ],
+      "oracle": null
+    },
+    {
+      "id": "freedoom2-demo1-map03",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO1",
+        "filename": null,
+        "bytes": 10670,
+        "sha256": "937d136174b16ddb30015567faa6aed435e43c20a9bcdf54c3d5dc67c6bbb17a",
+        "header": {
+          "version": 109,
+          "skill_byte": 2,
+          "episode": 1,
+          "map": 3,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 0,
+          "players": [
+            true,
+            false,
+            false,
+            false
+          ]
+        },
+        "complevel": 2,
+        "terminator": "0x80",
+        "tics": 2664
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom2.wad",
+          "bytes": 28787748,
+          "sha256": "a8772e088847032510d97ba2312406a6998f21cbab44d4ff10696faa9c0ecd4b",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:1"
+      ],
+      "oracle": null
+    },
+    {
+      "id": "freedoom2-demo2-map10",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO2",
+        "filename": null,
+        "bytes": 43566,
+        "sha256": "3fcada8a038dd987244b7d7133809bd63d0f625a20c05703dbbc6f1a0d213a82",
+        "header": {
+          "version": 109,
+          "skill_byte": 3,
+          "episode": 1,
+          "map": 10,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 1,
+          "players": [
+            true,
+            true,
+            false,
+            false
+          ]
+        },
+        "complevel": 2,
+        "terminator": "0x80",
+        "tics": 5444
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom2.wad",
+          "bytes": 28787748,
+          "sha256": "a8772e088847032510d97ba2312406a6998f21cbab44d4ff10696faa9c0ecd4b",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:2"
+      ],
+      "oracle": null
+    },
+    {
+      "id": "freedoom2-demo3-map22",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO3",
+        "filename": null,
+        "bytes": 11183,
+        "sha256": "4a085d0eba8c9c47fad3a6f8ffb9640ed9fad82df155be633a5a5d7287de6357",
+        "header": {
+          "version": 109,
+          "skill_byte": 3,
+          "episode": 1,
+          "map": 22,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 0,
+          "players": [
+            true,
+            false,
+            false,
+            false
+          ]
+        },
+        "complevel": 2,
+        "terminator": "footer",
+        "tics": 2743,
+        "footer": {
+          "bytes": 197,
+          "portname": "dsda-doom 0.25.6",
+          "cmdline": "-iwad \"freedoom2.wad\" -file \"map22fix.wad\" -complevel 2 ",
+          "features": "Menu\n0x0000000000000001-599d778165c1831adfc06a3ead76edd5"
+        }
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom2.wad",
+          "bytes": 28787748,
+          "sha256": "a8772e088847032510d97ba2312406a6998f21cbab44d4ff10696faa9c0ecd4b",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": "MAP22 lump is well-formed: 2743 tics + 0x80 + 197-byte PWAD footer (Round-1 'missing terminator' was wrong; length congruence must be quit-offset based, not file-length based). Footer shows recording used map22fix.wad at complevel 2 in dsda-doom 0.25.6."
+      },
+      "coverage": [
+        "attract",
+        "players:1",
+        "footer:PWAD"
+      ],
+      "oracle": null,
+      "unresolved_dependencies": [
+        {
+          "filename": "map22fix.wad",
+          "role": "pwad",
+          "reason": "PWAD declared in demo footer CMDLINE; not in freedoom2.wad, hash/content unknown. Acquire lawfully from Freedoom project or prove release MAP22 incorporates the fix before oracle/gating."
+        }
+      ]
+    },
+    {
+      "id": "freedoom2-demo4-map23",
+      "tier": "T1-freedoom",
+      "status": "probe",
+      "holdout": false,
+      "demo": {
+        "container": "iwad-lump",
+        "lump_name": "DEMO4",
+        "filename": null,
+        "bytes": 37310,
+        "sha256": "1d1f91da5900b4e9e639a467f00158fc13d1bc88a7e64bceddea79e30378621a",
+        "header": {
+          "version": 109,
+          "skill_byte": 3,
+          "episode": 1,
+          "map": 23,
+          "deathmatch": 0,
+          "respawn": false,
+          "fast": false,
+          "nomonsters": false,
+          "pov_player": 0,
+          "players": [
+            true,
+            true,
+            false,
+            false
+          ]
+        },
+        "complevel": 2,
+        "terminator": "0x80",
+        "tics": 4662
+      },
+      "dependencies": [
+        {
+          "role": "iwad",
+          "filename": "freedoom2.wad",
+          "bytes": 28787748,
+          "sha256": "a8772e088847032510d97ba2312406a6998f21cbab44d4ff10696faa9c0ecd4b",
+          "redistribution": "repo-ok",
+          "source": "official Freedoom 0.13.0 release (freedoom.github.io)",
+          "licence": "BSD-3-Clause (retain COPYING/CREDITS)"
+        }
+      ],
+      "provenance": {
+        "source": "Freedoom 0.13.0 attract demo, already on VM",
+        "author": null,
+        "licence": "BSD-3-Clause",
+        "redistribution": "repo-ok",
+        "acquired": "2026-12-18",
+        "permission_note": null
+      },
+      "coverage": [
+        "attract",
+        "players:2"
+      ],
+      "oracle": null
+    }
+  ]
+}

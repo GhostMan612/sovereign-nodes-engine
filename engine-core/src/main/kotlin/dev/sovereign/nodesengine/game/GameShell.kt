@@ -371,6 +371,12 @@ class GameStateMachine(
         val finished = if (sim.resetInventoryOnExit) {
             PlayerCarryover.PISTOL_START
         } else PlayerCarryover.from(sim)
+        // Named-elite trophies slain this map join the trophy case
+        // before advancing (DirectorZones wiring).
+        if (sim.directorTrophyNames.isNotEmpty()) {
+            position = position.copy(
+                trophies = position.trophies + sim.directorTrophyNames)
+        }
         val result = CampaignAdvance.advance(position, sim.secretExit)
         when (result) {
             is AdvanceResult.NextMap -> {
@@ -421,10 +427,24 @@ class GameStateMachine(
         return true
     }
 
-    fun restoreSave(position: CampaignPosition, config: FrontDoorConfig) {
+    fun restoreSave(
+        position: CampaignPosition,
+        config: FrontDoorConfig,
+        carryover: PlayerCarryover? = null,
+        phase: GamePhase = GamePhase.PLAYING,
+    ) {
         this.position = position
         this.config = config
-        phase = GamePhase.PLAYING
+        if (carryover != null) this.carryover = carryover
+        this.phase = phase
+    }
+
+    /** Host seam wiring: the seam checkpoint's post-toll carryover
+     *  becomes the shell carryover exactly once at chamber entry,
+     *  so intermission, save, and next-map start all read the same
+     *  boundary record (no second toll at map load). */
+    fun adoptCarryover(carryover: PlayerCarryover) {
+        this.carryover = carryover
     }
 }
 

@@ -114,6 +114,12 @@ object Renderer {
         36864 to "GHUL", 36865 to "BSHE", 36866 to "CSPI",
         36867 to "PPOS", 36868 to "VASS",
         36869 to "CYB2", 36870 to "CYB2", 36871 to "CYB2",
+        // Sovereign original decoration (Round2 lane09): SVUL
+        // node-obelisk, generated in-repo (lane05 assets), no
+        // payload in git. 3113 = next free after 3101-3109 taken
+        // and 3110-3112 proposed ArenaPad. Static frame A/B,
+        // rotation 0 only until a rotation set is authored.
+        3113 to "SVUL",
     )
 
     // Cosmetic fire-sky cache (SKYDEFS type 1); keyed by sky name +

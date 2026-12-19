@@ -1,10 +1,12 @@
 package dev.sovereign.nodesengine.core
 
 /**
- * Dormant zones + named elites for the spawn director (prototype, lane04
+ * Dormant zones + named elites for the spawn director (lane04
  * 2026-12-18; design source: ultradoom-master-plan/06-director-elites-roster.md
- * sections 2, 3, 5, 6, 8). Patch-ready new file for engine-core; NOT wired
- * into Simulator yet (see lane report for the wiring diff sketch).
+ * sections 2, 3, 5, 6, 8). Wired into Simulator production paths
+ * (Round2 lane02): profile/mode-gated, recorded ZoneInput stream,
+ * telegraphed spawns, snapshot/save replay. Glenn default: brutal
+ * but fair -- high pressure inside hard fairness caps (DirectorFairness).
  *
  * A dormant zone holds a deterministic slice of the map's director budget
  * and spends nothing until its recorded activation input arrives. A named
@@ -138,6 +140,195 @@ data class ZoneDirectorConfig(
     val directorVersion: Int = 1,
 )
 
+/**
+ * Brutal-but-fair defaults (Glenn, 18 Dec 2026). Brutal: a budget
+ * floor so even a pistol-start map gets pressure, 65% tranches,
+ * short cooldown, timed anti-camping zone, named elites guaranteed
+ * off-budget. Fair: hard concurrency caps (global 12 / zone 8),
+ * every production spawn telegraphed [TELEGRAPH_TICS] ahead, budget
+ * capped at half the placed threat, mercy discount retained, no
+ * anchor on key/exit/secret, at most one named elite per zone.
+ * Caps are validation-enforced (fail closed), not advisory.
+ */
+object DirectorFairness {
+    const val GLOBAL_MAX_CONCURRENT = 12
+    const val ZONE_MAX_CONCURRENT = 8
+    const val WAVE_FRACTION_PERMILLE = 650
+    const val COOLDOWN_TICS = 105L // 3 s at 35 tics/s
+    const val TELEGRAPH_TICS = 35 // 1 s warning before any spawn lands
+    const val TIMED_ZONE_TIC = 3150L // 90 s anti-camping pressure
+    const val KILL_FRACTION_PERMILLE = 500
+
+    /**
+     * Map budget frozen at arm time (after carryover, before tic 1
+     * inputs) and recorded in the snapshot, so replay never depends
+     * on playsim RNG state. Authored points win verbatim; otherwise
+     * deficit x1.25 with a floor of placed/8 and a cap of
+     * 2*placed+100 (sparse maps still field a wave; concurrency,
+     * tranche and telegraph caps carry the fairness).
+     * A map with no placed monsters gets no auto budget (nothing to
+     * anchor fairness against); authored budget may still spend.
+     */
+    fun budgetPoints(
+        power: PlayerPowerScore, placedMonsterCosts: List<Int>,
+        authoredPoints: Int?,
+    ): Int {
+        if (authoredPoints != null) return maxOf(0, authoredPoints)
+        val placed = placedMonsterCosts.sum()
+        if (placed <= 0) return 0
+        val deficit = DirectorBudget.compute(
+            power, DirectorMath.baselineThreat(placedMonsterCosts)).points
+        val brutal = maxOf(deficit * 5 / 4, placed / 8)
+        return minOf(brutal, placed * 2 + 100)
+    }
+}
+
+/**
+ * Authored overlay handed to Simulator. Null fields derive
+ * deterministically at arm time (seed from sim seed + chapter,
+ * budget from [DirectorFairness.budgetPoints]); the derived values
+ * are recorded in the snapshot header, never re-derived on load.
+ */
+data class ZoneDirectorOverlay(
+    val zones: List<DormantZone>,
+    val namedElites: List<NamedElite> = emptyList(),
+    val totalBudgetPoints: Int? = null,
+    val seed: Long? = null,
+    val ngPlusTier: Int = 0,
+    val globalMaxConcurrent: Int = DirectorFairness.GLOBAL_MAX_CONCURRENT,
+    val directorVersion: Int = 1,
+)
+
+/** Canonical overlay fingerprint recorded in saves: restoring a
+ *  zone-director snapshot into a sim built with a different overlay
+ *  fails closed instead of replaying inputs against other zones. */
+fun ZoneDirectorOverlay.fingerprint(): String {
+    val sb = StringBuilder()
+    sb.append("v").append(directorVersion).append('|').append(ngPlusTier)
+        .append('|').append(globalMaxConcurrent)
+    for (z in zones.sortedBy { it.id }) {
+        sb.append("|z:").append(z.id).append(',').append(z.weightPermille)
+            .append(',').append(z.activation).append(',')
+            .append(z.sectorTags.sorted().joinToString("+")).append(',')
+            .append(z.killFractionPermille).append(',').append(z.activateAtTic)
+            .append(',').append(z.maxConcurrent).append(',')
+            .append(z.waveFractionPermille).append(',').append(z.cooldownTics)
+        for (a in z.anchors) {
+            sb.append(",a:").append(a.anchor.x).append('/').append(a.anchor.y)
+                .append('/').append(a.anchor.sectorTag).append('/')
+                .append(if (a.telegraphed) 1 else 0)
+                .append(if (a.inPlayerSight) 1 else 0)
+                .append(if (a.onKeyExitOrSecret) 1 else 0)
+        }
+    }
+    for (e in namedElites.sortedBy { it.id }) {
+        sb.append("|e:").append(e.id).append(',').append(e.baseThing.editorNumber)
+            .append(',').append(e.graft).append(',').append(e.zoneId)
+            .append(',').append(e.anchor.anchor.x).append('/')
+            .append(e.anchor.anchor.y).append(',')
+            .append(if (e.eraBreakOneTier) 1 else 0)
+    }
+    var hash = -3750763034362895579L
+    for (b in sb.toString().toByteArray(Charsets.UTF_8)) {
+        hash = hash xor (b.toLong() and 0xFF)
+        hash *= 1099511628211L
+    }
+    return "%016x".format(hash)
+}
+
+/**
+ * Production default overlay derived from map facts only (placed
+ * monster anchors with their sector tags): one AREA zone per tagged
+ * sector that actually holds an anchor, plus KEY, KILL_FRACTION and
+ * TIMED pressure zones over all anchors. Every anchor is
+ * telegraphed (Simulator delays the spawn and emits the warning
+ * event); none is marked key/exit/secret because anchors are placed
+ * monster positions, and live sight is covered by the telegraph.
+ * [namedEliteName] (finale champion / branch warden, from
+ * CampaignPosition) adds one guaranteed elite on the KEY zone:
+ * era-legal killable base with the highest director cost (ties by
+ * lowest editor number), graft and anchor chosen deterministically
+ * from [seed]. No name = no invented elite.
+ */
+fun autoZoneOverlay(
+    anchors: List<SpawnAnchor>,
+    roster: List<ThingDefinition>,
+    chapterIndex: Int,
+    seed: Long,
+    namedEliteName: String? = null,
+    ngPlusTier: Int = 0,
+    hellEscalates: Boolean = false,
+): ZoneDirectorOverlay {
+    if (anchors.isEmpty()) return ZoneDirectorOverlay(emptyList(), ngPlusTier = ngPlusTier)
+    fun zoneAnchors(list: List<SpawnAnchor>) =
+        list.map { ZoneAnchor(it, telegraphed = true) }
+    fun brutal(
+        id: String, weight: Int, activation: ZoneActivation,
+        zoneAnchorList: List<SpawnAnchor>, tags: Set<Int> = emptySet(),
+        killFraction: Int = 0, atTic: Long = Long.MAX_VALUE,
+    ) = DormantZone(
+        id = id, weightPermille = weight, activation = activation,
+        anchors = zoneAnchors(zoneAnchorList), sectorTags = tags,
+        killFractionPermille = killFraction, activateAtTic = atTic,
+        maxConcurrent = DirectorFairness.ZONE_MAX_CONCURRENT,
+        waveFractionPermille = DirectorFairness.WAVE_FRACTION_PERMILLE,
+        cooldownTics = DirectorFairness.COOLDOWN_TICS,
+    )
+    val zones = mutableListOf<DormantZone>()
+    val tags = anchors.map { it.sectorTag }.filter { it != 0 }.distinct().sorted()
+    for (tag in tags) {
+        zones += brutal(
+            "area-$tag", 300 / maxOf(1, tags.size),
+            ZoneActivation.AREA_ENTERED,
+            anchors.filter { it.sectorTag == tag }, tags = setOf(tag),
+        )
+    }
+    zones += brutal("key", 300, ZoneActivation.KEY_ACQUIRED, anchors)
+    zones += brutal(
+        "kill", 250, ZoneActivation.KILL_FRACTION, anchors,
+        killFraction = DirectorFairness.KILL_FRACTION_PERMILLE,
+    )
+    zones += brutal(
+        "timed", 150, ZoneActivation.TIMED, anchors,
+        atTic = DirectorFairness.TIMED_ZONE_TIC,
+    )
+    val elites = mutableListOf<NamedElite>()
+    if (namedEliteName != null) {
+        val base = roster
+            .filter {
+                it.monster && it.killable && it.directorCost > 0 &&
+                    (it.directorFromChapter <= chapterIndex ||
+                        (hellEscalates && it.directorFromChapter == 10 &&
+                            chapterIndex >= 8))
+            }
+            .sortedWith(
+                compareByDescending<ThingDefinition> { it.directorCost }
+                    .thenBy { it.id.editorNumber }
+            )
+            .firstOrNull()
+        if (base != null) {
+            val sortedAnchors = anchors.sortedWith(
+                compareBy<SpawnAnchor> { it.x }.thenBy { it.y }.thenBy { it.sectorTag })
+            val anchor = sortedAnchors[
+                ((seed ushr 17) % sortedAnchors.size).toInt().let {
+                    if (it < 0) -it else it
+                }]
+            elites += NamedElite(
+                id = "named-elite", name = namedEliteName,
+                baseThing = base.id,
+                graft = ELITE_GRAFTS[
+                    ((seed ushr 29) % ELITE_GRAFTS.size).toInt().let {
+                        if (it < 0) -it else it
+                    }],
+                zoneId = "key",
+                anchor = ZoneAnchor(anchor, telegraphed = true),
+                epitaph = "$namedEliteName — slain",
+            )
+        }
+    }
+    return ZoneDirectorOverlay(zones, elites, ngPlusTier = ngPlusTier)
+}
+
 /** Ledger snapshot. Invariant: spent + remaining + unallocated == total.
  *  [reservedNamedShadow] is deliberately OUTSIDE that equation (off-budget). */
 data class ZoneLedger(
@@ -180,6 +371,14 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
     private var reservedShadowTotal = 0
     private var lastTic = Long.MIN_VALUE
     private var exited = false
+
+    /** True while a deferred wave or an un-fired TIMED zone still
+     *  needs periodic TICK inputs from the host (bounded: 1/second). */
+    fun hasPendingWork(): Boolean = enabled && !exited &&
+        (pendingWave.isNotEmpty() || zones.any {
+            it.activation == ZoneActivation.TIMED &&
+                state[it.id] == ZoneState.DORMANT
+        })
 
     fun zoneState(zoneId: String): ZoneState? = state[zoneId]
     fun trophyState(eliteId: String): TrophyState? = trophy[eliteId]
@@ -496,6 +695,15 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
         val idPattern = Regex("[A-Za-z0-9_-]+")
         if (config.totalBudget.points < 0) errors += "negative-budget"
         if (config.globalMaxConcurrent < 1) errors += "global-max-concurrent<1"
+        // Fairness caps are hard: an overlay asking for more fails
+        // closed instead of silently stacking the map.
+        if (config.globalMaxConcurrent > DirectorFairness.GLOBAL_MAX_CONCURRENT) {
+            errors += "global-max-concurrent>fairness-cap"
+        }
+        val elitesPerZone = elites.groupingBy { it.zoneId }.eachCount()
+        for ((zoneId, count) in elitesPerZone) {
+            if (count > 1) errors += "named-elites-per-zone>1:$zoneId"
+        }
         if (zones.map { it.id }.distinct().size != zones.size) errors += "duplicate-zone-id"
         if (elites.map { it.id }.distinct().size != elites.size) errors += "duplicate-elite-id"
         for (z in zones) {
@@ -503,6 +711,9 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
             if (z.weightPermille <= 0) errors += "zone-weight<=0:${z.id}"
             if (z.waveFractionPermille !in 1..1000) errors += "zone-wave-fraction:${z.id}"
             if (z.maxConcurrent < 1) errors += "zone-max-concurrent<1:${z.id}"
+            if (z.maxConcurrent > DirectorFairness.GLOBAL_MAX_CONCURRENT) {
+                errors += "zone-max-concurrent>fairness-cap:${z.id}"
+            }
             if (z.anchors.none { it.usable }) errors += "zone-no-usable-anchor:${z.id}"
             if (z.activation == ZoneActivation.AREA_ENTERED && z.sectorTags.isEmpty()) {
                 errors += "zone-area-no-tags:${z.id}"

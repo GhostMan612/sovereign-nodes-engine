@@ -8,6 +8,7 @@
   "files": [
     {"name": "00-iwad.wad", "role": "iwad", "sha256": "filled-by-bake-script"},
     {"name": "01-pwad.wad", "role": "pwad", "sha256": "filled-by-bake-script"},
+    {"name": "music-d_psx01.ogg", "role": "music", "sha256": "filled-by-bake-script"},
     {"name": "attract.sntc", "role": "attract", "sha256": "filled-by-bake-script"}
   ]
 }

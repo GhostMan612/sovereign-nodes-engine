@@ -401,6 +401,60 @@ class AudioEngine(
         }
         activeBankKind = wanted
     }
+    /** Dual-deck route (round 2): null = legacy single classic deck,
+     *  byte-identical behavior. Host attaches only when a baked
+     *  Hodges catalog exists; see DeckRoute.kt. */
+    var deckRouter: DeckRouter? = null; private set
+
+    /** Attach the stream (Hodges OGG) deck; classic sink is this
+     *  engine's MusicPlayer. Detach with null (stops both decks). */
+    fun attachStreamDeck(
+        player: StreamDeckPlayer?,
+        mode: DeckMode = DeckMode.DUAL,
+        streamLumpAvailable: (String) -> Boolean = { true },
+    ) {
+        deckRouter?.stopAll()
+        deckRouter = player?.let {
+            DeckRouter(it, classicDeckSink, MusicDeckController(
+                MusicDeckConfig(mode = mode)), streamLumpAvailable)
+        }
+        // Output state (mute/pause/volume) applies from attach,
+        // not from the first render block.
+        val s = settings.clamped()
+        deckRouter?.setOutput(s.muted, s.paused, s.musicVolume)
+    }
+
+    private val classicDeckSink = object : ClassicDeckSink {
+        override fun start(lump: String, loop: Boolean): Boolean {
+            applyMusicBankSelection()
+            music.loopEnabled = loop
+            return music.load(wad, lump)
+        }
+        override fun stop() = music.stop()
+    }
+
+    fun startDeckMap(
+        assignment: DeckAssignment,
+        hodgesAvailable: Boolean,
+        classicAvailable: Boolean,
+    ) {
+        deckRouter?.setOutput(settings.muted, settings.paused, settings.musicVolume)
+        deckRouter?.onMapStart(assignment, hodgesAvailable, classicAvailable)
+    }
+
+    /** Per tic after consumeSimEvents: intensity -> crossfade gains. */
+    fun deckOnTic(tic: Int, awakeCount: Int, bossActive: Boolean = false): DeckFrame? =
+        deckRouter?.onTic(tic, awakeCount, bossActive)
+
+    /** MUSINFO / host lump: routed to its deck when attached. */
+    fun routeMusicLump(lump: String, loop: Boolean = true) {
+        val router = deckRouter
+        if (router != null) router.onMusicLine(lump, loop, resetToDefault = false)
+        else startMusic(wad, lump)
+    }
+
+    fun stopDecks() = deckRouter?.stopAll()
+
     private val rng = DeterministicRng(seed) // cosmetic only, never sim
     val eventLog = mutableListOf<SoundEvent>()
     private var drainedEvents = 0
@@ -439,8 +493,11 @@ class AudioEngine(
                 is Simulator.Event.MonsterWoke -> thingPos(sim, e.thingId)?.let { (x, y) ->
                     playAt("monster.sight.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
                 }
-                is Simulator.Event.MonsterKilled -> thingPos(sim, e.thingId)?.let { (x, y) ->
-                    playAt("monster.death.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
+                is Simulator.Event.MonsterKilled -> {
+                    deckRouter?.onKill(sim.tic)
+                    thingPos(sim, e.thingId)?.let { (x, y) ->
+                        playAt("monster.death.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
+                    }
                 }
                 is Simulator.Event.PickupTaken ->
                     play(if (e.name.contains("weapon", true)) "pickup.weapon" else "pickup.item", sim.tic)
@@ -451,7 +508,20 @@ class AudioEngine(
                 is Simulator.Event.SpecialActivated -> play("switch", sim.tic)
                 is Simulator.Event.SecretFound -> play("secret", sim.tic)
                 is Simulator.Event.LevelComplete -> play("level.complete", sim.tic)
-                is Simulator.Event.DirectorWave -> play("director.wave", sim.tic)
+                is Simulator.Event.DirectorWave -> {
+                    deckRouter?.onDirectorWave()
+                    play("director.wave", sim.tic)
+                }
+                // Fairness telegraph is audible + positional: the
+                // warning is part of the contract, not decoration.
+                is Simulator.Event.DirectorTelegraph -> playAt(
+                    "director.telegraph", sim.tic, listener,
+                    e.x.toDouble(), e.y.toDouble())
+                is Simulator.Event.NamedEliteSpawned -> {
+                    deckRouter?.onDirectorWave()
+                    play("director.wave", sim.tic)
+                }
+                is Simulator.Event.NamedEliteSlain -> play("secret", sim.tic)
                 is Simulator.Event.DoorMoving -> {
                     val logical = when {
                         e.blaze && e.opening -> "door.blaze-open"
@@ -479,7 +549,10 @@ class AudioEngine(
                 is Simulator.Event.MonsterActive -> thingPos(sim, e.thingId)?.let { (x, y) ->
                     playAt("monster.active.${monsterGroup(e.type)}", sim.tic, listener, x, y, e.thingId)
                 }
-                is Simulator.Event.PlayerPain -> play("player.pain", sim.tic)
+                is Simulator.Event.PlayerPain -> {
+                    deckRouter?.onPain(sim.tic)
+                    play("player.pain", sim.tic)
+                }
                 // M9 ID24: music-change specials switch the score
                 // immediately (no MUSINFO delay); ambient emitters
                 // play their lump positionally when present.
@@ -491,8 +564,14 @@ class AudioEngine(
                     playAt("monster.active.sovereign", sim.tic, listener, x, y, e.thingId)
                 }
                 is Simulator.Event.SovereignSplit -> Unit
-                is Simulator.Event.MusicChange ->
-                    e.lump?.let { startMusic(wad, it) }
+                is Simulator.Event.MusicChange -> {
+                    val router = deckRouter
+                    if (router != null) {
+                        router.onMusicLine(e.lump, e.loop, e.resetToDefault)
+                    } else {
+                        e.lump?.let { startMusic(wad, it) }
+                    }
+                }
                 is Simulator.Event.AmbientSound -> {
                     val emitter = sim.ambientEmitters
                         .firstOrNull { it.id == e.emitterId }
@@ -529,18 +608,25 @@ class AudioEngine(
 
     fun startMusic(wad: WadFile?, lump: String): Boolean {
         applyMusicBankSelection()
+        music.loopEnabled = true
         return music.load(wad, lump)
     }
-    fun stopMusic() = music.stop()
+    fun stopMusic() {
+        music.stop()
+        deckRouter?.stopAll()
+    }
 
     /** Render one block: music + SFX summed, volumes, mute/pause,
      *  limiter last. Paused/muted = silence and music frozen. */
     fun render(frames: Int): FloatArray {
         applyMusicBankSelection()
         val s = settings.clamped()
+        // Deck A is off-bus (stream player): mute/pause/volume must
+        // reach it even though this render returns silence.
+        deckRouter?.setOutput(s.muted, s.paused, s.musicVolume)
         if (s.muted || s.paused) return FloatArray(frames * 2)
         val out = FloatArray(frames * 2)
-        music.renderInto(out, frames, s.musicVolume)
+        music.renderInto(out, frames, s.musicVolume * (deckRouter?.gainB ?: 1.0))
         val sfx = FloatArray(frames * 2)
         mixer.renderInto(sfx, frames)
         for (i in out.indices) out[i] = Limiter.limit(out[i] + sfx[i] * s.sfxVolume.toFloat())

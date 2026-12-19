@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (::host.isInitialized) host.audioSink.stop()
+        if (::host.isInitialized) { host.shutdownMusic(); host.audioSink.stop() }
         audioFocus?.abandon()
         super.onDestroy()
     }
@@ -369,6 +369,17 @@ fun DemoScreen(host: EngineHost, input: InputState) {
         if (phase == GamePhase.PLAYING || phase == GamePhase.AUTOMAP) {
             TouchOverlay(input, host)
         }
+        // R2 BLU proof: personal flavor had no tier/mode readout
+        // (DEBUG panel is public-flavor only), so RETRO auto-profile
+        // could not be verified on device. Small, translucent,
+        // overlay-only; governor mode changes show on recompose.
+        Text(
+            "tier=${host.deviceTier} mode=${host.displaySettings.mode}",
+            color = Color.White.copy(alpha = 0.55f),
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
 

@@ -12,10 +12,14 @@ import dev.sovereign.nodesengine.core.ThingId
 import dev.sovereign.nodesengine.sim.Simulator
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.CRC32
 
 /**
- * M4-5 save/load. Own versioned format "SNSV" v13 (v13 trigger-edge/
+ * M4-5 save/load. Own versioned format "SNSV" v14 (v14 DirectorZones
+ * recorded-input state; v13 trigger-edge/
  * spawn/projectile/mover/scroller fields; v1-v12 saves still decode
  * with defaults) (original to this
  * engine): header (profile, mode, campaign position, map, skill, seed),
@@ -66,7 +70,9 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 13
+    const val VERSION = 14
+    /** Extension-blob namespace carrying the seam transit state. */
+    const val SEAM_BLOB_KEY = "seam"
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -163,6 +169,10 @@ object SaveCodec {
             if (!r.exhausted()) {
                 return SaveResult.Err(SaveError.BadValue("trailing", r.remaining().toString()))
             }
+            // A corrupt/inconsistent seam blob must fail the whole
+            // decode, never load the sim and drop the boundary.
+            seamError(profile, configMode = mode, mapName = mapName, blobs = blobs)
+                ?.let { return SaveResult.Err(it) }
             SaveResult.Ok(
                 SaveGame(
                     profile,
@@ -175,21 +185,83 @@ object SaveCodec {
         }
     }
 
-    /** Capture from a live simulator + shell state. */
+    /**
+     * Capture from a live simulator + shell state, plus the seam
+     * transit when saving inside the chamber. Config is normalized
+     * to the simulator's construction truth (profile/skill/settings):
+     * the shell may have been reconfigured since map start, and a
+     * save recording shell skill against sim skill would reject
+     * itself on load. VANILLA_STRICT never carries a seam blob
+     * (host gate: strict never constructs a seam; encode also
+     * strips all blobs). A terminal seam (entered/failed/idle)
+     * captures no blob — there is no boundary left to resume.
+     */
     fun capture(
         sim: Simulator,
         shell: GameStateMachine,
         extensionBlobs: Map<String, ByteArray> = emptyMap(),
-    ): SaveGame = SaveGame(
-        profile = sim.profile,
-        config = shell.config,
-        position = shell.position,
-        mapName = sim.map.name,
-        skill = sim.skill,
-        seed = sim.seed,
-        snapshot = sim.snapshot(),
-        extensionBlobs = extensionBlobs,
-    )
+        seam: VirtualSeamTransit? = null,
+    ): SaveGame {
+        val blobs = LinkedHashMap(extensionBlobs)
+        if (sim.profile != EngineProfile.VANILLA_STRICT) {
+            seam?.snapshotState()
+                ?.let { SeamCheckpointCodec.encodeState(it) }
+                ?.let { blobs[SEAM_BLOB_KEY] = it }
+        } else {
+            blobs.remove(SEAM_BLOB_KEY)
+        }
+        return SaveGame(
+            profile = sim.profile,
+            config = shell.config.copy(
+                profile = sim.profile, skill = sim.skill,
+                settings = sim.settings),
+            position = shell.position,
+            mapName = sim.map.name,
+            skill = sim.skill,
+            seed = sim.seed,
+            snapshot = sim.snapshot(),
+            extensionBlobs = blobs,
+        )
+    }
+
+    /** Seam state recorded in [save], or null when the save was not
+     *  taken inside a seam. Corrupt blobs also yield null here;
+     *  use [seamError] / decode to distinguish corruption. */
+    fun seamState(save: SaveGame): SeamTransitState? =
+        save.extensionBlobs[SEAM_BLOB_KEY]
+            ?.let { SeamCheckpointCodec.decodeState(it) }
+
+    /** Typed seam-blob validation against the save header. The seam
+     *  checkpoint's fromMap is the saved sim's map (the next map has
+     *  not loaded yet) and its mode is the save's effective mode. */
+    fun seamError(save: SaveGame): SaveError? = seamError(
+        save.profile, save.config.effectiveMode, save.mapName, save.extensionBlobs)
+
+    private fun seamError(
+        profile: EngineProfile,
+        configMode: CampaignMode,
+        mapName: String,
+        blobs: Map<String, ByteArray>,
+    ): SaveError? {
+        val blob = blobs[SEAM_BLOB_KEY] ?: return null
+        if (profile == EngineProfile.VANILLA_STRICT) {
+            return SaveError.BadValue(SEAM_BLOB_KEY, "seam blob in VANILLA_STRICT save")
+        }
+        val state = SeamCheckpointCodec.decodeState(blob)
+            ?: return SaveError.BadValue(SEAM_BLOB_KEY, "corrupt seam checkpoint")
+        val cp = state.checkpoint
+        val effective = if (profile == EngineProfile.VANILLA_STRICT)
+            CampaignMode.CLASSIC else configMode
+        if (!cp.fromMap.equals(mapName, ignoreCase = true)) {
+            return SaveError.BadValue(SEAM_BLOB_KEY,
+                "fromMap ${cp.fromMap} != saved map $mapName")
+        }
+        if (cp.mode != effective) {
+            return SaveError.BadValue(SEAM_BLOB_KEY,
+                "mode ${cp.mode} != save mode $effective")
+        }
+        return null
+    }
 
     /** Apply to a fresh simulator of the same map. Typed errors only. */
     fun apply(save: SaveGame, sim: Simulator): SaveError? {
@@ -208,6 +280,7 @@ object SaveCodec {
         if (save.seed != sim.seed) {
             return SaveError.BadValue("seed", "${save.seed} != ${sim.seed}")
         }
+        seamError(save)?.let { return it }
         if (!sim.restore(save.snapshot)) return SaveError.ShapeMismatch
         return null
     }
@@ -293,6 +366,8 @@ object SaveCodec {
         w.i32(s.projHitIds.size)
         for (ids in s.projHitIds) w.intList(ids.sorted())
         w.intList(s.moverExtra); w.intList(s.wallScrollerExtra)
+        // v14 DirectorZones recorded state (empty when inert).
+        w.str(s.zoneDirectorState)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -441,6 +516,10 @@ object SaveCodec {
             moverExtra = r.intList("moverExtra")
             wallScrollerExtra = r.intList("wallScrollerExtra")
         }
+        var zoneDirectorState = ""
+        if (version >= 14) {
+            zoneDirectorState = r.str("zoneDirectorState")
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -457,7 +536,7 @@ object SaveCodec {
             d5r3Things, d5r4Things, d5r8Things, d5r10Things, d5r11Things,
             d5r13SoundSectors, prevFire, heldFire, prevWeaponSlot,
             thingSpawnRaw, thingProjExtra, projHitIds, moverExtra,
-            wallScrollerExtra,
+            wallScrollerExtra, zoneDirectorState,
         )
     }
 
@@ -524,17 +603,43 @@ class SaveSlots(private val dir: File) {
         return File(dir, if (slot < 0) "quicksave.snsv" else "save$slot.snsv")
     }
 
-    fun write(slot: Int, save: SaveGame): SaveError? = try {
-        dir.mkdirs()
-        val target = fileFor(slot)
-        val tmp = File(dir, target.name + ".tmp")
-        tmp.writeBytes(SaveCodec.encode(save))
-        if (!tmp.renameTo(target)) {
-            target.writeBytes(tmp.readBytes()); tmp.delete()
+    fun write(slot: Int, save: SaveGame): SaveError? {
+        var tmp: File? = null
+        return try {
+            dir.mkdirs()
+            val target = fileFor(slot)
+            // Unique tmp in the same directory: concurrent slot
+            // writes cannot clobber each other, and the rename
+            // stays on one filesystem so ATOMIC_MOVE can hold.
+            tmp = Files.createTempFile(dir.toPath(), target.name + ".", ".tmp").toFile()
+            FileOutputStream(tmp).use { out ->
+                out.write(SaveCodec.encode(save))
+                out.fd.sync()
+            }
+            try {
+                Files.move(tmp.toPath(), target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: Exception) {
+                // Filesystem without atomic move: plain replace of
+                // the fully-synced tmp, never an in-place rewrite
+                // of the live save.
+                Files.move(tmp.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING)
+            }
+            tmp = null
+            // Best-effort directory sync so the rename itself is
+            // durable; unsupported on some filesystems.
+            runCatching {
+                java.nio.channels.FileChannel.open(
+                    dir.toPath(), java.nio.file.StandardOpenOption.READ)
+                    .use { it.force(true) }
+            }
+            null
+        } catch (e: Exception) {
+            tmp?.delete()
+            SaveError.Io(e.message ?: e.javaClass.simpleName)
         }
-        null
-    } catch (e: Exception) {
-        SaveError.Io(e.message ?: e.javaClass.simpleName)
     }
 
     fun read(slot: Int): SaveResult = try {
@@ -543,5 +648,76 @@ class SaveSlots(private val dir: File) {
         else SaveCodec.decode(file.readBytes())
     } catch (e: Exception) {
         SaveResult.Err(SaveError.Io(e.message ?: e.javaClass.simpleName))
+    }
+}
+
+/**
+ * Production save/load coordination (Round2 lane10): the single
+ * path hosts use so SNSV v13 + seam checkpoint behave identically
+ * on every host and stay deterministic-replay exact.
+ *
+ * Load is two-phase and atomic at the host layer:
+ *  1. [prepare] validates the save (incl. seam blob) without
+ *     touching shell or simulator;
+ *  2. the host builds a *candidate* simulator from the prepared
+ *     config/position/carryover and [SaveCodec.apply]s into it;
+ *  3. only on success does the host [commit] shell state and swap
+ *     in the candidate + restored seam.
+ * A failed load therefore leaves the running game untouched —
+ * never PLAYING on a fresh map with a half-applied snapshot.
+ */
+object ProductionSaveLoad {
+    data class Prepared(
+        val save: SaveGame,
+        /** Restored seam to resume, null for a plain in-map save. */
+        val seam: VirtualSeamTransit?,
+        /** Carryover the candidate/next map starts from: the seam
+         *  checkpoint's post-toll carryover inside a seam, else the
+         *  snapshot's own player state. */
+        val carryover: PlayerCarryover,
+        /** INTERMISSION inside a seam (ride resumes), else PLAYING. */
+        val phase: GamePhase,
+    )
+
+    sealed interface Result {
+        data class Ok(val prepared: Prepared) : Result
+        data class Err(val error: SaveError) : Result
+    }
+
+    fun capture(
+        sim: Simulator,
+        shell: GameStateMachine,
+        seam: VirtualSeamTransit?,
+    ): SaveGame = SaveCodec.capture(sim, shell, seam = seam)
+
+    fun prepare(save: SaveGame): Result {
+        SaveCodec.seamError(save)?.let { return Result.Err(it) }
+        val state = SaveCodec.seamState(save)
+        val snap = save.snapshot
+        val carryover = state?.checkpoint?.carryover ?: PlayerCarryover(
+            health = snap.health, armor = snap.armor,
+            armorType = snap.armorType, backpack = snap.backpack,
+            ammo = snap.ammo.toMap(), weapons = snap.ownedWeapons.toSet(),
+            currentWeapon = snap.currentWeapon,
+        )
+        return Result.Ok(Prepared(
+            save = save,
+            seam = state?.let { VirtualSeamTransit.restored(it) },
+            carryover = carryover,
+            phase = if (state != null) GamePhase.INTERMISSION
+                else GamePhase.PLAYING,
+        ))
+    }
+
+    /** Commit shell state after the candidate simulator applied
+     *  cleanly. The demo/front-door flag is host state SNSV does
+     *  not record, so it is preserved from the live shell. */
+    fun commit(shell: GameStateMachine, prepared: Prepared) {
+        shell.restoreSave(
+            prepared.save.position,
+            prepared.save.config.copy(demo = shell.config.demo),
+            carryover = prepared.carryover,
+            phase = prepared.phase,
+        )
     }
 }

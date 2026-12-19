@@ -8,3 +8,9 @@ any previous bake first. Single-WAD demo: `scripts/bake-demo-pack.sh
 <wad>` (v1 manifest, still loads). Never commit these files or the
 baked APK. Personal flavor build fails closed without a complete,
 hash-exact pack; there is no runtime picker/BYO.
+
+Hodges Deck A (round 2): add `--music-dir <dir>` with `D_PSX*.ogg`
+tracks; they bake as `music-<lump>.ogg` (role `music`, hash-verified)
+and play through Android MediaPlayer under the dual-deck crossfade.
+No music dir = legacy classic-only music. OGG payload is personal
+bake only — never commit, never share the baked APK.

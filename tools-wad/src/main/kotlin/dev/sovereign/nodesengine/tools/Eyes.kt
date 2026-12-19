@@ -250,9 +250,21 @@ object Eyes {
 
 /**
  * Stuck detector: displacement < [minDisplacement] units over a
- * [windowTics] window while movement is commanded → one event,
- * then [cooldownTics] of silence. This is the bot-stuck-on-door /
- * demo-drift failure mode made visible; an event forces a capture.
+ * [windowTics] window of CONTINUOUSLY commanded movement → one
+ * event, then [cooldownTics] of silence. This is the
+ * bot-stuck-on-door / demo-drift failure mode made visible; an
+ * event forces a capture.
+ *
+ * The window must not span idle tics. The old form recorded every
+ * tic and only checked [moving] on the firing tic, so a wait/turn
+ * panorama followed by one forward tic compared against the
+ * pre-wait position and fired STUCK immediately (7/7 false
+ * positives in the lane10 eyes audit: tic 156 after wait+pano,
+ * tic 263 after use+wait). Any non-moving tic, and any break in
+ * the per-tic feed sequence (pause, restart, sparse caller),
+ * resets the window: stuck evidence is [windowTics] consecutive
+ * tics of commanded movement with no progress, nothing less.
+ * Feed contract: call once per tic (EyesRecorder does).
  */
 class StuckDetector(
     private val windowTics: Int = 70,
@@ -265,11 +277,16 @@ class StuckDetector(
 
     /** Returns true on the tic a stuck event fires. */
     fun feed(tic: Int, x: Double, y: Double, moving: Boolean): Boolean {
+        if (!moving) {
+            history.clear()
+            return false
+        }
+        val last = history.lastOrNull()
+        if (last != null && tic != last.first + 1) history.clear()
         history.addLast(Triple(tic, x, y))
         while (history.isNotEmpty() && tic - history.first().first > windowTics) {
             history.removeFirst()
         }
-        if (!moving) return false
         val oldest = history.firstOrNull() ?: return false
         if (tic - oldest.first < windowTics) return false
         if (tic - lastEventTic < cooldownTics) return false

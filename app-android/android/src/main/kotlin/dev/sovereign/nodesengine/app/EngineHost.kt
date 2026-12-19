@@ -2,11 +2,15 @@ package dev.sovereign.nodesengine.app
 
 import dev.sovereign.nodesengine.audio.AudioEngine
 import dev.sovereign.nodesengine.audio.AudioSettings
+import dev.sovereign.nodesengine.audio.BakedMusicCatalog
 import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.audio.MusInfo
 import dev.sovereign.nodesengine.audio.MusInfoResult
 import dev.sovereign.nodesengine.audio.MusicChanger
 import dev.sovereign.nodesengine.core.CompatLevel
+import dev.sovereign.nodesengine.core.DirectorMath
+import dev.sovereign.nodesengine.core.MapBaselineThreat
+import dev.sovereign.nodesengine.core.ThingId
 import dev.sovereign.nodesengine.core.DehResult
 import dev.sovereign.nodesengine.core.DehackedParser
 import dev.sovereign.nodesengine.core.Id24Lumps
@@ -24,7 +28,14 @@ import dev.sovereign.nodesengine.game.Hud
 import dev.sovereign.nodesengine.game.SbarRenderer
 import dev.sovereign.nodesengine.game.MenuAction
 import dev.sovereign.nodesengine.game.PaletteShift
+import dev.sovereign.nodesengine.game.AdvanceResult
+import dev.sovereign.nodesengine.game.CampaignPosition
+import dev.sovereign.nodesengine.game.PlayerCarryover
+import dev.sovereign.nodesengine.game.ProductionSaveLoad
 import dev.sovereign.nodesengine.game.SaveCodec
+import dev.sovereign.nodesengine.game.SaveGame
+import dev.sovereign.nodesengine.game.SeamPhase
+import dev.sovereign.nodesengine.game.VirtualSeamTransit
 import dev.sovereign.nodesengine.game.SaveSlots
 import dev.sovereign.nodesengine.game.Screens
 import dev.sovereign.nodesengine.game.ImportResult
@@ -79,6 +90,13 @@ class EngineHost(
         private set
     var sim: Simulator? = null
         private set
+    /** Virtual-seam transit between missions (SOVEREIGN_EXTENDED
+     *  only; VANILLA_STRICT never constructs one). Begun at level
+     *  exit, ridden during INTERMISSION/FINALE, entered exactly
+     *  once into the next map, and persisted in saves taken inside
+     *  the chamber via the SNSV "seam" extension blob. */
+    var seam: VirtualSeamTransit? = null
+        private set
     private var lastRegistries: EngineRegistries? = null
     private var musicChanger: MusicChanger? = null
     var status: String = "No WAD loaded"
@@ -97,7 +115,40 @@ class EngineHost(
         private set
     val audioSink = AudioTrackSink()
     var audioSettings: AudioSettings = AudioSettings()
-        set(value) { field = value; audio?.settings = value }
+        set(value) {
+            field = value; audio?.settings = value
+            // Deck A is off-bus: focus-loss / lifecycle pause must
+            // reach MediaPlayer immediately, not on next render
+            // (advance() does not run while the activity is paused).
+            syncDeckOutput()
+        }
+
+    /** Push mute/pause/volume to the stream deck. Audible only in
+     *  play/attract phases: pause menu, intermission, finale and
+     *  title freeze Deck A exactly as the classic deck freezes
+     *  (it is not rendered outside play), never blaring over them. */
+    fun syncDeckOutput() {
+        val audible = shell.phase == GamePhase.PLAYING ||
+            shell.phase == GamePhase.AUTOMAP ||
+            shell.phase == GamePhase.ATTRACT
+        audio?.deckRouter?.setOutput(
+            audioSettings.muted,
+            paused || audioSettings.paused || !audible,
+            audioSettings.musicVolume,
+        )
+    }
+
+    /** Activity destroy: release MediaPlayer + stop both decks. */
+    fun shutdownMusic() {
+        audio?.stopDecks()
+        streamDeck?.stop(); streamDeck = null
+        musicCatalog = null
+    }
+
+    /** Round-2 dual deck: baked Hodges catalog + MediaPlayer deck.
+     *  Null catalog = legacy classic-only music (no router). */
+    private var musicCatalog: BakedMusicCatalog? = null
+    private var streamDeck: MediaPlayerDeck? = null
 
     private var accumulatorNanos: Long = 0
     private var lastFrameNanos: Long = 0
@@ -143,18 +194,27 @@ class EngineHost(
             displaySettings.effective(shell.config.profile, shell.config.effectiveMode))
     @Volatile var paused: Boolean = false
 
-    fun registries(): EngineRegistries {
+    fun registries(): EngineRegistries = registries(shell.config.profile, commitShell = true)
+
+    /** [commitShell]=false builds candidate registries for a load
+     *  without mutating the live shell until the load succeeds. */
+    private fun registries(
+        profile: EngineProfile,
+        commitShell: Boolean,
+    ): EngineRegistries {
         val r = EngineRegistries()
         VanillaContent.registerInto(r)
         BoomContent.registerInto(r)
-        if (shell.config.profile == EngineProfile.SOVEREIGN_EXTENDED) {
+        if (profile == EngineProfile.SOVEREIGN_EXTENDED) {
             SovereignContent.registerInto(r)
             // M9: ID24 JSON/UMAPINFO lumps into registries; shell
             // attract/campaign overrides follow DEMOLOOP/UMAPINFO.
             wad?.let { currentWad ->
                 Id24Lumps.loadInto(currentWad, r)
-                shell.demoLoop = r.id24.demoLoop
-                shell.umapInfo = r.id24.umapInfo
+                if (commitShell) {
+                    shell.demoLoop = r.id24.demoLoop
+                    shell.umapInfo = r.id24.umapInfo
+                }
             }
             // M7/M8/M9: DEHACKED + ID24HACKED auto-apply at ID24
             // compat (gated inside applyTo; strict never here).
@@ -166,7 +226,7 @@ class EngineHost(
                 val parsed = DehackedParser.parse(lump.data)
                 if (parsed is DehResult.Ok) {
                     parsed.patch.applyTo(
-                        r, shell.config.profile, CompatLevel.ID24)
+                        r, profile, CompatLevel.ID24)
                 }
             }
         }
@@ -197,10 +257,15 @@ class EngineHost(
     }
 
     private fun installWad(merged: WadFile) {
+        // Old deck belongs to the old pack/engine: never let a
+        // MediaPlayer outlive its catalog.
+        streamDeck?.stop(); streamDeck = null
+        musicCatalog = null
         wad = merged
         graphics = Graphics(merged)
         audio = AudioEngine(merged, audioSettings)
         sim = null
+        seam = null
         lastRegistries = null
     }
 
@@ -217,6 +282,18 @@ class EngineHost(
             is PackLoader.Result.Ok -> r.loaded
         }
         installWad(loaded.wad)
+        // Dual deck attaches only with a usable baked Hodges
+        // catalog; otherwise legacy classic-full music stands.
+        val catalog = BakedMusicCatalog(loaded.musicAssets)
+        if (catalog.availableLumps.isNotEmpty()) {
+            musicCatalog = catalog
+            val deck = MediaPlayerDeck(
+                bytesFor = { lump -> catalog.bytes(lump) },
+                onError = { audio?.deckRouter?.markStreamFailed() },
+            )
+            streamDeck = deck
+            audio?.attachStreamDeck(deck, streamLumpAvailable = catalog::isAvailable)
+        }
         attractBytes = loaded.attractBytes
         packManifest = loaded.manifest
         shell.config = shell.config.copy(skill = loaded.manifest.skill)
@@ -247,7 +324,7 @@ class EngineHost(
     fun saveToSlot(slot: Int): String {
         val simulator = sim ?: return "Nothing to save"
         val error = SaveSlots(File(filesDir, "saves"))
-            .write(slot, SaveCodec.capture(simulator, shell))
+            .write(slot, ProductionSaveLoad.capture(simulator, shell, seam))
         refreshSlotLabels()
         return error?.toString() ?: "Saved ${UltraDooM.slotName(slot)}"
     }
@@ -257,16 +334,40 @@ class EngineHost(
         return when (val result = slots.read(slot)) {
             is dev.sovereign.nodesengine.game.SaveResult.Err ->
                 "Load error: ${result.error}"
-            is dev.sovereign.nodesengine.game.SaveResult.Ok -> {
-                val save = result.save
-                shell.restoreSave(save.position, save.config)
-                if (!startMap(save.mapName, save.seed)) return status
-                val simulator = sim ?: return "No simulator"
-                val error = SaveCodec.apply(save, simulator)
-                refreshSlotLabels()
-                error?.toString() ?: "Loaded ${save.mapName}"
-            }
+            is dev.sovereign.nodesengine.game.SaveResult.Ok ->
+                loadSave(result.save)
         }
+    }
+
+    /**
+     * Atomic production load: validate (incl. seam blob), build a
+     * candidate simulator from the save's own config/position/
+     * carryover, apply the snapshot into the candidate — and only
+     * then commit shell, simulator, seam, and music. Any failure
+     * leaves the running game exactly as it was.
+     */
+    private fun loadSave(save: SaveGame): String {
+        val prepared = when (val r = ProductionSaveLoad.prepare(save)) {
+            is ProductionSaveLoad.Result.Err -> return "Load error: ${r.error}"
+            is ProductionSaveLoad.Result.Ok -> r.prepared
+        }
+        val candidate = buildSimulator(
+            save.mapName, save.seed,
+            config = save.config.copy(demo = shell.config.demo),
+            position = save.position,
+            carryover = prepared.carryover,
+        ) ?: return status
+        SaveCodec.apply(save, candidate.simulator)?.let {
+            return "Load error: $it"
+        }
+        ProductionSaveLoad.commit(shell, prepared)
+        commitSimulator(candidate)
+        seam = prepared.seam
+        refreshSlotLabels()
+        status = if (prepared.seam != null)
+            "Loaded seam ${prepared.seam.fromMap} -> ${prepared.seam.toMap}"
+        else "Loaded ${save.mapName}"
+        return status
     }
 
     fun applyDemoSettings(settings: DemoSettings, userChosen: Boolean = false) {
@@ -304,6 +405,11 @@ class EngineHost(
 
     /** Touch tap normalized 0..1 over the presented frame. */
     fun onTouchTap(nx: Float, ny: Float): Boolean {
+        if (shell.phase == GamePhase.INTERMISSION ||
+            shell.phase == GamePhase.FINALE) {
+            onMenuAction(MenuAction.CONFIRM)
+            return true
+        }
         val handled = shell.onTouchTap((nx * 320).toInt(), (ny * 200).toInt())
         drainShellEvents()
         if (shell.phase == GamePhase.PLAYING && sim == null) {
@@ -313,46 +419,184 @@ class EngineHost(
         return handled
     }
 
-    fun startMap(mapName: String, seed: Int = 1): Boolean {
-        val currentWad = wad ?: run { status = "No WAD loaded"; return false }
+    /** Candidate simulator + its music/registries, built without
+     *  mutating shell/sim/music so loads can fail atomically. */
+    private class BuiltMap(
+        val simulator: Simulator,
+        val regs: EngineRegistries,
+        val changer: MusicChanger,
+        val mapName: String,
+        val profile: EngineProfile,
+    )
+
+    private fun buildSimulator(
+        mapName: String,
+        seed: Int,
+        config: FrontDoorConfig,
+        position: CampaignPosition,
+        carryover: PlayerCarryover,
+    ): BuiltMap? {
+        val currentWad = wad ?: run { status = "No WAD loaded"; return null }
         return when (val result = MapLoader.load(currentWad, mapName)) {
             is MapResult.Ok -> {
-                val regs = registries()
-                lastRegistries = regs
+                val regs = registries(config.profile, commitShell = false)
                 val simulator = Simulator(
                     result.map, regs, seed,
-                    skill = shell.config.skill,
-                    profile = shell.config.profile,
-                    settings = shell.config.settings,
-                    chapterIndex = shell.position.chapterIndex,
+                    skill = config.skill,
+                    profile = config.profile,
+                    settings = config.settings,
+                    chapterIndex = position.chapterIndex,
                     compatLevel = CompatLevel.ID24,
                     umapInfo = regs.id24.umapInfo?.mapNamed(mapName),
                     defaultMusicLump = MusicCatalog.lumpForMap(mapName),
                     musicLumpExists = { name -> currentWad.has(name) },
                     genealogyState = genealogyState,
+                    // DirectorZones production path: brutal-but-fair
+                    // auto zones in Simulator; finale/branch named
+                    // elite named by campaign position. Inert unless
+                    // profile+mode enable the director.
+                    directorNamedEliteName = position.namedElite(),
+                    directorNgPlusTier =
+                        if (position.newGamePlus) 1 else 0,
                 )
-                val carry = shell.carryover
                 simulator.applyCarryover(
-                    carry.health, carry.armor, carry.armorType, carry.backpack,
-                    carry.ammo, carry.weapons, carry.currentWeapon,
+                    carryover.health, carryover.armor, carryover.armorType,
+                    carryover.backpack, carryover.ammo, carryover.weapons,
+                    carryover.currentWeapon,
                 )
-                sim = simulator
                 // M5/M7: map music from catalog; MUSINFO changers
                 // (14100+) switch after the documented 30-tic delay.
                 val defaultLump = MusicCatalog.lumpForMap(mapName)
                 val musInfo = (MusInfo.fromWad(currentWad) as? MusInfoResult.Ok)?.info
-                musicChanger = MusicChanger(
+                BuiltMap(simulator, regs, MusicChanger(
                     musInfo, mapName, defaultLump, simulator.musicChangersBySector,
-                )
-                defaultLump?.let { lump -> audio?.startMusic(currentWad, lump) }
-                status = "Playing $mapName"
-                true
+                ), mapName, config.profile)
             }
             is MapResult.Err -> {
                 status = "Map error: ${result.error}"
-                false
+                null
             }
         }
+    }
+
+    private fun commitSimulator(built: BuiltMap) {
+        lastRegistries = built.regs
+        // Strict registries carry no ID24 lumps; assigning their
+        // nulls would clear the shell's demo loop / UMAPINFO that
+        // a strict map start previously left untouched.
+        if (built.profile == EngineProfile.SOVEREIGN_EXTENDED) {
+            shell.demoLoop = built.regs.id24.demoLoop
+            shell.umapInfo = built.regs.id24.umapInfo
+        }
+        sim = built.simulator
+        musicChanger = built.changer
+        val currentWad = wad
+        if (currentWad != null) {
+            val defaultLump = MusicCatalog.lumpForMap(built.mapName)
+            val catalog = musicCatalog
+            if (catalog != null && audio?.deckRouter != null) {
+                audio?.startDeckMap(
+                    catalog.assignmentFor(built.mapName, defaultLump),
+                    hodgesAvailable = true,
+                    classicAvailable =
+                        defaultLump != null && currentWad.has(defaultLump),
+                )
+            } else {
+                defaultLump?.let { lump -> audio?.startMusic(currentWad, lump) }
+            }
+        }
+        status = "Playing ${built.mapName}"
+    }
+
+    fun startMap(mapName: String, seed: Int = 1): Boolean {
+        val built = buildSimulator(
+            mapName, seed, shell.config, shell.position, shell.carryover)
+            ?: return false
+        commitSimulator(built)
+        // A direct map start is not a seam entry: any pending
+        // transit belongs to the previous boundary and is dropped
+        // only once the new map is actually running.
+        seam = null
+        return true
+    }
+
+    /** Director baseline for the seam's next mission: authored
+     *  placed-monster director costs, quartered (DirectorMath). */
+    private fun baselineFor(mapName: String): MapBaselineThreat {
+        val currentWad = wad ?: return MapBaselineThreat(0)
+        val map = (MapLoader.load(currentWad, mapName) as? MapResult.Ok)?.map
+            ?: return MapBaselineThreat(0)
+        val regs = registries(shell.config.profile, commitShell = false)
+        val costs = map.things.mapNotNull { thing ->
+            regs.things[ThingId(thing.type)]
+                ?.takeIf { it.monster }?.directorCost
+        }
+        return DirectorMath.baselineThreat(costs)
+    }
+
+    /**
+     * Level exit: shell advances the campaign; for a real next map
+     * under SOVEREIGN_EXTENDED the seam captures the boundary
+     * (toll + director budget exactly once, from the pre-toll
+     * finished carryover) and its checkpoint carryover replaces
+     * the shell's, so intermission/save/next-map all read one
+     * record. Branch/finale-complete/strict keep the plain
+     * shell carryover path.
+     */
+    private fun onLevelComplete(simulator: Simulator) {
+        val finished = if (simulator.resetInventoryOnExit)
+            PlayerCarryover.PISTOL_START else PlayerCarryover.from(simulator)
+        val fromMap = simulator.map.name
+        val exitHash = simulator.stateHash()
+        val result = shell.onLevelComplete(simulator)
+        seam = null
+        // Simulator construction truth, not possibly-reconfigured
+        // shell config: capture() normalizes the save to sim
+        // profile/settings, so a seam built from drifted shell
+        // mode would make its own save reject on decode.
+        if (result is AdvanceResult.NextMap &&
+            simulator.profile != EngineProfile.VANILLA_STRICT) {
+            val toMap = shell.position.mapLumpName()
+            val transit = VirtualSeamTransit(
+                fromMap, toMap, simulator.settings.mode,
+                chapterBoundary = result.chapterBoundary,
+                seed = simulator.seed.toLong(),
+            )
+            val cp = transit.begin(
+                finished, exitHash, baselineFor(toMap),
+                settings = simulator.settings,
+                newGamePlus = shell.position.newGamePlus)
+            shell.adoptCarryover(cp.carryover)
+            seam = transit
+        }
+    }
+
+    /** Enter the next mission through the seam exactly once.
+     *  Failure to load the next map restores a READY seam so the
+     *  boundary can be retried, never re-tolled. */
+    private fun enterSeamNext(): Boolean {
+        val transit = seam ?: return startMap(shell.position.mapLumpName())
+        if (transit.phase != SeamPhase.READY) {
+            status = "Streaming ${transit.toMap} " +
+                "${(transit.streamProgress * 100).toInt()}%"
+            return false
+        }
+        val cp = transit.enterNext()
+        shell.adoptCarryover(cp.carryover)
+        val built = buildSimulator(
+            cp.toMap, cp.seed.toInt(), shell.config, shell.position,
+            cp.carryover)
+        if (built == null) {
+            seam = VirtualSeamTransit.restored(
+                cp, rideTics = transit.rideTics,
+                streamedTics = transit.rideTics)
+            shell.restoreSave(shell.position, shell.config,
+                carryover = cp.carryover, phase = GamePhase.INTERMISSION)
+            return false
+        }
+        commitSimulator(built)
+        seam = null
+        return true
     }
 
     /**
@@ -360,6 +604,7 @@ class EngineHost(
      * pause zeroes the accumulator so resume has no sim drift/jump.
      */
     fun advance(nowNanos: Long, input: () -> TicCmd): Int {
+        syncDeckOutput()
         if (paused) {
             lastFrameNanos = nowNanos
             accumulatorNanos = 0
@@ -379,18 +624,23 @@ class EngineHost(
                     prevCamera = simulator.camera()
                     simulator.tick(input())
                     musicChanger?.onTic(simulator.tic, simulator.playerSector)
-                        ?.let { lump -> wad?.let { w -> audio?.startMusic(w, lump) } }
+                        ?.let { lump -> audio?.routeMusicLump(lump) }
                     // M5 cosmetic drain + one tic of audio to the sink
                     // (queue drops rather than stalling pacing).
                     audio?.let { engine ->
                         engine.settings = audioSettings.copy(
-                            paused = shell.phase == GamePhase.PAUSED)
+                            paused = audioSettings.paused ||
+                                shell.phase == GamePhase.PAUSED)
                         engine.consumeSimEvents(simulator)
+                        engine.deckOnTic(
+                            simulator.tic,
+                            simulator.things.count { it.alerted && it.alive },
+                        )
                         engine.renderToSink(
                             engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
                     }
                     if (simulator.levelComplete) {
-                        shell.onLevelComplete(simulator)
+                        onLevelComplete(simulator)
                     }
                 }
                 GamePhase.SPLASH, GamePhase.TITLE -> {
@@ -406,6 +656,11 @@ class EngineHost(
                         prevCamera = simulator.camera()
                         simulator.tick(playback.next())
                         audio?.let { engine ->
+                            engine.settings = audioSettings
+                            engine.deckOnTic(
+                                simulator.tic,
+                                simulator.things.count { it.alerted && it.alive },
+                            )
                             engine.consumeSimEvents(simulator)
                             engine.renderToSink(
                                 engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
@@ -416,6 +671,16 @@ class EngineHost(
                         }
                     }
                 }
+                GamePhase.INTERMISSION, GamePhase.FINALE -> {
+                    // Seam ride: one streamed tic per sim tic,
+                    // deterministic count, never wall-clock.
+                    val transit = seam
+                    if (transit != null &&
+                        (transit.phase == SeamPhase.CHAMBER ||
+                            transit.phase == SeamPhase.STREAMING)) {
+                        transit.tickRide()
+                    }
+                }
                 else -> Unit
             }
         }
@@ -424,6 +689,18 @@ class EngineHost(
     }
 
     fun onMenuAction(action: MenuAction) {
+        // Seam gate: intermission/finale confirm waits for the
+        // ride; the shell must not advance past an unstreamed map.
+        val transit = seam
+        if (transit != null &&
+            (shell.phase == GamePhase.INTERMISSION ||
+                shell.phase == GamePhase.FINALE) &&
+            (action == MenuAction.CONFIRM || action == MenuAction.ANY_KEY) &&
+            transit.phase != SeamPhase.READY) {
+            status = "Streaming ${transit.toMap} " +
+                "${(transit.streamProgress * 100).toInt()}%"
+            return
+        }
         val before = shell.phase
         if (before == GamePhase.ATTRACT) { attract = null; sim = null }
         shell.onAction(action)
@@ -432,8 +709,9 @@ class EngineHost(
             startMap(packManifest?.map ?: shell.position.mapLumpName(),
                 packManifest?.seed ?: 1)
         }
-        if (shell.phase == GamePhase.PLAYING && before == GamePhase.INTERMISSION) {
-            startMap(shell.position.mapLumpName())
+        if (shell.phase == GamePhase.PLAYING &&
+            (before == GamePhase.INTERMISSION || before == GamePhase.FINALE)) {
+            enterSeamNext()
         }
     }
 
@@ -601,7 +879,8 @@ class EngineHost(
     fun quickSave(): String {
         val simulator = sim ?: return "Nothing to save"
         val slots = SaveSlots(File(filesDir, "saves"))
-        val error = slots.write(-1, SaveCodec.capture(simulator, shell))
+        val error = slots.write(-1,
+            ProductionSaveLoad.capture(simulator, shell, seam))
         return error?.toString() ?: "Quicksaved"
     }
 
@@ -609,15 +888,8 @@ class EngineHost(
         val slots = SaveSlots(File(filesDir, "saves"))
         return when (val result = slots.read(-1)) {
             is dev.sovereign.nodesengine.game.SaveResult.Err -> "Load error: ${result.error}"
-            is dev.sovereign.nodesengine.game.SaveResult.Ok -> {
-                val save = result.save
-                shell.restoreSave(save.position, save.config)
-                if (!startMap(save.mapName, save.seed)) return status
-                val simulator = sim ?: return "No simulator"
-                // startMap applied carryover; restore exact snapshot over it.
-                val error = SaveCodec.apply(save, simulator)
-                error?.toString() ?: "Quickloaded ${save.mapName}"
-            }
+            is dev.sovereign.nodesengine.game.SaveResult.Ok ->
+                loadSave(result.save)
         }
     }
 

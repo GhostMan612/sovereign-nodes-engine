@@ -32,7 +32,7 @@ object UltraDooM {
 /** Role of one baked file. List order in the manifest IS load
  *  order: the single IWAD first, then PWADs in override order
  *  (later lumps win), then the attract stream. */
-enum class PackRole { IWAD, PWAD, ATTRACT, DATA }
+enum class PackRole { IWAD, PWAD, ATTRACT, DATA, MUSIC }
 
 /** Baked pack manifest (pack-manifest.json in personal assets).
  *
@@ -67,6 +67,9 @@ data class PackManifest(
         files.filter { it.role == PackRole.IWAD || it.role == PackRole.PWAD }
     val attractFile: PackFile? get() =
         files.firstOrNull { it.role == PackRole.ATTRACT }
+    /** Baked Hodges OGG tracks (role music), manifest order. */
+    val musicFiles: List<PackFile> get() =
+        files.filter { it.role == PackRole.MUSIC }
 
     /** Fail-closed: asset set is EXACTLY the manifest set (a stale
      *  PWAD from a previous bake is an error, not a silent extra),
@@ -130,6 +133,7 @@ data class PackManifest(
                         "pwad" -> PackRole.PWAD
                         "attract" -> PackRole.ATTRACT
                         "data" -> PackRole.DATA
+                        "music" -> PackRole.MUSIC
                         else -> return Result.Err(
                             "manifest: unknown role '$roleText' for $name")
                     }
@@ -185,10 +189,26 @@ data class PackManifest(
                 !attracts[0].name.endsWith(".sntc", ignoreCase = true)
             ) return "manifest: attract role on non-.sntc file: ${attracts[0].name}"
             if (attractTics < 0) return "manifest: attractTics $attractTics"
+            // Music: baked OGG only, named music-<lump>.ogg so the
+            // lump is derivable without a side table. Personal bake
+            // payload; never in git, no runtime import.
+            val musicLumps = HashSet<String>()
+            for (f in files.filter { it.role == PackRole.MUSIC }) {
+                val lower = f.name.lowercase()
+                val lump = lower.removePrefix("music-").removeSuffix(".ogg")
+                if (!lower.startsWith("music-") || !lower.endsWith(".ogg") ||
+                    !lump.matches(Regex("[a-z0-9_]+"))) {
+                    return "manifest: music file must be music-<lump>.ogg: ${f.name}"
+                }
+                if (!musicLumps.add(lump)) {
+                    return "manifest: duplicate music lump: $lump"
+                }
+            }
             return null
         }
 
-        const val MAX_PACK_FILES = 32
+        // 37-track Hodges catalog + WADs + attract fits with headroom.
+        const val MAX_PACK_FILES = 96
         const val MAX_PACK_BYTES = 512L * 1024 * 1024
     }
 }
@@ -216,6 +236,8 @@ object PackLoader {
         /** Lump names defined by an earlier wad and redefined later. */
         val overriddenLumps: Int,
         val warnings: List<String>,
+        /** Baked music lump (uppercase) -> OGG bytes, hash-verified. */
+        val musicAssets: Map<String, ByteArray> = emptyMap(),
     )
 
     sealed interface Result {
@@ -280,8 +302,15 @@ object PackLoader {
         if (attract != null && AttractPlayback.fromStream(attract) == null) {
             return Result.Err("attract stream does not decode")
         }
+        val musicAssets = LinkedHashMap<String, ByteArray>()
+        for (f in manifest.musicFiles) {
+            val lump = f.name.lowercase()
+                .removePrefix("music-").removeSuffix(".ogg").uppercase()
+            musicAssets[lump] = assets.getValue(f.name)
+        }
         return Result.Ok(
-            Loaded(manifest, merged, attract, lumpCounts, overridden, warnings))
+            Loaded(manifest, merged, attract, lumpCounts, overridden,
+                warnings, musicAssets))
     }
 }
 

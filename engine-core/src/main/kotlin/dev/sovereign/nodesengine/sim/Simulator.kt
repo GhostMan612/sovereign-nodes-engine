@@ -9,7 +9,17 @@ import dev.sovereign.nodesengine.core.AttackKind
 import dev.sovereign.nodesengine.core.CampaignSettings
 import dev.sovereign.nodesengine.core.DirectorDecision
 import dev.sovereign.nodesengine.core.DirectorMath
+import dev.sovereign.nodesengine.core.DirectorFairness
 import dev.sovereign.nodesengine.core.DirectorTrigger
+import dev.sovereign.nodesengine.core.DormantZoneDirector
+import dev.sovereign.nodesengine.core.ZoneDirectorConfig
+import dev.sovereign.nodesengine.core.ZoneDirectorOverlay
+import dev.sovereign.nodesengine.core.ZoneEvent
+import dev.sovereign.nodesengine.core.ZoneInput
+import dev.sovereign.nodesengine.core.ZoneLedger
+import dev.sovereign.nodesengine.core.ZoneState
+import dev.sovereign.nodesengine.core.autoZoneOverlay
+import dev.sovereign.nodesengine.core.fingerprint
 import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
 import dev.sovereign.nodesengine.core.ActionContext
@@ -97,6 +107,16 @@ class Simulator(
      *  solely so DemoCorpus can bisect desync by subsystem; they
      *  deliberately diverge from vanilla and are never saved. */
     val isolation: DemoIsolation = DemoIsolation.FULL,
+    /** Round2 DirectorZones wiring: authored dormant-zone/named-elite
+     *  overlay. Null (default) auto-derives brutal-but-fair zones from
+     *  map facts when the director is active; an overlay with no zones
+     *  and no elites is the explicit legacy-prototype opt-out. Inert
+     *  in VANILLA_STRICT / Classic / Power Fantasy regardless. */
+    val zoneDirectorOverlay: ZoneDirectorOverlay? = null,
+    /** Finale/branch named-elite name for the auto overlay
+     *  (CampaignPosition.namedElite()); null = no invented elite. */
+    val directorNamedEliteName: String? = null,
+    val directorNgPlusTier: Int = 0,
 ) {
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -177,6 +197,14 @@ class Simulator(
         data object PlayerDied : Event
         data object PlayerRespawned : Event
         data class DirectorWave(val trigger: DirectorTrigger, val spawned: Int) : Event
+        /** Fairness telegraph: a director spawn lands at [spawnTic]
+         *  at ([x],[y]); hosts render fog/sound/name warning. */
+        data class DirectorTelegraph(
+            val zoneId: String, val eliteName: String?,
+            val x: Int, val y: Int, val spawnTic: Int,
+        ) : Event
+        data class NamedEliteSpawned(val eliteId: String, val name: String) : Event
+        data class NamedEliteSlain(val eliteId: String, val name: String) : Event
         data class SecretFound(val sector: Int) : Event
         // M6 cosmetic sound events (never read by playsim; not in
         // state hash): door/platform movement, pain, active sounds.
@@ -315,6 +343,10 @@ class Simulator(
         var volleyIndex: Int = 0
         var stateTics: Int = 0
         var eliteGraft: String? = null
+        /** Second graft (NG+2 named elites); null otherwise. */
+        var eliteGraft2: String? = null
+        fun hasGraft(graft: String): Boolean =
+            eliteGraft == graft || eliteGraft2 == graft
         var splitDone: Boolean = false
         // Projectile payload (phase == PROJECTILE).
         /** Max projectile damage; rolled at impact (D5 round 3:
@@ -534,7 +566,11 @@ class Simulator(
             }
             things += state
             if (def?.monster == true && !state.friendly) {
-                directorAnchors += SpawnAnchor(map.name, thing.x, thing.y)
+                val anchorSector = sectorIndexAt(thing.x shl 16, thing.y shl 16)
+                directorAnchors += SpawnAnchor(
+                    map.name, thing.x, thing.y,
+                    sectorTag = if (anchorSector >= 0) sectors[anchorSector].tag else 0,
+                )
             }
         }
         placedMonsterCosts = things.mapNotNull {
@@ -769,6 +805,35 @@ class Simulator(
     private var initialItemCount: Int = 0
     val directorDecisions = mutableListOf<DirectorDecision>()
     private val directorTriggersFired = mutableSetOf<String>()
+    // ---- Round2 DirectorZones production state ----
+    private var zoneDirector: DormantZoneDirector? = null
+    private var zoneArmed = false
+    private var zoneLegacyMode = false
+    private var zoneOverlayUsed: ZoneDirectorOverlay? = null
+    private var zoneBudgetPoints = 0
+    private var zoneSeedUsed = 0L
+    private var zoneDominantAmmo = AmmoType.NONE
+    private val recordedZoneInputs = mutableListOf<ZoneInput>()
+    private data class PendingDirectorSpawn(
+        val dueTic: Int, val zoneId: String, val decision: DirectorDecision,
+        val eliteId: String = "", val eliteName: String = "",
+        val grafts: List<String> = emptyList(), val hpScalePermille: Int = 1000,
+    )
+    private val pendingDirectorSpawns = mutableListOf<PendingDirectorSpawn>()
+    /** Every director-spawned thing id (zones, elites, genealogy, legacy). */
+    private val directorThingIds = mutableSetOf<Int>()
+    private val zoneWaveThingIds = mutableMapOf<String, MutableSet<Int>>()
+    private val zoneWaveAwaitingClear = mutableSetOf<String>()
+    private val eliteThingIds = mutableMapOf<String, Int>()
+    private val pendingEliteSlain = mutableListOf<String>()
+    private val slainEliteIds = mutableSetOf<String>()
+    private var authoredKillCount = 0
+    private var playerDeathsOnMap = 0
+    private var lastKillPermilleFed = 0
+    private var zoneExitFed = false
+    /** 25% unspent-budget carry from MAP_EXIT; -1 until exit fed. */
+    var directorExitCarry: Int = -1
+        private set
     private var lastPlayerSector: Int = -1
     private val secretsFound = mutableSetOf<Int>()
     private var noiseSector: Int = -1
@@ -1111,7 +1176,7 @@ class Simulator(
     fun camera(): Camera = Camera(xUnits, yUnits, angleDegrees, viewZRaw() / 65536.0)
 
     fun tick(rawCmd: TicCmd) {
-        if (levelComplete) return
+        if (levelComplete) { feedMapExitIfNeeded(); return }
         val cmd = rawCmd.clamped()
         tic++
         if (playerDead) {
@@ -1120,6 +1185,7 @@ class Simulator(
             updateId24() // ambient/burn continue while dead (M9)
             updateMovers()
             if (deadTics >= 70) respawnPlayer()
+            feedMapExitIfNeeded()
             return
         }
         // Turn: demo angleturn byte is exact (1/256 turn); live
@@ -1192,6 +1258,7 @@ class Simulator(
         if (hudMessageTics > 0) hudMessageTics--
         val here = playerSector
         if (here >= 0) exploredSectors += here
+        feedMapExitIfNeeded()
     }
 
     /** Wind/current/point-pusher forces on the player (M7 basics;
@@ -2562,6 +2629,8 @@ class Simulator(
         val moverExtra: List<Int> = emptyList(),
         /** Per-wall-scroller velocityRaw, lastSectorScrollRaw, lastSectorFloorRaw (3 each). */
         val wallScrollerExtra: List<Int> = emptyList(),
+        /** Round2 DirectorZones recorded state (empty pre-v14 / inert). */
+        val zoneDirectorState: String = "",
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2639,6 +2708,7 @@ class Simulator(
         wallScrollers.flatMap {
             listOf(it.velocityRaw, it.lastSectorScrollRaw, it.lastSectorFloorRaw)
         },
+        zoneDirectorStateString(),
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2650,6 +2720,8 @@ class Simulator(
         // optional lists are the legacy (pre-field) default; a
         // non-empty wrong-size list is corruption, not a default.
         fun opt(size: Int, expected: Int) = size == 0 || size == expected
+        val parsedZoneState = if (snap.zoneDirectorState.isEmpty()) null
+            else parseZoneDirectorState(snap.zoneDirectorState) ?: return false
         val nThings = snap.things.size
         if (snap.sectorFloorRaw.size != sectors.size ||
             snap.sectorCeilRaw.size != sectors.size ||
@@ -2918,6 +2990,21 @@ class Simulator(
         ) id24StatePresent = true
         if (snap.sovereignThings.any { it != 0 }) sovereignStatePresent = true
         lastPlayerSector = playerSector
+        if (parsedZoneState != null) {
+            if (!restoreZoneDirectorState(parsedZoneState)) return false
+        } else {
+            // Pre-v14 / inert save: any armed director from this fresh
+            // sim is discarded; zones re-arm dormant on next trigger
+            // with budget from restored power (labeled approximation).
+            zoneDirector = null; zoneArmed = false; zoneLegacyMode = false
+            recordedZoneInputs.clear(); pendingDirectorSpawns.clear()
+            zoneWaveThingIds.clear(); zoneWaveAwaitingClear.clear()
+            eliteThingIds.clear(); pendingEliteSlain.clear()
+            slainEliteIds.clear(); directorThingIds.clear()
+            authoredKillCount = 0; playerDeathsOnMap = 0
+            lastKillPermilleFed = 0; zoneExitFed = false
+            directorExitCarry = -1
+        }
         return true
     }
 
@@ -3029,6 +3116,20 @@ class Simulator(
                 put(thing.burnTics); put(thing.deadTics)
             }
             put(ambientEmitters.size)
+        }
+        if (zoneDirectorEnabled) {
+            // DirectorZones section: only when the zone director is
+            // armed+enabled, so strict/Classic hashes never move.
+            put(0xD20E)
+            put(zoneDirector!!.stateHash().hashCode())
+            put(recordedZoneInputs.size); put(authoredKillCount)
+            put(playerDeathsOnMap); put(directorExitCarry)
+            for (pending in pendingDirectorSpawns) {
+                put(pending.dueTic); put(pending.zoneId.hashCode())
+                put(pending.decision.thing.editorNumber)
+                put(pending.eliteId.hashCode())
+            }
+            for (thing in things) put(thing.eliteGraft2?.hashCode() ?: 0)
         }
         if (sovereignActive && sovereignStatePresent) {
             // Sovereign section: only when Sovereign content is in
@@ -3544,7 +3645,7 @@ class Simulator(
             }
         }
         // Summoner elite graft: periodic Lost Soul (capped, deterministic).
-        if (thing.eliteGraft == "Summoner" && tic % 175 == 0 && thing.targetId == -2) {
+        if (thing.hasGraft("Summoner") && tic % 175 == 0 && thing.targetId == -2) {
             spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
         }
         // M6 active sound: deterministic stagger (~every 8s per
@@ -3856,7 +3957,7 @@ class Simulator(
         var desiredBlocked = false
         if (def.chaseFrameTics > 0) {
             var step = def.speed shl 16
-            if (thing.eliteGraft == "Frenzied") step = step * 3 / 2
+            if (thing.hasGraft("Frenzied")) step = step * 3 / 2
             // Desired 8-way direction (diagonal unless one axis
             // dominates 2:1; threshold labeled approximation).
             // D5 round 9 experiments, both reverted: nearest-
@@ -3968,7 +4069,7 @@ class Simulator(
             if (distUnits <= (thing.radius + 24)) return false
             // Legacy continuous scaling for extension content.
             var speedRaw = def.speed * 22937 // ~0.35 * 65536
-            if (thing.eliteGraft == "Frenzied") speedRaw = speedRaw * 3 / 2
+            if (thing.hasGraft("Frenzied")) speedRaw = speedRaw * 3 / 2
             val stepX = (dx / distUnits * speedRaw / 65536).toInt()
             val stepY = (dy / distUnits * speedRaw / 65536).toInt()
             thing.angleDegrees = Math.toDegrees(
@@ -4385,7 +4486,7 @@ class Simulator(
                 lateral += dist.toLong() *
                     kotlin.math.abs(rngPlaysim.nextByte() - rngPlaysim.nextByte()) / 326
             }
-            if (thing.eliteGraft == "Sniper") lateral /= 2
+            if (thing.hasGraft("Sniper")) lateral /= 2
             if (lateral <= targetRadius) {
                 damageTarget(thing.targetId, rollDamage(perPellet), thing.id)
             }
@@ -4493,7 +4594,7 @@ class Simulator(
                         targetX = tx, targetY = ty, targetZ = tz + (32 shl 16),
                         speedUnits = ((if (mbf21Active && skill >= 5 &&
                             def.fastSpeed > 0) def.fastSpeed else def.missileSpeed) *
-                            if (thing.eliteGraft == "Sniper") 3 else 2 / 2)
+                            if (thing.hasGraft("Sniper")) 3 else 2 / 2)
                             .coerceAtLeast(1),
                         damageMax = def.missileDamage,
                         ownerId = thing.id,
@@ -4807,7 +4908,7 @@ class Simulator(
         val def = thing.definition
         if (def != null && !def.killable) return // Warden: never a kill target
         var dealt = damage
-        if (thing.eliteGraft == "Bulwark" && attackerId == -2) {
+        if (thing.hasGraft("Bulwark") && attackerId == -2) {
             // Frontal reduction: attacker in front of facing.
             val facing = Angles.fromDegrees(thing.angleDegrees.toDouble())
             val dx = (xRaw - thing.xRaw).toLong(); val dy = (yRaw - thing.yRaw).toLong()
@@ -4876,7 +4977,7 @@ class Simulator(
                 }
                 if (attackerId == -2) thing.targetId = -2
             }
-            val painChance = if (thing.eliteGraft == "Frenzied") 0 else (def?.painChance ?: 0)
+            val painChance = if (thing.hasGraft("Frenzied")) 0 else (def?.painChance ?: 0)
             // D5 round 11: a charging lost soul cannot enter its
             // pain state (documented skull-fly); the pain draw is
             // still consumed (draw placement labeled approximation)
@@ -4909,7 +5010,16 @@ class Simulator(
         thing.health = minOf(thing.health, 0)
         if (thing.isMonster && !(mbf21Active && thing.friendly)) {
             killCount++
+            if (thing.id < initialThingCount && thing.eliteGraft == null) {
+                authoredKillCount++
+            }
             events += Event.MonsterKilled(thing.id, thing.type)
+        }
+        for ((eliteId, thingId) in eliteThingIds) {
+            if (thingId == thing.id && eliteId !in slainEliteIds &&
+                eliteId !in pendingEliteSlain) {
+                pendingEliteSlain += eliteId
+            }
         }
         if (mbf21Active && thing.frameDriven) {
             val death = if (gib && (def?.explodingFrame ?: -1) >= 0) {
@@ -4920,7 +5030,7 @@ class Simulator(
         thing.deadTics = 0
         if (mbf21Active) checkBossTriggers(thing)
         checkBossActions()
-        if (def?.explodesOnDeath == true || thing.eliteGraft == "Volatile" ||
+        if (def?.explodesOnDeath == true || thing.hasGraft("Volatile") ||
             def?.attackKind == AttackKind.EXPLODE
         ) {
             explodeAt(
@@ -5017,6 +5127,7 @@ class Simulator(
             health = 0
             playerDead = true
             deadTics = 0
+            playerDeathsOnMap++
             events += Event.PlayerDied
         }
     }
@@ -5456,6 +5567,7 @@ class Simulator(
                 hudMessageTics = 105
                 events += Event.PickupTaken(thing.type, def.name)
                 if (def.pickupKind == PickupKind.KEY) {
+                    feedZoneInput(ZoneInput.Kind.KEY_ACQUIRED)
                     checkDirectorTrigger(DirectorTrigger.KEY_ACQUIRED, "key-${def.pickupKey}")
                 }
             }
@@ -5603,6 +5715,210 @@ class Simulator(
         }
     }
 
+    /** Zone director armed and enabled (profile+mode+valid overlay). */
+    val zoneDirectorEnabled: Boolean
+        get() = zoneDirector?.enabled == true
+
+    /** Fail-closed overlay errors; empty when enabled or not armed. */
+    val zoneDirectorValidationErrors: List<String>
+        get() = zoneDirector?.validationErrors ?: emptyList()
+
+    fun zoneLedger(): ZoneLedger? = zoneDirector?.ledger()
+
+    /** Recorded inputs for demo/save replay (defensive copy). */
+    fun recordedZoneInputs(): List<ZoneInput> = recordedZoneInputs.toList()
+
+    /** Names of named elites slain this map (trophy case input). */
+    val directorTrophyNames: List<String>
+        get() {
+            val overlay = zoneOverlayUsed ?: return emptyList()
+            return overlay.namedElites
+                .filter { it.id in slainEliteIds }.map { it.name }
+        }
+
+    private fun effectiveZoneOverlay(
+        chapter: Int = chapterIndex,
+        eliteName: String? = directorNamedEliteName,
+        ngTier: Int = directorNgPlusTier,
+    ): ZoneDirectorOverlay =
+        zoneDirectorOverlay ?: autoZoneOverlay(
+            directorAnchors, registries.things.all(), chapter,
+            derivedZoneSeed(chapter), namedEliteName = eliteName,
+            ngPlusTier = ngTier,
+            hellEscalates = settings.hellEscalates,
+        )
+
+    private fun derivedZoneSeed(chapter: Int = chapterIndex): Long =
+        (seed.toLong() * 2654435761L) xor (chapter.toLong() shl 32) xor
+            map.name.hashCode().toLong()
+
+    /**
+     * Arm on first director activity (after host carryover, which is
+     * applied before tic 1 in EngineHost): budget/seed/dominant-ammo
+     * freeze here and are recorded in the snapshot, so replay is a
+     * pure function of (overlay, recorded inputs) -- never of
+     * rngPlaysim state (the legacy prototype's seed source).
+     */
+    private fun armZoneDirector() {
+        if (zoneArmed || !directorActive) return
+        zoneArmed = true
+        val overlay = effectiveZoneOverlay()
+        zoneOverlayUsed = overlay
+        if (overlay.zones.isEmpty() && overlay.namedElites.isEmpty()) {
+            zoneLegacyMode = true // explicit legacy opt-out / no anchors
+            return
+        }
+        val power = DirectorMath.powerScore(
+            health, armor, ownedWeapons.size, ammo, backpack)
+        zoneBudgetPoints = DirectorFairness.budgetPoints(
+            power, placedMonsterCosts, overlay.totalBudgetPoints)
+        zoneSeedUsed = overlay.seed ?: derivedZoneSeed()
+        zoneDominantAmmo = ammo.entries
+            .filter { it.key != AmmoType.NONE }
+            .maxByOrNull { it.value }?.key ?: AmmoType.NONE
+        zoneDirector = DormantZoneDirector(
+            ZoneDirectorConfig(
+                profile = profile, mode = settings.mode,
+                seed = zoneSeedUsed, chapterIndex = chapterIndex,
+                totalBudget = dev.sovereign.nodesengine.core.DirectorBudget(
+                    zoneBudgetPoints),
+                zones = overlay.zones, namedElites = overlay.namedElites,
+                roster = registries.things.all(),
+                hellEscalates = settings.hellEscalates,
+                dominantAmmo = zoneDominantAmmo,
+                ngPlusTier = overlay.ngPlusTier,
+                globalMaxConcurrent = overlay.globalMaxConcurrent,
+                directorVersion = overlay.directorVersion,
+            )
+        )
+        // Starting sector counts as entered.
+        val sector = playerSector
+        if (zoneDirectorEnabled && sector >= 0 && sectors[sector].tag != 0) {
+            feedZoneInput(ZoneInput.Kind.AREA_ENTERED, value = sectors[sector].tag)
+        }
+    }
+
+    private fun liveDirectorMonsters(): Int =
+        pendingDirectorSpawns.size +
+            things.count { it.id in directorThingIds && it.alive }
+
+    /** Feed one recorded input; spawn events become telegraphed
+     *  pending spawns (fairness: nothing lands without warning). */
+    private fun feedZoneInput(
+        kind: ZoneInput.Kind, zoneId: String = "", value: Int = 0,
+    ) {
+        if (!directorActive) return
+        armZoneDirector()
+        val director = zoneDirector ?: return
+        if (!director.enabled) return // fail closed, no legacy fallback
+        val input = ZoneInput(
+            tic = tic.toLong(), kind = kind, zoneId = zoneId, value = value,
+            playerHp = health, deathsOnMap = playerDeathsOnMap,
+            liveDirectorMonsters = liveDirectorMonsters(),
+        )
+        recordedZoneInputs += input
+        applyZoneEvents(director.onInput(input))
+    }
+
+    private fun applyZoneEvents(zoneEvents: List<ZoneEvent>) {
+        for (event in zoneEvents) {
+            when (event) {
+                is ZoneEvent.WaveSpawned -> {
+                    zoneWaveAwaitingClear += event.zoneId
+                    for (decision in event.decisions) {
+                        directorDecisions += decision
+                        telegraph(PendingDirectorSpawn(
+                            dueTic = tic + DirectorFairness.TELEGRAPH_TICS,
+                            zoneId = event.zoneId, decision = decision,
+                        ))
+                    }
+                    events += Event.DirectorWave(
+                        event.decisions.firstOrNull()?.trigger
+                            ?: DirectorTrigger.AREA_ENTERED,
+                        event.decisions.size,
+                    )
+                }
+                is ZoneEvent.NamedEliteSpawned -> {
+                    val decision = DirectorDecision(
+                        trigger = DirectorTrigger.KEY_ACQUIRED,
+                        thing = event.thing, anchor = event.anchor,
+                        eliteGraft = event.grafts.firstOrNull(),
+                    )
+                    directorDecisions += decision
+                    telegraph(PendingDirectorSpawn(
+                        dueTic = tic + DirectorFairness.TELEGRAPH_TICS,
+                        zoneId = "", decision = decision,
+                        eliteId = event.eliteId, eliteName = event.name,
+                        grafts = event.grafts,
+                        hpScalePermille = event.hpScalePermille,
+                    ))
+                }
+                is ZoneEvent.TrophyChanged -> {
+                    if (event.state ==
+                        dev.sovereign.nodesengine.core.TrophyState.SLAIN) {
+                        slainEliteIds += event.eliteId
+                        val name = zoneOverlayUsed?.namedElites
+                            ?.firstOrNull { it.id == event.eliteId }?.name ?: ""
+                        events += Event.NamedEliteSlain(event.eliteId, name)
+                    }
+                }
+                is ZoneEvent.MapExitLedger -> {
+                    directorExitCarry = event.carryToNextMap
+                }
+                else -> Unit // Activated/Deferred/Cleared/Rejected: ledger only
+            }
+        }
+    }
+
+    private fun telegraph(pending: PendingDirectorSpawn) {
+        pendingDirectorSpawns += pending
+        events += Event.DirectorTelegraph(
+            zoneId = pending.zoneId,
+            eliteName = pending.eliteName.ifEmpty { null },
+            x = pending.decision.anchor.x, y = pending.decision.anchor.y,
+            spawnTic = pending.dueTic,
+        )
+    }
+
+    /** Land due telegraphed spawns. Named-elite HP scale REPLACES
+     *  spawnMonster's elite x1.5 (no double-apply); second graft is
+     *  stored on the thing and honored by hasGraft checks. */
+    private fun landDueDirectorSpawns() {
+        if (pendingDirectorSpawns.isEmpty()) return
+        val due = pendingDirectorSpawns.filter { it.dueTic <= tic }
+        if (due.isEmpty()) return
+        pendingDirectorSpawns.removeAll(due)
+        for (pending in due) {
+            val decision = pending.decision
+            val thing = spawnMonster(
+                decision.thing.editorNumber,
+                decision.anchor.x shl 16, decision.anchor.y shl 16,
+                elite = decision.eliteGraft, split = false,
+            ) ?: continue
+            thing.targetId = -2
+            thing.phase = ThingPhase.CHASE
+            directorThingIds += thing.id
+            if (pending.zoneId.isNotEmpty()) {
+                zoneWaveThingIds.getOrPut(pending.zoneId) { mutableSetOf() } += thing.id
+            }
+            if (pending.eliteId.isNotEmpty()) {
+                eliteThingIds[pending.eliteId] = thing.id
+                thing.eliteGraft2 = pending.grafts.getOrNull(1)
+                val baseHp = thing.definition?.hitPoints ?: thing.health
+                thing.health = baseHp * pending.hpScalePermille / 1000
+                events += Event.NamedEliteSpawned(pending.eliteId, pending.eliteName)
+            }
+        }
+    }
+
+    private fun feedMapExitIfNeeded() {
+        if (!levelComplete || zoneExitFed || !directorActive) return
+        armZoneDirector()
+        if (!zoneDirectorEnabled) return
+        zoneExitFed = true
+        feedZoneInput(ZoneInput.Kind.MAP_EXIT)
+    }
+
     private fun spawnDecision(decision: DirectorDecision): Boolean {
         val thing = spawnMonster(
             decision.thing.editorNumber,
@@ -5611,12 +5927,38 @@ class Simulator(
         ) ?: return false
         thing.targetId = -2
         thing.phase = ThingPhase.CHASE
+        directorThingIds += thing.id
         directorDecisions += decision
         return true
     }
 
     private fun checkDirectorTriggers() {
         if (!directorActive) return
+        armZoneDirector()
+        landDueDirectorSpawns()
+        // Named-elite deaths queued by killThing (same tic normally).
+        while (pendingEliteSlain.isNotEmpty()) {
+            feedZoneInput(
+                ZoneInput.Kind.NAMED_ELITE_SLAIN,
+                zoneId = pendingEliteSlain.removeAt(0),
+            )
+        }
+        // Wave cleared: every wave body in the zone dead/removed and
+        // nothing still telegraphing into it -> next tranche.
+        if (zoneDirectorEnabled) {
+            for (zoneId in zoneWaveAwaitingClear.toList()) {
+                val ids = zoneWaveThingIds[zoneId] ?: emptySet()
+                val anyAlive = things.any { it.id in ids && it.alive }
+                val anyPending = pendingDirectorSpawns.any { it.zoneId == zoneId }
+                if (!anyAlive && !anyPending) {
+                    zoneWaveAwaitingClear -= zoneId
+                    zoneWaveThingIds.remove(zoneId)
+                    if (zoneDirector?.zoneState(zoneId) == ZoneState.ACTIVE) {
+                        feedZoneInput(ZoneInput.Kind.WAVE_CLEARED, zoneId = zoneId)
+                    }
+                }
+            }
+        }
         // M11: chapter entry fires the genealogy area partition once.
         if (genealogyState != null &&
             "genealogy-${DirectorTrigger.AREA_ENTERED}" !in directorTriggersFired) {
@@ -5624,6 +5966,13 @@ class Simulator(
         }
         val total = totalMonsters
         if (total > 0) {
+            // Zone kill fraction counts authored kills only; director
+            // bodies cannot inflate their own trigger.
+            val permille = authoredKillCount * 1000 / total
+            if (permille > lastKillPermilleFed) {
+                lastKillPermilleFed = permille
+                feedZoneInput(ZoneInput.Kind.KILL_FRACTION, value = permille)
+            }
             for (fraction in listOf(25, 50, 75)) {
                 if (killCount * 100 >= total * fraction) {
                     checkDirectorTrigger(DirectorTrigger.KILL_FRACTION, "kill-$fraction")
@@ -5633,28 +5982,50 @@ class Simulator(
         val sector = playerSector
         if (sector >= 0 && sector != lastPlayerSector) {
             lastPlayerSector = sector
-            // Area trigger fires on entering a tagged sector (prototype).
             if (sectors[sector].tag != 0) {
-                checkDirectorTrigger(DirectorTrigger.AREA_ENTERED, "area-${sectors[sector].tag}")
+                feedZoneInput(
+                    ZoneInput.Kind.AREA_ENTERED, value = sectors[sector].tag)
+                checkDirectorTrigger(
+                    DirectorTrigger.AREA_ENTERED, "area-${sectors[sector].tag}")
             }
+        }
+        // Bounded retry clock for deferred waves / timed zones.
+        if (zoneDirector?.hasPendingWork() == true && tic % 35 == 0) {
+            feedZoneInput(ZoneInput.Kind.TICK)
+            landDueDirectorSpawns()
         }
     }
 
     private fun checkDirectorTrigger(trigger: DirectorTrigger, key: String) {
         if (!directorActive) return
+        armZoneDirector()
         if (!directorTriggersFired.add(key)) return
         // M11 genealogy wiring: first firing of each trigger type
-        // spends its genealogy partition instead of the campaign
-        // prototype wave. Recorded in directorDecisions, so saves
-        // and replays reproduce exactly; strict/Classic never here
-        // (directorActive gate).
+        // spends its genealogy partition. With the zone director
+        // enabled the partition is telegraphed like every director
+        // spawn and counts toward the live concurrency cap; the
+        // campaign budget itself belongs to the zones.
         if (genealogyState != null &&
             directorTriggersFired.add("genealogy-$trigger")) {
             var spawned = 0
             for (decision in genealogyPartition(trigger)) {
-                if (spawnDecision(decision.copy(trigger = trigger))) spawned++
+                val d = decision.copy(trigger = trigger)
+                if (zoneDirectorEnabled) {
+                    directorDecisions += d
+                    telegraph(PendingDirectorSpawn(
+                        dueTic = tic + DirectorFairness.TELEGRAPH_TICS,
+                        zoneId = "", decision = d,
+                    ))
+                    spawned++
+                } else if (spawnDecision(d)) spawned++
             }
             if (spawned > 0) events += Event.DirectorWave(trigger, spawned)
+            return
+        }
+        if (zoneDirectorEnabled || !zoneLegacyMode) {
+            // Zones own the campaign budget; an invalid authored
+            // overlay fails closed. Legacy prototype runs only on
+            // explicit empty-overlay opt-out.
             return
         }
         val power = DirectorMath.powerScore(health, armor, ownedWeapons.size, ammo, backpack)
@@ -5675,6 +6046,194 @@ class Simulator(
             if (spawnDecision(decision)) spawned++
         }
         if (spawned > 0) events += Event.DirectorWave(trigger, spawned)
+    }
+
+    // ---- DirectorZones snapshot state (SNSV v14) ----
+    // Line format; ids/grafts are separator-safe by validation.
+    // dzs1 / budget / seed / ammo / fingerprint / counters /
+    // encodedInputs / pending / zoneThings / eliteThings / graft2 /
+    // slainElites / exitCarry+exitFed
+    private fun zoneDirectorStateString(): String {
+        val director = zoneDirector ?: return ""
+        if (!director.enabled) return ""
+        val overlay = zoneOverlayUsed ?: return ""
+        val config = ZoneDirectorConfig(
+            profile = profile, mode = settings.mode, seed = zoneSeedUsed,
+            chapterIndex = chapterIndex,
+            totalBudget = dev.sovereign.nodesengine.core.DirectorBudget(zoneBudgetPoints),
+            zones = overlay.zones, namedElites = overlay.namedElites,
+            roster = registries.things.all(),
+            directorVersion = overlay.directorVersion,
+        )
+        fun decisionFields(d: DirectorDecision) =
+            "${d.trigger.name},${d.thing.editorNumber},${d.anchor.x}," +
+                "${d.anchor.y},${d.anchor.sectorTag},${d.eliteGraft ?: ""}"
+        return listOf(
+            "dzs1",
+            zoneBudgetPoints.toString(),
+            zoneSeedUsed.toString(),
+            zoneDominantAmmo.name,
+            overlay.fingerprint(),
+            "$authoredKillCount,$playerDeathsOnMap,$lastKillPermilleFed",
+            DormantZoneDirector.encodeInputs(config, recordedZoneInputs),
+            pendingDirectorSpawns.joinToString(";") {
+                "${it.dueTic},${it.zoneId},${decisionFields(it.decision)}," +
+                    "${it.eliteId},${it.grafts.joinToString("+")}," +
+                    "${it.hpScalePermille}"
+            },
+            zoneWaveThingIds.entries.sortedBy { it.key }.joinToString(";") {
+                "${it.key}:${it.value.sorted().joinToString(",")}"
+            },
+            eliteThingIds.entries.sortedBy { it.key }.joinToString(";") {
+                "${it.key}:${it.value}"
+            },
+            things.filter { it.eliteGraft2 != null }
+                .joinToString(";") { "${it.id}:${it.eliteGraft2}" },
+            slainEliteIds.sorted().joinToString(","),
+            "$directorExitCarry,${if (zoneExitFed) 1 else 0}",
+            zoneWaveAwaitingClear.sorted().joinToString(","),
+            directorThingIds.sorted().joinToString(","),
+            // Recorded overlay identity (lines 15-17): a seam save's
+            // candidate simulator is built from the NEXT position, so
+            // restore rebuilds this map's overlay from these, not
+            // from the candidate's chapter/elite.
+            chapterIndex.toString(),
+            directorNamedEliteName ?: "",
+            directorNgPlusTier.toString(),
+        ).joinToString("\n")
+    }
+
+    private data class ParsedZoneState(
+        val budget: Int, val seed: Long, val ammo: AmmoType,
+        val fingerprint: String, val authoredKills: Int,
+        val deaths: Int, val lastPermille: Int,
+        val inputs: List<ZoneInput>,
+        val pending: List<PendingDirectorSpawn>,
+        val zoneThings: Map<String, Set<Int>>,
+        val eliteThings: Map<String, Int>,
+        val graft2: Map<Int, String>,
+        val slain: Set<String>, val exitCarry: Int, val exitFed: Boolean,
+        val awaitingClear: Set<String>, val directorThings: Set<Int>,
+        val chapter: Int, val overlay: ZoneDirectorOverlay,
+    )
+
+    private fun parseZoneDirectorState(raw: String): ParsedZoneState? {
+        return try {
+            val lines = raw.split("\n")
+            if ((lines.size != 15 && lines.size != 18) ||
+                lines[0] != "dzs1") return null
+            val counters = lines[5].split(",").map { it.toInt() }
+            if (counters.size != 3) return null
+            val recChapter = if (lines.size == 18) lines[15].toInt()
+                else chapterIndex
+            val overlay = if (lines.size == 18) effectiveZoneOverlay(
+                chapter = recChapter,
+                eliteName = lines[16].ifEmpty { null },
+                ngTier = lines[17].toInt(),
+            ) else effectiveZoneOverlay()
+            if (!directorActive) return null
+            if (overlay.fingerprint() != lines[4]) return null
+            val (_, inputs) = DormantZoneDirector.decodeInputs(
+                lines[6], overlay.directorVersion)
+            val pending = if (lines[7].isEmpty()) emptyList()
+            else lines[7].split(";").map { row ->
+                val f = row.split(",")
+                // due,zone,trigger,thing,x,y,tag,graft,elite,grafts,hp
+                if (f.size != 11) return null
+                val eliteId = f[8]
+                val eliteName = overlay.namedElites
+                    .firstOrNull { it.id == eliteId }?.name ?: ""
+                PendingDirectorSpawn(
+                    dueTic = f[0].toInt(), zoneId = f[1],
+                    decision = DirectorDecision(
+                        trigger = DirectorTrigger.valueOf(f[2]),
+                        thing = ThingId(f[3].toInt()),
+                        anchor = SpawnAnchor(
+                            map.name, f[4].toInt(), f[5].toInt(), f[6].toInt()),
+                        eliteGraft = f[7].ifEmpty { null },
+                    ),
+                    eliteId = eliteId, eliteName = eliteName,
+                    grafts = if (f[9].isEmpty()) emptyList() else f[9].split("+"),
+                    hpScalePermille = f[10].toInt(),
+                )
+            }
+            fun idMap(line: String): Map<String, Set<Int>> =
+                if (line.isEmpty()) emptyMap()
+                else line.split(";").associate { entry ->
+                    val kv = entry.split(":", limit = 2)
+                    kv[0] to if (kv[1].isEmpty()) emptySet()
+                    else kv[1].split(",").map { it.toInt() }.toSet()
+                }
+            val exit = lines[12].split(",")
+            ParsedZoneState(
+                budget = lines[1].toInt(), seed = lines[2].toLong(),
+                ammo = AmmoType.valueOf(lines[3]),
+                fingerprint = lines[4],
+                authoredKills = counters[0], deaths = counters[1],
+                lastPermille = counters[2], inputs = inputs,
+                pending = pending, zoneThings = idMap(lines[8]),
+                eliteThings = idMap(lines[9]).mapValues { it.value.single() },
+                graft2 = if (lines[10].isEmpty()) emptyMap()
+                else lines[10].split(";").associate {
+                    val kv = it.split(":", limit = 2)
+                    kv[0].toInt() to kv[1]
+                },
+                slain = if (lines[11].isEmpty()) emptySet()
+                else lines[11].split(",").toSet(),
+                exitCarry = exit[0].toInt(), exitFed = exit[1] == "1",
+                awaitingClear = if (lines[13].isEmpty()) emptySet()
+                else lines[13].split(",").toSet(),
+                directorThings = if (lines[14].isEmpty()) emptySet()
+                else lines[14].split(",").map { it.toInt() }.toSet(),
+                chapter = recChapter, overlay = overlay,
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Rebuild reducer by replaying recorded inputs (events
+     *  discarded: things/pending come from the snapshot itself). */
+    private fun restoreZoneDirectorState(parsed: ParsedZoneState): Boolean {
+        if (!directorActive) return false
+        val overlay = parsed.overlay
+        if (overlay.fingerprint() != parsed.fingerprint) return false
+        val config = ZoneDirectorConfig(
+            profile = profile, mode = settings.mode, seed = parsed.seed,
+            chapterIndex = parsed.chapter,
+            totalBudget = dev.sovereign.nodesengine.core.DirectorBudget(parsed.budget),
+            zones = overlay.zones, namedElites = overlay.namedElites,
+            roster = registries.things.all(),
+            hellEscalates = settings.hellEscalates,
+            dominantAmmo = parsed.ammo, ngPlusTier = overlay.ngPlusTier,
+            globalMaxConcurrent = overlay.globalMaxConcurrent,
+            directorVersion = overlay.directorVersion,
+        )
+        val (director, _) = DormantZoneDirector.replay(config, parsed.inputs)
+        if (!director.enabled) return false
+        zoneDirector = director
+        zoneArmed = true; zoneLegacyMode = false
+        zoneOverlayUsed = overlay
+        zoneBudgetPoints = parsed.budget; zoneSeedUsed = parsed.seed
+        zoneDominantAmmo = parsed.ammo
+        recordedZoneInputs.clear(); recordedZoneInputs += parsed.inputs
+        pendingDirectorSpawns.clear(); pendingDirectorSpawns += parsed.pending
+        zoneWaveThingIds.clear()
+        for ((zoneId, ids) in parsed.zoneThings) {
+            zoneWaveThingIds[zoneId] = ids.toMutableSet()
+        }
+        zoneWaveAwaitingClear.clear(); zoneWaveAwaitingClear += parsed.awaitingClear
+        eliteThingIds.clear(); eliteThingIds += parsed.eliteThings
+        pendingEliteSlain.clear()
+        slainEliteIds.clear(); slainEliteIds += parsed.slain
+        directorThingIds.clear(); directorThingIds += parsed.directorThings
+        authoredKillCount = parsed.authoredKills
+        playerDeathsOnMap = parsed.deaths
+        lastKillPermilleFed = parsed.lastPermille
+        directorExitCarry = parsed.exitCarry
+        zoneExitFed = parsed.exitFed
+        for (thing in things) thing.eliteGraft2 = parsed.graft2[thing.id]
+        return true
     }
 
     private fun solidRadius(type: Int): Int {
@@ -5876,6 +6435,7 @@ class Simulator(
 
     private fun killPlayerInstant() {
         if (playerDead) return
+        playerDeathsOnMap++
         health = 0
         playerDead = true
         deadTics = 0

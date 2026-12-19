@@ -412,6 +412,8 @@ class MusicPlayer(
     var lumpName: String? = null; private set
     var playing: Boolean = false; private set
     var loops: Int = 0; private set
+    /** ID24 play-once classes clear this: stop at score end. */
+    var loopEnabled: Boolean = true
     private var eventIndex = 0
     private var samplePos: Long = 0
     private val programs = IntArray(16)
@@ -436,7 +438,9 @@ class MusicPlayer(
 
     fun renderInto(out: FloatArray, frames: Int, gain: Double) {
         val current = score ?: return
-        if (!playing || gain <= 0.0) return
+        // Gain 0 still advances position: a ducked/bleed deck must
+        // stay in sync so punch-in lands mid-track, not at bar one.
+        if (!playing) return
         var rendered = 0
         while (rendered < frames) {
             // Fire all events due at current position.
@@ -455,6 +459,11 @@ class MusicPlayer(
             samplePos += untilNext
             if (eventIndex >= current.events.size &&
                 samplePos >= (current.durationSeconds * sampleRate).toLong()) {
+                if (!loopEnabled) {
+                    playing = false
+                    voiceBank.allNotesOff()
+                    break
+                }
                 // Loop: restart score (documented behavior).
                 eventIndex = 0; samplePos = 0; loops++
                 voiceBank.allNotesOff()

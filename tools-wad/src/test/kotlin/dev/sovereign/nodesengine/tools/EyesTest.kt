@@ -80,6 +80,66 @@ class EyesTest {
     }
 
     @Test
+    fun `stuck detector window does not span idle or turn tics`() {
+        // Lane10 regression (7/7 walks): probe script wait 35 +
+        // pano turn 120 (forward/side 0) then run 70 forward fired
+        // STUCK at tic 156, one tic into real movement, because the
+        // window reached back across the idle panorama. Same after
+        // use + wait 35 at tic 263. Neither may fire now.
+        val d = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        var y = 0.0
+        for (tic in 0..155) { // wait + turn-in-place panorama
+            assertFalse(d.feed(tic, 0.0, y, moving = false), "idle tic $tic")
+        }
+        for (tic in 156..225) { // forward 70, real progress ~7u/tic
+            y += 7.0
+            assertFalse(d.feed(tic, 0.0, y, moving = true), "fwd tic $tic")
+        }
+        for (tic in 226..262) { // use + wait, momentum slide
+            y += 2.0
+            assertFalse(d.feed(tic, 0.0, y, moving = false), "use-wait tic $tic")
+        }
+        for (tic in 263..332) { // forward 70 again
+            y += 7.0
+            assertFalse(d.feed(tic, 0.0, y, moving = true), "fwd2 tic $tic")
+        }
+        assertEquals(0, d.events)
+
+        // Idle first, then genuinely stuck: fires only after a full
+        // window of continuous commanded movement, not on tic one.
+        val stuckAfterIdle = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        for (tic in 0..155) stuckAfterIdle.feed(tic, 0.0, 0.0, moving = false)
+        var firedAt = -1
+        for (tic in 156..300) {
+            if (stuckAfterIdle.feed(tic, 0.0, 0.0, moving = true) && firedAt < 0) firedAt = tic
+        }
+        assertEquals(156 + 70, firedAt)
+
+        // One idle tic mid-run restarts the evidence window.
+        val interrupted = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        for (tic in 0..69) {
+            assertFalse(interrupted.feed(tic, 0.0, 0.0, moving = true), "pre-idle $tic")
+        }
+        interrupted.feed(70, 0.0, 0.0, moving = false)
+        var refiredAt = -1
+        for (tic in 71..200) {
+            if (interrupted.feed(tic, 0.0, 0.0, moving = true) && refiredAt < 0) refiredAt = tic
+        }
+        assertEquals(71 + 70, refiredAt)
+        assertEquals(1, interrupted.events)
+
+        // A break in the per-tic feed (pause/restart/sparse caller)
+        // also restarts the window instead of spanning the gap.
+        val gapped = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        for (tic in 0..69) gapped.feed(tic, 0.0, 0.0, moving = true)
+        var gapFiredAt = -1
+        for (tic in 500..620) {
+            if (gapped.feed(tic, 0.0, 0.0, moving = true) && gapFiredAt < 0) gapFiredAt = tic
+        }
+        assertEquals(500 + 70, gapFiredAt)
+    }
+
+    @Test
     fun `contact sheet stacks captures`() {
         fun png1(): ByteArray {
             val out = ByteArrayOutputStream()

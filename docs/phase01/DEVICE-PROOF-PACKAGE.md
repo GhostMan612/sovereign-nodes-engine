@@ -1,5 +1,7 @@
 # Device Proof Package — D5 parked, playable/device pivot (18 Dec 2026)
 
+
+> **Superseded for device leg by `DEVICE-PACKAGE-R2.md`** (base `31b1fb9`, suite 263, Op1 pack wired, BLU-smooth-first order). Below is the 18 Dec record at `20347297`/suite 209; its "Op1 not wired" gap is closed in code, device proof still owed.
 Base: PR #11 `20347297`, D5 FULL **10823** parked, corpus **0/8,
 demo-sync NOT claimed**. Personal baked build only, **no BYO/picker**
 in personal flavor; official WAD/music/pack never in git/Drive.

@@ -40,18 +40,27 @@ source surfaces. Round-trip: all 6 picture/flat lumps decode pixel-exact
 to the authored indices; all 3 textures decode == composite (manifest).
 
 ## Gaps / honest limits
-- **Not rendered in-engine.** No JDK leg run here; proof is the own-renderer
-  room. In-engine check still needs FrameExport / device.
+- **Rendered in-engine (Round2 lane09):** `scripts/svul-in-engine-proof.sh`
+  regenerates this set, validates it, then merges the PWAD over a synthetic
+  stub IWAD through `PackLoader` and renders a proof room (SVULWALL /
+  SVULGRT1 masked divider / SVULFL01 / SVULSW01 / obelisk sprite thing
+  3113) with the real `Renderer` (`tools-wad svul-proof`, hash-gated to
+  this set, output PNG in `out/`, git-ignored). Device/Android render of
+  SVUL is still untested.
 - **Merged-namespace law:** this PWAD ships its own PNAMES/TEXTURE1
-  (3 textures). Loaded over a stock IWAD/Freedoom under last-lump-wins it
-  would replace the whole texture table — production bake must emit a
-  merged PNAMES/TEXTURE1 or a complete standalone set (spec §0.1/§8.1).
+  (3 textures). The engine's `Graphics` merge (Op1) keeps each file's
+  PNAMES with its TEXTURE1, and the in-engine proof asserts a stub
+  IWAD texture survives this PWAD — no whole-table replacement in this
+  engine. Other engines / production bake still need a merged
+  PNAMES/TEXTURE1 or a complete standalone set (spec §0.1/§8.1).
 - **Own palette:** indices are authored for the shipped PLAYPAL. If the
   engine/IWAD palette wins instead, colours shift; quantize-to-target or
   ship-palette decision is still open (spec §2).
-- **Sprite prefix `SVUL` is not registered** in the engine's hardcoded
-  prefix table, and only frame A/B rotation 0 exist (no 1–8 rotations,
-  no walk/attack/pain set) — static-decoration proof only.
+- **Sprite prefix `SVUL` is registered** for thing 3113 (next free after
+  3101–3109 taken, 3110–3112 proposed ArenaPad; allocation is the
+  integrator/Glenn gate), and only frame A/B rotation 0 exist (no 1–8
+  rotations, no walk/attack/pain set) — static-decoration proof only.
+  Renderer always draws frame A; frame B is decode-proven, not animated.
 - `SVULSW01` has no `SVULSW02` partner and no ANIMATED/SWITCHES lumps;
   switch/animation sequencing is unproven here.
 - No HUD/font/audio assets in this lane; floor diamonds read faintly at

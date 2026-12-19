@@ -32,6 +32,13 @@ android {
             )
         }
     }
+    // R2 (BLU cold load): baked pack assets stored uncompressed so
+    // assets.open().readBytes() skips inflate on the main thread.
+    // DSL untested on VM (no SDK); if AGP rejects, fallback is
+    // aaptOptions { noCompress += listOf("wad", "sntc") }.
+    androidResources {
+        noCompress += listOf("wad", "sntc")
+    }
     packaging {
         jniLibs {
             // No native libraries ship; keep legacy packaging off so

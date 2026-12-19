@@ -170,6 +170,26 @@ class MusicDeckController(
         config = config.copy(mode = mode)
     }
 
+    /** Host learned a deck cannot play (e.g. stream decoder error
+     *  after map start): mix falls back to the surviving deck. */
+    fun setAvailability(hodges: Boolean, classic: Boolean) {
+        hodgesAvailable = hodges && assignment?.hodgesLump != null
+        classicAvailable = classic && assignment?.classicLump != null
+    }
+
+    /** Host stopped both players externally (menu/title/pack swap):
+     *  next map start must re-emit StartDeck even for the same lump. */
+    fun forgetPlaying() {
+        playingA = null; playingB = null
+    }
+
+    /** One deck's player failed/stopped externally: next ensure
+     *  for that deck re-emits StartDeck even for the same lump
+     *  (per-map retry after a stream/classic failure). */
+    fun forgetDeck(deck: DeckId) {
+        if (deck == DeckId.HODGES_A) playingA = null else playingB = null
+    }
+
     // ---- triggers -------------------------------------------------
 
     /** Enter seam chamber: B ducks to bleed, A breathes. Tier held. */
