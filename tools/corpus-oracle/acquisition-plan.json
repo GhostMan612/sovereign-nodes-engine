@@ -2,7 +2,7 @@
     "baseline": {
         "corpus_gated": "0/8",
         "full_deaths": 10823,
-        "repo_head": "db570da"
+        "repo_head": "463fecd"
     },
     "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated, FULL 10823 is a death/survival proxy, oracle outcomes not yet generated, MAP22 blocked on map22fix.wad.",
     "clean_room": "Reference ports are executed black-box as binaries only; no Doom source port is read or copied. Demos are behavioral evidence (hashes, headers, census, statdumps), never payload in git.",

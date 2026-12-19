@@ -6,8 +6,6 @@ import dev.sovereign.nodesengine.core.EngineRegistries
 import dev.sovereign.nodesengine.core.LookPad
 import dev.sovereign.nodesengine.core.PadButton
 import dev.sovereign.nodesengine.core.VirtualStick
-import dev.sovereign.nodesengine.game.ImportResult
-import dev.sovereign.nodesengine.game.ImportWizard
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Graphics
@@ -18,7 +16,7 @@ import dev.sovereign.nodesengine.wad.WadResult
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
-/** M11 modern display modes + gesture pads + import wizard. */
+/** M11 modern display modes + gesture pads. */
 class DisplayTest {
     private fun renderAt(viewport: Viewport): FrameBuffer {
         val wad = (WadParser.parse(SyntheticMapWad.step()) as WadResult.Ok).wad
@@ -159,24 +157,6 @@ class DisplayTest {
         val fire = PadButton()
         fire.onDown(); assertTrue(fire.held)
         fire.onUp(); assertFalse(fire.held)
-    }
-
-    @Test fun importWizardValidatesClassifiesPlans() {
-        val ok = ImportWizard.plan(SyntheticMapWad.room(), "My Maps/E1 Custom.WAD", emptySet())
-        assertTrue(ok is ImportResult.Ok)
-        ok as ImportResult.Ok
-        assertEquals("e1_custom.wad", ok.installName)
-        assertEquals(listOf("E1M1"), ok.classification.mapMarkers)
-        assertEquals("E1", ok.classification.chapterHint)
-        // Duplicate installs rename, never clobber.
-        assertEquals(
-            "e1_custom-1.wad",
-            ImportWizard.installName("E1 Custom.WAD", setOf("e1_custom.wad")))
-        assertEquals("imported.wad", ImportWizard.sanitizeName("../../"))
-        val bad = ImportWizard.plan(ByteArray(64) { 0x41 }, "junk.wad", emptySet())
-        assertTrue(bad is ImportResult.Err)
-        val tiny = ImportWizard.plan(ByteArray(4), "tiny.wad", emptySet())
-        assertTrue(tiny is ImportResult.Err)
     }
 
     @Test fun lowEndProfileBluClass() {

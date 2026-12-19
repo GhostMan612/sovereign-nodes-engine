@@ -49,7 +49,10 @@ object Eyes {
     )
 
     fun capture(sim: Simulator, map: MapData, graphics: Graphics, label: String): Capture {
-        val frame = Renderer.render(sim.toMapData(), graphics, sim.camera())
+        // Render at the sim tic (lane08): tic=0 froze animated
+        // decor/pickup frames and sky scroll/fire in every capture,
+        // while the host passes sim.tic — proof frames lied.
+        val frame = Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
         val json = semanticJson(sim, map, label)
         val visible = visibleMonsters(sim)
         val caption = "tic=${sim.tic} $label hp=${sim.health} armor=${sim.armor} " +

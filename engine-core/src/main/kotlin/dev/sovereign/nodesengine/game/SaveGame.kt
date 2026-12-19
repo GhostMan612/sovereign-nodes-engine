@@ -123,7 +123,13 @@ object SaveCodec {
             if (version !in 1..VERSION) return SaveResult.Err(SaveError.UnsupportedVersion(version))
             val profile = enum<EngineProfile>(r.str("profile"), "profile")
             val door = enum<FrontDoor>(r.str("door"), "door")
-            val flavor = enum<BuildFlavor>(r.str("flavor"), "flavor")
+            // Legacy saves/fixtures written before the public flavor
+            // was removed name PUBLIC; migrate to the sole PERSONAL
+            // flavor. Any other unknown flavor still fails closed.
+            val flavor = when (val raw = r.str("flavor")) {
+                "PUBLIC" -> BuildFlavor.PERSONAL
+                else -> enum<BuildFlavor>(raw, "flavor")
+            }
             val mode = enum<CampaignMode>(r.str("mode"), "mode")
             val settings = CampaignSettings(mode, r.bool("hellEscalates"), r.bool("ngPlus"))
             val configSkill = r.i32("configSkill")

@@ -1,11 +1,9 @@
 package dev.sovereign.nodesengine.app
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import android.net.Uri
 import android.app.ActivityManager
 import android.os.Build
 import android.os.Bundle
@@ -17,9 +15,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
@@ -42,11 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -65,22 +57,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import dev.sovereign.nodesengine.render.DeviceProfile
-import dev.sovereign.nodesengine.render.DisplayMode
 import dev.sovereign.nodesengine.render.FrameGovernor
-import dev.sovereign.nodesengine.render.DisplaySettings
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Palette
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import java.io.File
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /**
  * M4-8 Android shell: Compose menus over a SurfaceView blit of the
  * 320x200 indexed framebuffer (PLAYPAL palette -> ARGB, palette-shift
- * index from HUD), SAF WAD import into filesDir/wads/, touch overlay
+ * index from HUD), baked pack only (Glenn locked 15 Dec 2026: personal
+ * baked build, no BYO/import/SAF ever), touch overlay
  * (left move pad, right look/fire/use/weapon), gamepad + keyboard/
  * mouse normalized to the same TicCmd stream. Lifecycle pause zeroes
  * the accumulator (no sim drift). No NDK, no native code.
@@ -98,12 +88,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // UltraDooM demo (WO-D1): personal flavor = baked pack, no
-        // SAF/BYO ever. Public flavor keeps the import path.
-        val personal = BuildConfig.FLAVOR == "personal"
+        // UltraDooM (WO-D1): the only build is the personal baked
+        // pack. No BYO/import/SAF path exists in this shell.
         host = EngineHost(filesDir, FrontDoorConfig(
-            flavor = if (personal) BuildFlavor.PERSONAL else BuildFlavor.PUBLIC,
-            demo = personal))
+            flavor = BuildFlavor.PERSONAL, demo = true))
         // Fullscreen immersive: game owns every pixel; controls are
         // translucent overlays, never a reserved bottom column.
         if (Build.VERSION.SDK_INT >= 30) {
@@ -137,10 +125,49 @@ class MainActivity : ComponentActivity() {
         audioFocus?.request()
         host.audioSink.start()
         var fatal: String? = null
-        if (personal) {
-            // Fail-closed baked pack from assets (laptop-baked,
-            // git-ignored). Failure = fatal screen, never a picker.
-            try {
+        // Fail-closed baked content from assets (laptop-baked,
+        // git-ignored). Failure = fatal screen, never a picker.
+        // MegaDooM multi-pack bake (Round 4): a baked catalog
+        // (megadoom-catalog.json) is authoritative when present
+        // — its default pack boots, the MEGADOOM menu row
+        // selects among baked entries only. Without a catalog,
+        // the legacy single pack-manifest.json boots and is
+        // wrapped as a one-entry catalog when its pack name is
+        // a valid catalog id.
+        try {
+            val rootAssets = assets.list("")?.toSet() ?: emptySet()
+            if (dev.sovereign.nodesengine.game.MegaDooM.CATALOG_ASSET
+                in rootAssets) {
+                val catalogJson = assets.open(
+                    dev.sovereign.nodesengine.game.MegaDooM.CATALOG_ASSET)
+                    .readBytes().decodeToString()
+                val catalog = when (val r = dev.sovereign.nodesengine
+                    .game.MegaDooMCatalogManifest.parse(catalogJson)) {
+                    is dev.sovereign.nodesengine.game.MegaDooMCatalog
+                        .Result.Err -> throw IllegalStateException(r.message)
+                    is dev.sovereign.nodesengine.game.MegaDooMCatalog
+                        .Result.Ok -> r.catalog
+                }
+                // Per-entry baked assets live under packs/<id>/,
+                // derived from the validated catalog id alone.
+                // Exactly the entry manifest's files are opened;
+                // PackLoader hash-verifies the exact set.
+                val assetsFor = { pack: dev.sovereign.nodesengine
+                    .game.BakedPack ->
+                    pack.manifest.files.associate { file ->
+                        file.name to assets.open(
+                            "packs/${pack.id}/${file.name}").readBytes()
+                    }
+                }
+                // Boot the default entry through the same host
+                // selection path the menu uses (exact asset set
+                // + hash verification before install).
+                host.installMegaDooMCatalog(
+                    catalog, catalog.default.id, assetsFor)
+                if (!host.selectBakedPack(catalog.default.id)) {
+                    throw IllegalStateException(host.status)
+                }
+            } else {
                 val manifestJson = assets.open("pack-manifest.json")
                     .readBytes().decodeToString()
                 // Op1 multi-WAD: the manifest is the file list.
@@ -156,26 +183,45 @@ class MainActivity : ComponentActivity() {
                 val packAssets = manifest.files.associate { file ->
                     file.name to assets.open(file.name).readBytes()
                 }
-                if (!host.loadBakedPack(manifestJson, packAssets)) fatal = host.status
-            } catch (e: Exception) {
-                fatal = "Baked pack missing: ${e.message}. " +
-                    "Run scripts/bake-pack.sh on the laptop."
+                if (!host.loadBakedPack(manifestJson, packAssets)) {
+                    fatal = host.status
+                } else {
+                    // One-entry MegaDooM catalog over the legacy
+                    // pack (root assets). A non-slug legacy pack
+                    // name simply gets no catalog screen; boot
+                    // itself already succeeded hash-exact.
+                    val title = manifest.pack.uppercase()
+                        .replace('-', ' ').take(48)
+                    val single = dev.sovereign.nodesengine.game
+                        .MegaDooMCatalog.create(listOf(
+                            dev.sovereign.nodesengine.game.BakedPack(
+                                manifest.pack, title, manifest)))
+                    if (single is dev.sovereign.nodesengine.game
+                            .MegaDooMCatalog.Result.Ok) {
+                        host.installMegaDooMCatalog(
+                            single.catalog, manifest.pack) { pack ->
+                            pack.manifest.files.associate { file ->
+                                file.name to assets.open(file.name)
+                                    .readBytes()
+                            }
+                        }
+                    }
+                }
             }
-            loadDemoSettings()
-        } else {
-            val bundled = File(filesDir, "wads/freedoom1.wad")
-            if (bundled.exists()) host.loadWad(bundled.readBytes())
+        } catch (e: Exception) {
+            fatal = "Baked pack missing: ${e.message}. " +
+                "Run scripts/bake-pack.sh (single pack) or " +
+                "scripts/bake-megadoom.sh (catalog) on the laptop."
         }
+        loadDemoSettings()
         setContent {
             if (fatal != null) {
                 Box(Modifier.fillMaxSize().background(Color.Black)
                     .padding(24.dp)) {
                     Text("ULTRADOOM\n\n$fatal", color = Color.Red)
                 }
-            } else if (personal) {
-                DemoScreen(host, input)
             } else {
-                EngineScreen(host, input) { uri -> importWad(uri) }
+                DemoScreen(host, input)
             }
         }
     }
@@ -201,19 +247,6 @@ class MainActivity : ComponentActivity() {
         if (::host.isInitialized) { host.shutdownMusic(); host.audioSink.stop() }
         audioFocus?.abandon()
         super.onDestroy()
-    }
-
-    /** SAF import wizard (M11): pick -> core validate/classify/plan
-     *  -> install into app-private filesDir/wads/. */
-    private fun importWad(uri: Uri): String {
-        return try {
-            val bytes = contentResolver.openInputStream(uri)?.readBytes()
-                ?: return "Could not open picked file"
-            val name = uri.lastPathSegment?.substringAfterLast('/')
-            host.importWadWizard(bytes, name)
-        } catch (e: Exception) {
-            "Import failed: ${e.message}"
-        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -369,9 +402,8 @@ fun DemoScreen(host: EngineHost, input: InputState) {
         if (phase == GamePhase.PLAYING || phase == GamePhase.AUTOMAP) {
             TouchOverlay(input, host)
         }
-        // R2 BLU proof: personal flavor had no tier/mode readout
-        // (DEBUG panel is public-flavor only), so RETRO auto-profile
-        // could not be verified on device. Small, translucent,
+        // R2 BLU proof: tier/mode readout so the RETRO auto-profile
+        // can be verified on device. Small, translucent,
         // overlay-only; governor mode changes show on recompose.
         Text(
             "tier=${host.deviceTier} mode=${host.displaySettings.mode}",
@@ -380,118 +412,6 @@ fun DemoScreen(host: EngineHost, input: InputState) {
                 .background(Color.Black.copy(alpha = 0.35f))
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
-    }
-}
-
-@Composable
-fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String) {
-    val context = LocalContext.current
-    var status by remember { mutableStateOf(host.status) }
-    var showDebug by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) status = onImport(uri) }
-
-    // Fullscreen game; debug controls are a hidden overlay panel
-    // behind a small DEBUG chip (Glenn BLU report: button column
-    // ate over half the screen).
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            factory = { ctx -> EngineSurfaceView(ctx, host, input) },
-            modifier = Modifier.fillMaxSize(),
-        )
-        TouchOverlay(input, host)
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(6.dp)
-                .background(Color.Black.copy(alpha = 0.35f))
-                .pointerInput(Unit) {
-                    detectTapGestures { showDebug = !showDebug }
-                }.padding(horizontal = 8.dp, vertical = 4.dp),
-        ) { Text("DEBUG", color = Color.White.copy(alpha = 0.7f)) }
-        if (showDebug) {
-            Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 6.dp)
-                    .background(Color.Black.copy(alpha = 0.75f)).padding(8.dp),
-            ) {
-                Text(status, color = Color.White)
-                Text("tier=${host.deviceTier} mode=${host.displaySettings.mode}",
-                    color = Color.White)
-                Button(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import WAD (SAF)") }
-                Button(onClick = { status = host.quickSave() }) { Text("Quicksave") }
-                Button(onClick = { status = host.quickLoad() }) { Text("Quickload") }
-                Button(onClick = {
-                    val modes = DisplayMode.entries
-                    val next = modes[(host.displaySettings.mode.ordinal + 1) % modes.size]
-                    host.displaySettings = host.displaySettings.copy(
-                        mode = next, userOverride = true)
-                    status = "Display: $next"
-                }) { Text("Display: ${host.displaySettings.mode}") }
-            }
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose { /* surface thread stops in surfaceDestroyed */ }
-    }
-    // Settings persistence (DataStore): skill + door, read once at start.
-    remember {
-        runBlocking {
-            val prefs = context.dataStore.data.first()
-            val skill = prefs[intPreferencesKey("skill")] ?: 3
-            val door = prefs[stringPreferencesKey("door")] ?: "CAMPAIGN"
-            // M5 volumes persisted alongside skill/door.
-            host.audioSettings = host.audioSettings.copy(
-                musicVolume = (prefs[floatPreferencesKey("musicVolume")] ?: 0.8f).toDouble(),
-                sfxVolume = (prefs[floatPreferencesKey("sfxVolume")] ?: 0.9f).toDouble(),
-                // M6 B/OPL bank; OPL falls back to B without GENMIDI.
-                musicBank = runCatching {
-                    dev.sovereign.nodesengine.audio.MusicBankKind.valueOf(
-                        prefs[stringPreferencesKey("musicBank")] ?: "SIMPLE_FM")
-                }.getOrDefault(dev.sovereign.nodesengine.audio.MusicBankKind.SIMPLE_FM),
-            )
-            // M11 display settings persisted alongside skill/door.
-            // Lane09: public flavor never applied the low-end profile
-            // (only personal applyDemoSettings did), so BLU-class
-            // devices started at HD960+interpolation here.
-            host.displaySettings = DeviceProfile.settingsFor(
-                host.deviceTier, DisplaySettings(
-                mode = runCatching {
-                    DisplayMode.valueOf(prefs[stringPreferencesKey("displayMode")] ?: "HD960")
-                }.getOrDefault(DisplayMode.HD960),
-                userOverride = prefs[booleanPreferencesKey("displayOverride")] ?: false,
-                integerScale = prefs[booleanPreferencesKey("integerScale")] ?: true,
-                aspectCorrection = prefs[booleanPreferencesKey("aspectCorrection")] ?: true,
-                smoothing = prefs[booleanPreferencesKey("smoothing")] ?: false,
-                widescreen = prefs[booleanPreferencesKey("widescreen")] ?: true,
-                interpolation = prefs[booleanPreferencesKey("interpolation")] ?: true,
-            ))
-            host.shell.config = host.shell.config.copy(
-                skill = skill,
-                door = runCatching {
-                    dev.sovereign.nodesengine.game.FrontDoor.valueOf(door)
-                }.getOrDefault(dev.sovereign.nodesengine.game.FrontDoor.CAMPAIGN),
-            )
-        }
-        true
-    }
-}
-
-suspend fun saveSettings(
-    context: android.content.Context, skill: Int, door: String,
-    musicVolume: Float = 0.8f, sfxVolume: Float = 0.9f,
-    display: DisplaySettings = DisplaySettings(),
-) {
-    context.dataStore.edit { prefs ->
-        prefs[intPreferencesKey("skill")] = skill
-        prefs[stringPreferencesKey("door")] = door
-        prefs[floatPreferencesKey("musicVolume")] = musicVolume
-        prefs[floatPreferencesKey("sfxVolume")] = sfxVolume
-        prefs[stringPreferencesKey("displayMode")] = display.mode.name
-        prefs[booleanPreferencesKey("displayOverride")] = display.userOverride
-        prefs[booleanPreferencesKey("integerScale")] = display.integerScale
-        prefs[booleanPreferencesKey("aspectCorrection")] = display.aspectCorrection
-        prefs[booleanPreferencesKey("smoothing")] = display.smoothing
-        prefs[booleanPreferencesKey("widescreen")] = display.widescreen
-        prefs[booleanPreferencesKey("interpolation")] = display.interpolation
     }
 }
 
@@ -707,6 +627,3 @@ fun PressButton(label: String, button: PadButton) {
     ) { Text(label, color = Color.White.copy(alpha = 0.9f)) }
 }
 
-// Keep Intent import referenced for SAF result plumbing on older APIs.
-@Suppress("unused")
-private val safIntentHint = Intent.ACTION_OPEN_DOCUMENT

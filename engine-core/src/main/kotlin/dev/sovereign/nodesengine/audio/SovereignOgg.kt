@@ -1,7 +1,7 @@
 package dev.sovereign.nodesengine.audio
 
 /**
- * Lane06 round-3 prototype (19 Dec 2026, base db570da) — NOT wired.
+ * Lane01 round-4 audio stage (19 Dec 2026, base 463fecd) — NOT wired into AudioEngine.
  * Proposed home: engine-core/.../audio/SovereignOgg.kt
  *
  * Sovereign pure-Kotlin OGG/Vorbis decoder PROTOTYPE SEAM behind the
@@ -29,30 +29,28 @@ package dev.sovereign.nodesengine.audio
  *    types 0/1/2), time, floors 0/1, residues 0/1/2, mappings
  *    (submaps, coupling, mux), modes — with allocation caps so a
  *    hostile/corrupt bake cannot force unbounded allocation.
- *  - Audio-packet header parse: packet-type bit + mode number +
- *    blocksize selection, i.e. decode stops at the exact spec point
- *    where floor/residue/MDCT work begins.
+ *  - Audio stage: canonical Huffman + VQ lookup expansion, floor1
+ *    curve decode, residue 0/1/2 decode, inverse channel coupling,
+ *    floor*residue dot product, IMDCT + Vorbis window overlap-add
+ *    with granule-trimmed flush. Naive O(n^2) IMDCT (correctness
+ *    first; CPU on device UNTESTED, FFT form owed before wiring).
  *  - [SovereignOggDeckPlayer]: [StreamDeckPlayer] adapter + pull
  *    `renderInto(out, frames, gain)` seam shaped like MusicPlayer's,
  *    so Deck A PCM can sum into the single engine limiter bus when
  *    the audio stage lands (restoring the one-bus -1.5 dBTP story).
  *
  * WHAT THIS IS NOT (honest limits, do not overclaim):
- *  - NO audio decoding yet: floor curve decode, residue decode,
- *    inverse coupling, IMDCT + window/overlap-add are NOT
- *    implemented. [SovereignVorbisDecoder.decodeNextPacket] returns
- *    a typed [OggDecodeError.AudioStageNotImplemented] carrying the
- *    parsed mode/blocksize — never fabricated PCM, never silence
- *    passed off as music.
- *  - Consequently [SovereignOggDeckPlayer.start] REFUSES (returns
- *    false, [SovereignOggDeckPlayer.lastRefusal] set) even for a
- *    perfectly valid track, so [DeckRouter] falls back to the
- *    classic deck / MediaPlayer route instead of bleeding into
- *    silence. Flipping start() to accept is gated on the audio
- *    stage + the route doc's acceptance criteria (reference-decode
- *    tolerance on synthetic + bake tracks, gapless loop, CPU budget
- *    on BLU B160V + Moto G) — all UNTESTED here.
- *  - No seeking, no chained-stream support, no Opus/FLAC-in-Ogg.
+ *  - Floor0 is NOT implemented (typed [OggDecodeError.Unsupported];
+ *    libvorbis-encoded tracks use floor1 — verified only on
+ *    synthetic encodes in this lane, real bake headers UNTESTED).
+ *  - [SovereignOggDeckPlayer.start] now ACCEPTS a valid floor1
+ *    track and [SovereignOggDeckPlayer.renderInto] pulls real PCM,
+ *    but nothing wires it into AudioEngine/DeckRouter yet: the
+ *    MediaPlayer route remains live Deck A until the route doc's
+ *    acceptance criteria pass (reference tolerance on bake tracks,
+ *    gapless loop, CPU budget on BLU B160V + Moto G — UNTESTED).
+ *  - No seeking, no chained-stream support, no Opus/FLAC-in-Ogg,
+ *    no resampling (deck PCM is at the track sample rate).
  *    Cosmetic-only: nothing here reads/writes playsim, saves, demos.
  */
 
@@ -66,11 +64,9 @@ sealed interface OggDecodeError {
     data class BadHeader(val why: String) : OggDecodeError
     data class BadSetup(val why: String) : OggDecodeError
     data class TruncatedPacket(val why: String) : OggDecodeError
-    /** The honest prototype boundary: headers/setup/mode parsed,
-     *  floor+residue+IMDCT not implemented in this lane. */
-    data class AudioStageNotImplemented(
-        val mode: Int, val blockSize: Int, val packetIndex: Int,
-    ) : OggDecodeError
+    /** Well-formed stream using a feature this stage refuses
+     *  (e.g. floor0, >2 channels at the deck seam). */
+    data class Unsupported(val why: String) : OggDecodeError
     data object EndOfStream : OggDecodeError
 }
 
@@ -323,6 +319,18 @@ class VorbisFloor(
     // floor 0 structure
     val order: Int,
     val books: IntArray,
+    // floor 1 class structure, indexed by class number (0..maxClass);
+    val classDims: IntArray = IntArray(0),
+    val classSubclasses: IntArray = IntArray(0),
+    /** Master book per class, -1 when subclasses == 0. */
+    val classMasterBooks: IntArray = IntArray(0),
+    /** subclassBooks[class][subclass] = book index or -1. */
+    val subclassBooks: Array<IntArray> = emptyArray(),
+    // floor 0 parameters (retained for a future floor0 stage)
+    val floor0Rate: Int = 0,
+    val floor0BarkMapSize: Int = 0,
+    val floor0AmplitudeBits: Int = 0,
+    val floor0AmplitudeOffset: Int = 0,
 )
 
 class VorbisResidue(
@@ -608,37 +616,50 @@ object VorbisHeaderParser {
         return when (type) {
             0 -> {
                 val order = r.need(8, "floor0 order").toInt()
-                r.need(16, "floor0 rate")
-                r.need(16, "floor0 bark map size")
-                r.need(6, "floor0 amplitude bits")
-                r.need(8, "floor0 amplitude offset")
+                val rate = r.need(16, "floor0 rate").toInt()
+                val bark = r.need(16, "floor0 bark map size").toInt()
+                val ampBits = r.need(6, "floor0 amplitude bits").toInt()
+                val ampOff = r.need(8, "floor0 amplitude offset").toInt()
                 val books = IntArray(r.need(4, "floor0 book count").toInt() + 1) {
                     val b = r.need(8, "floor0 book").toInt()
                     if (b >= bookCount) fail("floor0 book $b out of range")
                     b
                 }
-                VorbisFloor(0, 0, IntArray(0), 0, 0, IntArray(0), order, books)
+                VorbisFloor(0, 0, IntArray(0), 0, 0, IntArray(0), order, books,
+                    floor0Rate = rate, floor0BarkMapSize = bark,
+                    floor0AmplitudeBits = ampBits,
+                    floor0AmplitudeOffset = ampOff)
             }
             1 -> {
                 val partitions = r.need(5, "floor1 partitions").toInt()
                 val classes = IntArray(partitions) {
                     r.need(4, "floor1 partition class").toInt()
                 }
-                val maxClass = classes.maxOrNull() ?: 0
+                val maxClass = classes.maxOrNull() ?: -1
                 val classDims = IntArray(maxClass + 1)
+                val classSubclasses = IntArray(maxClass + 1)
+                val classMasterBooks = IntArray(maxClass + 1) { -1 }
+                val subclassBooks = Array(maxClass + 1) { IntArray(0) }
+                // Spec: class structure is present for every class
+                // 0..maximum_class. (Round-3 parser skipped class 0;
+                // that misparses real libvorbis setups — verified
+                // round-4 against a synthetic libvorbis encode,
+                // framing bit aligns only with class 0 included.)
                 for (c in 0..maxClass) {
-                    if (c == 0) continue
                     classDims[c] = r.need(3, "floor1 class dimensions").toInt() + 1
                     val subclasses = r.need(2, "floor1 subclasses").toInt()
+                    classSubclasses[c] = subclasses
                     if (subclasses != 0) {
                         val master = r.need(8, "floor1 master book").toInt()
                         if (master >= bookCount) {
                             fail("floor1 master book $master out of range")
                         }
+                        classMasterBooks[c] = master
                     }
-                    repeat(1 shl subclasses) {
+                    subclassBooks[c] = IntArray(1 shl subclasses) {
                         val b = r.need(8, "floor1 subclass book").toInt() - 1
                         if (b >= bookCount) fail("floor1 book $b out of range")
+                        b
                     }
                 }
                 val multiplier = r.need(2, "floor1 multiplier").toInt() + 1
@@ -652,7 +673,9 @@ object VorbisHeaderParser {
                     }
                 }
                 VorbisFloor(1, partitions, classes, multiplier, rangeBits,
-                    xs.toIntArray(), 0, IntArray(0))
+                    xs.toIntArray(), 0, IntArray(0),
+                    classDims, classSubclasses, classMasterBooks,
+                    subclassBooks)
             }
             else -> fail("floor type $type")
         }
@@ -735,14 +758,117 @@ object VorbisHeaderParser {
     }
 }
 
-// ---------------------------------------------------------------- decoder
+// ---------------------------------------------------------------- audio stage
 
 /**
- * Prototype decoder: opens a stream (demux + all three headers),
- * then parses each audio packet's mode header and stops at the
- * typed not-implemented boundary. Packet cursor/loop bookkeeping
- * is real so the audio stage drops into [decodeNextPacket] without
- * changing callers.
+ * Huffman decode tree for one codebook, built from the setup
+ * codeword lengths (Vorbis I spec, codebook decode): codewords
+ * are assigned in entry order, each entry taking the smallest
+ * available code of its length that conflicts with no earlier
+ * codeword (unused entries have length 0); codeword bits are
+ * read root-first from the LSB-first bit stream. This is NOT
+ * grouped-by-length canonical assignment — that misdecodes real
+ * streams (verified round-4: entry-order assignment decodes
+ * synthetic libvorbis encodes sample-exact vs reference, grouped
+ * canonical produces garbage). Returns -1 on underflow / invalid
+ * code instead of throwing; residue decode treats that as the
+ * spec's packet-end truncation, floor decode as an unused floor.
+ */
+internal class HuffmanTree private constructor(
+    private val child0: IntArray,
+    private val child1: IntArray,
+    private val entryAt: IntArray,
+) {
+    fun decode(r: VorbisBitReader): Int {
+        var node = 0
+        while (true) {
+            val e = entryAt[node]
+            if (e >= 0) return e
+            val bit = r.readBit()
+            if (bit < 0) return -1
+            node = if (bit == 0) child0[node] else child1[node]
+            if (node < 0) return -1
+        }
+    }
+
+    companion object {
+        /** Null when lengths are overfull / no code is available. */
+        fun build(lengths: IntArray): HuffmanTree? {
+            val maxLen = lengths.maxOrNull() ?: 0
+            if (maxLen == 0 || maxLen > 32) return null
+            val c0 = ArrayList<Int>(); val c1 = ArrayList<Int>()
+            val ent = ArrayList<Int>(); val full = ArrayList<Boolean>()
+            fun newNode(): Int {
+                c0 += -1; c1 += -1; ent += -1; full += false
+                return ent.size - 1
+            }
+            newNode()
+            // Smallest available code of length [len]: depth-first,
+            // 0-branch first, pruning leaf/full subtrees. A node at
+            // the target depth is assignable only with no descendant
+            // leaf. [path] collects node indices root..leaf.
+            fun find(node: Int, depth: Int, len: Int, path: ArrayList<Int>): Boolean {
+                if (ent[node] >= 0 || full[node]) return false
+                if (depth == len) {
+                    if (c0[node] >= 0 || c1[node] >= 0) return false
+                    path += node
+                    return true
+                }
+                for (bit in 0..1) {
+                    var child = if (bit == 0) c0[node] else c1[node]
+                    if (child < 0) {
+                        child = newNode()
+                        if (bit == 0) c0[node] = child else c1[node] = child
+                    }
+                    path += node
+                    if (find(child, depth + 1, len, path)) return true
+                    path.removeAt(path.size - 1)
+                }
+                return false
+            }
+            for (e in lengths.indices) {
+                val len = lengths[e]
+                if (len == 0) continue
+                val path = ArrayList<Int>()
+                if (!find(0, 0, len, path)) return null
+                ent[path.last()] = e
+                // Refresh full flags leaf-to-root along the path.
+                for (node in path.asReversed()) {
+                    val a = c0[node]; val b = c1[node]
+                    full[node] = ent[node] >= 0 ||
+                        (a >= 0 && b >= 0 && full[a] && full[b])
+                }
+            }
+            return HuffmanTree(c0.toIntArray(), c1.toIntArray(), ent.toIntArray())
+        }
+    }
+}
+
+/** One decoded audio packet's emitted PCM (interleaved by channel). */
+class DecodedBlock(
+    val pcm: FloatArray,
+    val frames: Int,
+    val channels: Int,
+    val blockSize: Int,
+    val mode: Int,
+)
+
+/**
+ * Vorbis audio decoder: opens a stream (demux + all three headers),
+ * then decodes audio packets to interleaved PCM frames.
+ *
+ * Emission model (spec overlap-add): the first packet primes the
+ * overlap state and emits 0 frames; each later packet emits
+ * (prevBlockSize + blockSize) / 4 frames (the overlap region);
+ * [flush] emits the final windowed tail, trimmed so total emitted
+ * frames never exceed the stream granule total when known.
+ * [rewind] resets cursor + overlap + emitted count for looping.
+ *
+ * Floor1 + residue 0/1/2 + inverse coupling are implemented;
+ * floor0 packets return typed [OggDecodeError.Unsupported].
+ * IMDCT is the naive O(n^2) form with a precomputed cosine table
+ * per block size and zero-bin skipping — correctness first, device
+ * CPU UNTESTED (FFT form owed before AudioEngine wiring).
  */
 class SovereignVorbisDecoder private constructor(
     val headers: VorbisHeaders,
@@ -751,23 +877,396 @@ class SovereignVorbisDecoder private constructor(
 ) {
     var packetCursor: Int = 0; private set
     var loops: Int = 0; private set
+    var emittedFrames: Long = 0; private set
     val audioPacketCount: Int get() = audioPackets.size
     val atEnd: Boolean get() = packetCursor >= audioPackets.size
 
-    fun rewind() { packetCursor = 0 }
+    private val channels = headers.id.channels
+    private val trees: List<HuffmanTree?> =
+        headers.setup.codebooks.map { HuffmanTree.build(it.codewordLengths) }
+    // Per-floor1 precomputation: X-sorted point order + neighbours.
+    private class Floor1Plan(
+        val sorted: IntArray, val low: IntArray, val high: IntArray,
+    )
+    private val floorPlans: List<Floor1Plan?> = headers.setup.floors.map { f ->
+        if (f.type != 1) null else {
+            val n = f.xList.size
+            val low = IntArray(n) { -1 }; val high = IntArray(n) { -1 }
+            for (i in 2 until n) {
+                for (j in 0 until i) {
+                    if (f.xList[j] < f.xList[i] &&
+                        (low[i] < 0 || f.xList[j] > f.xList[low[i]])) low[i] = j
+                    if (f.xList[j] > f.xList[i] &&
+                        (high[i] < 0 || f.xList[j] < f.xList[high[i]])) high[i] = j
+                }
+            }
+            Floor1Plan(
+                (0 until n).sortedBy { f.xList[it] }.toIntArray(), low, high)
+        }
+    }
+    private val cosTables = HashMap<Int, FloatArray>()
+    private val windowTables = HashMap<Int, FloatArray>()
+
+    private var prevWindowed: Array<FloatArray>? = null
+    private var prevBlockSize = 0
+    private var flushed = false
+
+    fun rewind() {
+        packetCursor = 0
+        prevWindowed = null
+        prevBlockSize = 0
+        emittedFrames = 0
+        flushed = false
+        loops++
+    }
 
     /**
-     * Parse the next audio packet header (type bit + mode) and
-     * report the honest boundary. When floor/residue/IMDCT land,
-     * this returns interleaved PCM frames instead of the typed
-     * refusal; the signature change is the audio stage's work order.
+     * Why this stream cannot be fully decoded by this stage, or
+     * null when every mode's mapping uses supported features.
+     * Deck start checks this so a floor0 track refuses up front
+     * (router fallback) instead of dying mid-track.
      */
-    fun decodeNextPacket(): OggDecodeResult<Nothing> {
+    fun unsupportedReason(): String? {
+        for (mode in headers.setup.modes) {
+            val m = headers.setup.mappings[mode.mapping]
+            for (s in 0 until m.submaps) {
+                val f = headers.setup.floors[m.submapFloor[s]]
+                if (f.type != 1) return "floor type ${f.type} not implemented"
+            }
+        }
+        for ((i, t) in trees.withIndex()) {
+            if (t == null) return "codebook $i has no usable Huffman tree"
+        }
+        return null
+    }
+
+    private fun decodeBook(book: Int, r: VorbisBitReader): Int =
+        trees.getOrNull(book)?.decode(r) ?: -1
+
+    /** Expand one VQ entry element-wise into [out] at [base]+j*[stride], adding. */
+    private fun expandEntry(
+        book: VorbisCodebook, entry: Int,
+        out: FloatArray, base: Int, stride: Int, limit: Int,
+    ) {
+        var last = 0f
+        if (book.lookupType == 1) {
+            val values = VorbisHeaderParser.lookup1Values(
+                book.entries, book.dimensions)
+            var divisor = 1
+            for (j in 0 until book.dimensions) {
+                val off = (entry / divisor) % values
+                var v = book.multiplicands[off] * book.lookupDelta +
+                    book.lookupMinimum
+                if (book.lookupSequenceP && j > 0) v += last
+                last = v
+                val at = base + j * stride
+                if (at < limit) out[at] += v
+                divisor *= values
+            }
+        } else if (book.lookupType == 2) {
+            for (j in 0 until book.dimensions) {
+                var v = book.multiplicands[entry * book.dimensions + j] *
+                    book.lookupDelta + book.lookupMinimum
+                if (book.lookupSequenceP && j > 0) v += last
+                last = v
+                val at = base + j * stride
+                if (at < limit) out[at] += v
+            }
+        }
+    }
+
+    // ---- floor1 ------------------------------------------------------
+
+    private fun renderPoint(x0: Int, y0: Int, x1: Int, y1: Int, x: Int): Int {
+        val dy = y1 - y0
+        val adx = x1 - x0
+        if (adx == 0) return y0
+        val off = (kotlin.math.abs(dy).toLong() * (x - x0) / adx).toInt()
+        return if (dy < 0) y0 - off else y0 + off
+    }
+
+    private fun inverseDb(index: Int): Float {
+        val i = index.coerceIn(0, 255)
+        // Spec floor1 inverse-dB table: 10^((i - 255) * 7 / 256)
+        // (140 dB span over the 256-entry table, unity at i = 255).
+        // Verified black-box: spectrum ratio vs reference MDCT is
+        // exactly 4/blockSize with this table (round-4 lane).
+        return Math.pow(10.0, (i - 255) * 7.0 / 256.0).toFloat()
+    }
+
+    /** Bresenham line of dB indices into [out] as linear amplitudes. */
+    private fun renderLine(
+        x0: Int, y0: Int, x1: Int, y1: Int, out: FloatArray, limit: Int,
+    ) {
+        val adx = x1 - x0
+        if (adx <= 0) return
+        val dy = y1 - y0
+        val base = dy / adx
+        val sy = if (dy < 0) base - 1 else base + 1
+        val ady = kotlin.math.abs(dy) - kotlin.math.abs(base) * adx
+        var err = 0
+        var y = y0
+        if (x0 < limit) out[x0] = inverseDb(y)
+        for (x in x0 + 1 until x1) {
+            err += ady
+            if (err >= adx) { err -= adx; y += sy } else y += base
+            if (x < limit) out[x] = inverseDb(y)
+        }
+    }
+
+    /**
+     * Decode a floor1 curve into [out] (size blockSize/2).
+     * Returns true when the floor is nonzero (residue present).
+     * Packet underflow anywhere in the floor = unused floor (spec).
+     */
+    private fun decodeFloor1(
+        floorIdx: Int, r: VorbisBitReader, out: FloatArray,
+    ): Boolean {
+        out.fill(0f)
+        val f = headers.setup.floors[floorIdx]
+        val plan = floorPlans[floorIdx] ?: return false
+        if (r.readBit() != 1) return false
+        val range = when (f.multiplier) {
+            1 -> 256; 2 -> 128; 3 -> 86; else -> 64
+        }
+        val yBits = vorbisIlog((range - 1).toLong())
+        val values = f.xList.size
+        val y = IntArray(values)
+        val y0 = r.read(yBits); if (y0 < 0) return false
+        val y1 = r.read(yBits); if (y1 < 0) return false
+        y[0] = y0.toInt(); y[1] = y1.toInt()
+        var offset = 2
+        for (p in 0 until f.partitions) {
+            val cls = f.partitionClasses[p]
+            val cdim = f.classDims[cls]
+            val cbits = f.classSubclasses[cls]
+            var cval = 0
+            if (cbits > 0) {
+                cval = decodeBook(f.classMasterBooks[cls], r)
+                if (cval < 0) return false
+            }
+            val csub = (1 shl cbits) - 1
+            for (j in 0 until cdim) {
+                val book = f.subclassBooks[cls][cval and csub]
+                cval = cval ushr cbits
+                if (book >= 0) {
+                    val v = decodeBook(book, r)
+                    if (v < 0) return false
+                    if (offset + j < values) y[offset + j] = v
+                }
+            }
+            offset += cdim
+        }
+        // Curve computation: Y[2..] are deviations from the value
+        // predicted by the already-decoded neighbours.
+        val step2 = BooleanArray(values)
+        step2[0] = true; if (values > 1) step2[1] = true
+        for (i in 2 until values) {
+            val lo = plan.low[i]; val hi = plan.high[i]
+            if (lo < 0 || hi < 0) continue
+            val predicted = renderPoint(
+                f.xList[lo], y[lo], f.xList[hi], y[hi], f.xList[i])
+            val d = y[i]
+            if (d == 0) {
+                y[i] = predicted
+            } else {
+                step2[lo] = true; step2[hi] = true; step2[i] = true
+                val room = 2 * minOf(predicted, range - 1 - predicted)
+                y[i] = when {
+                    d <= room ->
+                        if (d % 2 == 0) predicted + d / 2
+                        else predicted - (d + 1) / 2
+                    predicted <= range - 1 - predicted -> d
+                    else -> (range - 1) - d
+                }
+            }
+        }
+        // Render flagged points in X order; fill the tail flat.
+        val n = out.size
+        var lx = 0
+        var ly = y[plan.sorted[0]] * f.multiplier
+        var hx = 0
+        var hy = ly
+        for (k in 1 until values) {
+            val i = plan.sorted[k]
+            if (!step2[i]) continue
+            hx = f.xList[i]; hy = y[i] * f.multiplier
+            renderLine(lx, ly, hx, hy, out, n)
+            lx = hx; ly = hy
+            if (hx >= n) break
+        }
+        if (hx < n) {
+            val v = inverseDb(hy)
+            for (x in hx until n) out[x] = v
+        }
+        return true
+    }
+
+    // ---- residue -----------------------------------------------------
+
+    /** False on packet-end truncation (spec: stop, keep what decoded). */
+    private fun decodeResiduePartition(
+        bookIdx: Int, r: VorbisBitReader, vec: FloatArray,
+        base: Int, partitionSize: Int, type: Int,
+    ): Boolean {
+        val book = headers.setup.codebooks[bookIdx]
+        if (book.lookupType == 0) return false
+        val limit = minOf(base + partitionSize, vec.size)
+        if (type == 0) {
+            val step = partitionSize / book.dimensions
+            if (step <= 0) return false
+            for (i in 0 until step) {
+                val e = decodeBook(bookIdx, r)
+                if (e < 0) return false
+                expandEntry(book, e, vec, base + i, step, limit)
+            }
+        } else {
+            var i = 0
+            while (i < partitionSize) {
+                val e = decodeBook(bookIdx, r)
+                if (e < 0) return false
+                expandEntry(book, e, vec, base + i, 1, limit)
+                i += book.dimensions
+            }
+        }
+        return true
+    }
+
+    private fun decodeResidue(
+        resIdx: Int, r: VorbisBitReader,
+        vecs: Array<FloatArray>, doNotDecode: BooleanArray, n: Int,
+    ) {
+        val res = headers.setup.residues[resIdx]
+        val actualSize = if (res.type == 2) vecs[0].size else n
+        // Type 2 carries one interleaved vector in vecs[0] sized
+        // channels*n; begin/end are already in that interleaved scale.
+        val end = minOf(res.end, actualSize)
+        val begin = minOf(res.begin, end)
+        val partitions = (end - begin) / res.partitionSize
+        if (partitions <= 0) return
+        val classBook = headers.setup.codebooks[res.classBook]
+        val classwords = classBook.dimensions
+        val vecCount = if (res.type == 2) 1 else vecs.size
+        val classifications = Array(vecCount) {
+            IntArray(partitions + classwords)
+        }
+        for (stage in 0..7) {
+            var partitionCount = 0
+            while (partitionCount < partitions) {
+                if (stage == 0) {
+                    for (ch in 0 until vecCount) {
+                        if (doNotDecode[ch]) continue
+                        var entry = decodeBook(res.classBook, r)
+                        if (entry < 0) return
+                        for (i in classwords - 1 downTo 0) {
+                            classifications[ch][partitionCount + i] =
+                                entry % res.classifications
+                            entry /= res.classifications
+                        }
+                    }
+                }
+                for (i in 0 until classwords) {
+                    if (partitionCount >= partitions) break
+                    for (ch in 0 until vecCount) {
+                        if (doNotDecode[ch]) continue
+                        val cls = classifications[ch][partitionCount]
+                        if (res.cascade[cls] and (1 shl stage) == 0) continue
+                        val book = res.books[cls][stage]
+                        if (book < 0) continue
+                        val ok = decodeResiduePartition(
+                            book, r, vecs[ch],
+                            begin + partitionCount * res.partitionSize,
+                            res.partitionSize, res.type)
+                        if (!ok) return
+                    }
+                    partitionCount++
+                }
+            }
+        }
+    }
+
+    // ---- IMDCT + window ----------------------------------------------
+
+    private fun window(blockSize: Int): FloatArray =
+        windowTables.getOrPut(blockSize) {
+            // Vorbis window slope, length blockSize/2:
+            // w(i) = sin(pi/2 * sin^2((i+0.5) * pi / blockSize))
+            FloatArray(blockSize / 2) { i ->
+                val s = Math.sin((i + 0.5) * Math.PI / blockSize)
+                Math.sin(Math.PI / 2 * s * s).toFloat()
+            }
+        }
+
+    /**
+     * Windowed IMDCT of one channel spectrum (size blockSize/2)
+     * into [out] (size blockSize). [prevLong]/[nextLong] select the
+     * slope lengths: a short neighbour centres a short slope in
+     * that half, with zeros outside it (spec window shape).
+     */
+    private fun imdctWindow(
+        spectrum: FloatArray, blockSize: Int,
+        prevLong: Boolean, nextLong: Boolean, out: FloatArray,
+    ) {
+        val n = blockSize / 2
+        val table = cosTables.getOrPut(blockSize) {
+            FloatArray(n * blockSize) { idx ->
+                val k = idx / blockSize; val i = idx % blockSize
+                Math.cos(2.0 * Math.PI / blockSize *
+                    (i + 0.5 + blockSize / 4.0) * (k + 0.5)).toFloat()
+            }
+        }
+        out.fill(0f)
+        // Spectrum is normalized (4/blockSize vs raw MDCT), so the
+        // IMDCT itself carries unit scale (verified vs reference
+        // decode on synthetic encodes, round-4 lane).
+        val scale = 1f
+        for (k in 0 until n) {
+            val xk = spectrum[k]
+            if (xk == 0f) continue
+            val v = xk * scale
+            val base = k * blockSize
+            for (i in 0 until blockSize) out[i] += v * table[base + i]
+        }
+        val longWin = window(blockSize)
+        val shortSize = headers.id.blockSize0
+        val shortWin = window(shortSize)
+        // Left half.
+        if (prevLong || blockSize == shortSize) {
+            for (i in 0 until n) out[i] *= longWin[i]
+        } else {
+            val start = blockSize / 4 - shortSize / 4
+            for (i in 0 until blockSize) {
+                if (i < start) out[i] = 0f
+                else if (i < start + shortSize / 2) {
+                    out[i] *= shortWin[i - start]
+                } else break
+            }
+        }
+        // Right half (mirror slope).
+        if (nextLong || blockSize == shortSize) {
+            for (i in 0 until n) out[n + i] *= longWin[n - 1 - i]
+        } else {
+            val start = n + blockSize / 4 - shortSize / 4
+            for (i in start until blockSize) {
+                val j = i - start
+                out[i] = if (j < shortSize / 2) {
+                    out[i] * shortWin[shortSize / 2 - 1 - j]
+                } else 0f
+            }
+        }
+    }
+
+    // ---- packet decode -------------------------------------------------
+
+    /**
+     * Decode the next audio packet. Emitted frames are the overlap
+     * with the previous packet (0 for the priming first packet).
+     */
+    fun decodeNextPacket(): OggDecodeResult<DecodedBlock> {
         if (atEnd) return err(OggDecodeError.EndOfStream)
         val pkt = audioPackets[packetCursor]
         val r = VorbisBitReader(pkt.bytes)
-        val typeBit = r.readBit()
-        if (typeBit != 0) {
+        if (r.readBit() != 0) {
             return err(OggDecodeError.BadPacketSequence(
                 "audio packet ${pkt.index} has header type bit set"))
         }
@@ -778,11 +1277,153 @@ class SovereignVorbisDecoder private constructor(
             return err(OggDecodeError.BadPacketSequence(
                 "mode $modeNumber of ${modes.size}"))
         }
-        val blockSize = if (modes[modeNumber].blockFlag)
-            headers.id.blockSize1 else headers.id.blockSize0
+        val mode = modes[modeNumber]
+        val blockSize = if (mode.blockFlag) headers.id.blockSize1
+            else headers.id.blockSize0
+        val n = blockSize / 2
+        // Long blocks carry previous/next window flags (1 = long).
+        var prevLong = true
+        var nextLong = true
+        if (mode.blockFlag && headers.id.blockSize0 != headers.id.blockSize1) {
+            prevLong = r.readBit() == 1
+            nextLong = r.readBit() == 1
+        }
+        val mapping = headers.setup.mappings[mode.mapping]
+
+        // Floors, channel order.
+        val floorCurves = Array(channels) { FloatArray(n) }
+        val noResidue = BooleanArray(channels)
+        for (ch in 0 until channels) {
+            val sub = mapping.mux[ch]
+            val floorIdx = mapping.submapFloor[sub]
+            if (headers.setup.floors[floorIdx].type != 1) {
+                return err(OggDecodeError.Unsupported(
+                    "floor type ${headers.setup.floors[floorIdx].type} " +
+                        "not implemented"))
+            }
+            noResidue[ch] = !decodeFloor1(floorIdx, r, floorCurves[ch])
+        }
+        // Coupling: a nonzero partner forces residue decode of both.
+        for (s in 0 until mapping.couplingSteps) {
+            val m = mapping.couplingMagnitude[s]
+            val a = mapping.couplingAngle[s]
+            if (!noResidue[m] || !noResidue[a]) {
+                noResidue[m] = false; noResidue[a] = false
+            }
+        }
+        // Residues, per submap.
+        val residueVecs = Array(channels) { FloatArray(n) }
+        for (sub in 0 until mapping.submaps) {
+            val chans = (0 until channels).filter { mapping.mux[it] == sub }
+            if (chans.isEmpty()) continue
+            val resIdx = mapping.submapResidue[sub]
+            val res = headers.setup.residues[resIdx]
+            if (res.type == 2) {
+                val interleaved = FloatArray(n * chans.size)
+                val allUnused = chans.all { noResidue[it] }
+                decodeResidue(resIdx, r, arrayOf(interleaved),
+                    booleanArrayOf(allUnused), n)
+                for ((ci, ch) in chans.withIndex()) {
+                    for (i in 0 until n) {
+                        residueVecs[ch][i] = interleaved[i * chans.size + ci]
+                    }
+                }
+            } else {
+                val vecs = Array(chans.size) { residueVecs[chans[it]] }
+                val dnd = BooleanArray(chans.size) { noResidue[chans[it]] }
+                decodeResidue(resIdx, r, vecs, dnd, n)
+            }
+        }
+        // Inverse coupling, reverse step order.
+        for (s in mapping.couplingSteps - 1 downTo 0) {
+            val mv = residueVecs[mapping.couplingMagnitude[s]]
+            val av = residueVecs[mapping.couplingAngle[s]]
+            for (i in 0 until n) {
+                val m = mv[i]; val a = av[i]
+                if (m > 0f) {
+                    if (a > 0f) { mv[i] = m; av[i] = m - a }
+                    else { av[i] = m; mv[i] = m + a }
+                } else {
+                    if (a > 0f) { mv[i] = m; av[i] = m + a }
+                    else { av[i] = m; mv[i] = m - a }
+                }
+            }
+        }
+        // Dot product + IMDCT/window per channel.
+        val windowed = Array(channels) { FloatArray(blockSize) }
+        for (ch in 0 until channels) {
+            val spectrum = FloatArray(n)
+            if (!noResidue[ch]) {
+                for (i in 0 until n) {
+                    spectrum[i] = floorCurves[ch][i] * residueVecs[ch][i]
+                }
+            }
+            imdctWindow(spectrum, blockSize, prevLong, nextLong, windowed[ch])
+        }
         packetCursor++
-        return err(OggDecodeError.AudioStageNotImplemented(
-            modeNumber, blockSize, pkt.index))
+
+        // Overlap-add against the previous packet.
+        val prev = prevWindowed
+        val prevSize = prevBlockSize
+        prevWindowed = windowed
+        prevBlockSize = blockSize
+        if (prev == null) {
+            return OggDecodeResult.Ok(
+                DecodedBlock(FloatArray(0), 0, channels, blockSize, modeNumber))
+        }
+        var frames = (prevSize + blockSize) / 4
+        frames = capFrames(frames)
+        val pcm = FloatArray(frames * channels)
+        val currOffset = blockSize / 2 - (prevSize + blockSize) / 4
+        for (i in 0 until frames) {
+            for (ch in 0 until channels) {
+                // Prev support ends prevSize/2 into the hop when the
+                // current block is longer; curr support starts late
+                // when it is shorter. Guard both sides.
+                var v = if (i < prevSize / 2) prev[ch][prevSize / 2 + i] else 0f
+                val ci = currOffset + i
+                if (ci in 0 until blockSize) v += windowed[ch][ci]
+                pcm[i * channels + ch] = v
+            }
+        }
+        emittedFrames += frames
+        return OggDecodeResult.Ok(
+            DecodedBlock(pcm, frames, channels, blockSize, modeNumber))
+    }
+
+    private fun capFrames(frames: Int): Int {
+        val total = stream.lastGranule
+        if (total <= 0) return frames
+        val remaining = total - emittedFrames
+        return when {
+            remaining <= 0 -> 0
+            remaining < frames -> remaining.toInt()
+            else -> frames
+        }
+    }
+
+    /**
+     * Emit the final windowed tail after the last packet, trimmed
+     * to the granule total when known. Empty when already flushed
+     * or no packet was decoded. Splice discontinuity on loop is
+     * possible (encoder start/end padding); gapless loop UNTESTED.
+     */
+    fun flush(): DecodedBlock {
+        val prev = prevWindowed
+        if (flushed || prev == null) {
+            return DecodedBlock(FloatArray(0), 0, channels, prevBlockSize, -1)
+        }
+        flushed = true
+        var frames = prevBlockSize / 2
+        frames = capFrames(frames)
+        val pcm = FloatArray(frames * channels)
+        for (i in 0 until frames) {
+            for (ch in 0 until channels) {
+                pcm[i * channels + ch] = prev[ch][prevBlockSize / 2 + i]
+            }
+        }
+        emittedFrames += frames
+        return DecodedBlock(pcm, frames, channels, prevBlockSize, -1)
     }
 
     companion object {
@@ -826,13 +1467,16 @@ class SovereignVorbisDecoder private constructor(
  * baked-pack catalog handed in at construction — same source as the
  * MediaPlayer deck, no BYO/import surface.
  *
- * Prototype honesty: [start] validates the track end-to-end through
- * header/setup parse, then REFUSES with [lastRefusal] =
- * [OggDecodeError.AudioStageNotImplemented] because no PCM can be
- * produced yet. Returning true and rendering silence would bleed
- * into silence, which the router contract forbids. [renderInto] is
- * the pull seam AudioEngine will sum into the limiter bus; today it
- * writes nothing and returns 0 frames.
+ * Round-4: [start] ACCEPTS a valid floor1 track (<=2 channels) and
+ * [renderInto] pulls decoded PCM into the caller's interleaved
+ * stereo buffer, summing at the caller's [gain] so Deck A can join
+ * the single engine limiter bus when AudioEngine wiring lands
+ * (not wired in this lane; MediaPlayer remains live Deck A).
+ * [setGain] stores the deck scalar for the host to fold into the
+ * renderInto gain — renderInto does not apply it twice.
+ * PCM is at the track sample rate ([sampleRate]); no resampling.
+ * A mid-track decode error stops the deck and sets [lastRefusal];
+ * forwarding that to DeckRouter.markStreamFailed is host wiring.
  */
 class SovereignOggDeckPlayer(
     private val catalog: BakedMusicCatalog,
@@ -841,8 +1485,13 @@ class SovereignOggDeckPlayer(
     var lastRefusal: OggDecodeError? = null; private set
     var gain: Double = 0.0; private set
     var paused: Boolean = false; private set
+    var sampleRate: Int = 0; private set
     private var decoder: SovereignVorbisDecoder? = null
     private var loop: Boolean = false
+    private var pending: FloatArray = FloatArray(0)
+    private var pendingChannels: Int = 2
+    private var pendingAt: Int = 0
+    private var exhausted: Boolean = false
 
     override var playing: Boolean = false; private set
     override var lumpName: String? = null; private set
@@ -858,18 +1507,33 @@ class SovereignOggDeckPlayer(
         return when (val opened = SovereignVorbisDecoder.open(bytes)) {
             is OggDecodeResult.Err -> { lastRefusal = opened.error; false }
             is OggDecodeResult.Ok -> {
-                decoder = opened.value
-                this.loop = loop
-                lumpName = lump.uppercase()
-                // Audio stage not implemented: refuse so the router
-                // falls back instead of playing silence. The parsed
-                // decoder is retained for inspection/tests.
-                lastRefusal = OggDecodeError.AudioStageNotImplemented(
-                    mode = -1,
-                    blockSize = opened.value.headers.id.blockSize1,
-                    packetIndex = -1)
-                playing = false
-                false
+                val dec = opened.value
+                val unsupported = dec.unsupportedReason()
+                when {
+                    dec.audioPacketCount == 0 -> {
+                        lastRefusal = OggDecodeError.BadPacketSequence(
+                            "lump $lump has no audio packets")
+                        false
+                    }
+                    dec.headers.id.channels > 2 -> {
+                        lastRefusal = OggDecodeError.Unsupported(
+                            "${dec.headers.id.channels} channels at deck seam")
+                        false
+                    }
+                    unsupported != null -> {
+                        lastRefusal = OggDecodeError.Unsupported(unsupported)
+                        false
+                    }
+                    else -> {
+                        decoder = dec
+                        this.loop = loop
+                        lumpName = lump.uppercase()
+                        sampleRate = dec.headers.id.sampleRate
+                        lastRefusal = null
+                        playing = true
+                        true
+                    }
+                }
             }
         }
     }
@@ -878,6 +1542,9 @@ class SovereignOggDeckPlayer(
         playing = false
         lumpName = null
         decoder = null
+        pending = FloatArray(0)
+        pendingAt = 0
+        exhausted = false
     }
 
     override fun setGain(gain: Double) {
@@ -891,10 +1558,73 @@ class SovereignOggDeckPlayer(
     /** Parsed decoder from the last start attempt, if it opened. */
     fun openedDecoder(): SovereignVorbisDecoder? = decoder
 
+    /** Refill [pending] from the decoder; false when truly done. */
+    private fun refill(): Boolean {
+        val dec = decoder ?: return false
+        while (true) {
+            if (!dec.atEnd) {
+                when (val r = dec.decodeNextPacket()) {
+                    is OggDecodeResult.Err -> {
+                        lastRefusal = r.error
+                        playing = false
+                        return false
+                    }
+                    is OggDecodeResult.Ok -> {
+                        if (r.value.frames > 0) {
+                            pending = r.value.pcm
+                            pendingChannels = r.value.channels
+                            pendingAt = 0
+                            return true
+                        }
+                        // priming packet: keep decoding
+                    }
+                }
+            } else {
+                val tail = dec.flush()
+                if (tail.frames > 0) {
+                    pending = tail.pcm
+                    pendingChannels = tail.channels
+                    pendingAt = 0
+                    return true
+                }
+                if (loop) {
+                    dec.rewind()
+                    continue
+                }
+                exhausted = true
+                playing = false
+                return false
+            }
+        }
+    }
+
     /**
-     * Pull render seam (MusicPlayer-shaped): sum Deck A PCM into
-     * [out] (interleaved stereo) at [gain]. Prototype: no PCM
-     * exists, writes nothing, returns 0. Never fabricates audio.
+     * Pull render: sum up to [frames] stereo frames into [out]
+     * (interleaved L/R) scaled by [gain]. Mono duplicates to both
+     * channels. Returns frames written; 0 when paused/stopped/done.
+     * Never fabricates audio: short return means end of track.
      */
-    fun renderInto(out: FloatArray, frames: Int, gain: Double): Int = 0
+    fun renderInto(out: FloatArray, frames: Int, gain: Double): Int {
+        if (!playing || paused || frames <= 0) return 0
+        var written = 0
+        while (written < frames) {
+            if (pendingAt >= pending.size / pendingChannels) {
+                if (exhausted || !refill()) break
+            }
+            val avail = pending.size / pendingChannels - pendingAt
+            val take = minOf(avail, frames - written)
+            for (i in 0 until take) {
+                val src = (pendingAt + i) * pendingChannels
+                val dst = (written + i) * 2
+                if (dst + 1 >= out.size) return written + i
+                val l = pending[src]
+                val rgt = if (pendingChannels > 1) pending[src + 1] else l
+                out[dst] += (l * gain).toFloat()
+                out[dst + 1] += (rgt * gain).toFloat()
+            }
+            pendingAt += take
+            written += take
+        }
+        return written
+    }
 }

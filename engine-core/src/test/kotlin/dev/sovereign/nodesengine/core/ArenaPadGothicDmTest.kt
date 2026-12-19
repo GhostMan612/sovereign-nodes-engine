@@ -3,10 +3,11 @@ package dev.sovereign.nodesengine.core
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
-/** Lane05 Round3 tests: GothicDM pad (next beyond Dwango5) as data only.
- *  No WAD/payload/txt, no BYO, no Simulator, no wall clock. UNTESTED in
- *  lane (execution-risk flag hard-stop; no JVM run) — parent runs in the
- *  full suite at repo db570da and confirms anchor/FULL unchanged. */
+/** Lane05 Round3 tests, updated Lane02 Round4: GothicDM pad (next beyond
+ *  Dwango5) as data only; R4 host decision defaults to Plutonia MAP24
+ *  (superseding the R3 MAP22 proposal). Arena map stays TBD and the
+ *  author txt stays unhashed, so the gate remains double fail-closed.
+ *  No WAD/payload/txt, no BYO, no Simulator, no wall clock. */
 class ArenaPadGothicDmTest {
 
     private val ext = EngineProfile.SOVEREIGN_EXTENDED
@@ -24,7 +25,7 @@ class ArenaPadGothicDmTest {
         plaque = hashed().plaque.copy(mapName = "GothicDM MAPXX"))
 
     @Test fun catalogueOrderIdsAndLookupFailClosed() {
-        assertEquals(listOf("dwango5-map01", "gothicdm-arena"),
+        assertEquals(listOf("dwango5-map01", "gothicdm-arena", "brit11-map01"),
                      ALL_ARENA_PADS.map { it.padId })
         assertEquals(ALL_ARENA_PADS.size,
                      ALL_ARENA_PADS.distinctBy { it.padId }.size)
@@ -41,9 +42,32 @@ class ArenaPadGothicDmTest {
         assertTrue(p.honourLine.contains("community secret"))
         assertTrue(p.honourLine.contains("not id Software"))
         assertNull(p.txtSha256) // deliberate: verbatim txt hashed bake-side only
-        assertEquals("PLUTONIA_MAP22", GOTHICDM_PAD.hostMap)
+        // Author plaque preserved verbatim as data; txt itself never in git.
+        assertEquals("Various / GothicDM team", p.author)
+        assertEquals("GOTHICDM.WAD", p.sourceWad)
+        assertEquals("PLUTONIA_MAP24", GOTHICDM_PAD.hostMap)
         assertEquals(PadPermission.PERSONAL_ONLY, GOTHICDM_PAD.permission)
         assertFalse(GOTHICDM_PAD.namedEliteAllowed)
+    }
+
+    @Test fun hostDecisionDefaultsToPlutoniaMap24GateStaysClosed() {
+        // R4 decision: host defaults to MAP24, not the R3 MAP22 proposal.
+        assertEquals("PLUTONIA_MAP24", GOTHICDM_PAD.hostMap)
+        assertNotEquals("PLUTONIA_MAP22", GOTHICDM_PAD.hostMap)
+        // Host decision chooses neither the arena map nor the txt hash:
+        // both R3 fail-closed legs remain, in gate order TBD then txt.
+        assertEquals("GOTHICDM_MAP_TBD", GOTHICDM_PAD.arenaMap)
+        assertNull(GOTHICDM_PAD.plaque.txtSha256)
+        for (build in BuildKind.values()) {
+            val (ok, why) = permissionGate(GOTHICDM_PAD, build)
+            assertFalse(ok); assertTrue(why.contains("TBD"), why)
+        }
+        assertEquals(listOf("gothicdm-arena: arena map unchosen (TBD)"),
+                     bakeGate(listOf(GOTHICDM_PAD), BuildKind.PERSONAL))
+        // Hashing the verbatim txt alone still does not open the gate
+        // while the arena map is TBD; choosing it alone does not either
+        // (see failsClosedUntilMapChosenAndTxtHashed for both legs).
+        assertFalse(permissionGate(hashed(), BuildKind.PERSONAL).first)
     }
 
     @Test fun failsClosedUntilMapChosenAndTxtHashed() {
@@ -71,14 +95,18 @@ class ArenaPadGothicDmTest {
 
     @Test fun bakeGateDeniesWholeCatalogueToday() {
         val personal = bakeGate(ALL_ARENA_PADS, BuildKind.PERSONAL)
-        assertEquals(2, personal.size) // Dwango5 txt + GothicDM TBD/txt
+        assertEquals(3, personal.size) // Dwango5/GothicDM/Brit11 txt (+Gothic TBD)
         assertTrue(personal.any { it.startsWith("gothicdm-arena:") })
-        assertEquals(2, bakeGate(ALL_ARENA_PADS, BuildKind.DISTRIBUTABLE).size)
+        assertEquals(3, bakeGate(ALL_ARENA_PADS, BuildKind.DISTRIBUTABLE).size)
         assertTrue(bakeGate(emptyList(), BuildKind.PERSONAL).isEmpty())
         // A chosen+hashed GothicDM clears personal bake; Dwango5 still denies.
         val mixed = bakeGate(listOf(DWANGO5_PAD, chosen()), BuildKind.PERSONAL)
         assertEquals(1, mixed.size)
         assertTrue(mixed.single().startsWith("dwango5-map01:"))
+        // Brit11 (lane07 R4) likewise denies until its txt is hashed.
+        val withBrit = bakeGate(listOf(chosen(), BRIT11_PAD), BuildKind.PERSONAL)
+        assertEquals(1, withBrit.size)
+        assertTrue(withBrit.single().startsWith("brit11-map01:"))
     }
 
     @Test fun plutoniaEraPoolAndOp18Caps() {

@@ -13,7 +13,8 @@ package dev.sovereign.nodesengine.core
  * so every production path below is a no-op and current packs/anchor are
  * unchanged. Declaring a pad here (or via bake-pack.sh --pads) arms the
  * fail-closed gate; Every catalogue pad as shipped (txtSha256 = null,
- * PERSONAL_ONLY; GothicDM arena also TBD) denies every build until the verbatim author txt is
+ * PERSONAL_ONLY; GothicDM host defaults to PLUTONIA_MAP24 since R4 but
+ * its arena map is also TBD) denies every build until the verbatim author txt is
  * captured + hashed bake-side. Never add a pad whose payload is not in
  * the pack, and never hash/commit the txt itself.
  */

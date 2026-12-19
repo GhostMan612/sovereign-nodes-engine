@@ -307,6 +307,25 @@ def validate_manifest(m):
                 errs.append(f"{eid}: unresolved dependency needs filename+reason")
             if u.get("filename") in dep_names:
                 errs.append(f"{eid}: {u.get('filename')} both resolved and unresolved")
+            # R4: an unresolved dep may carry its acquisition declaration
+            # inline (routes/owner/payload rule) so the manifest alone
+            # states how it unblocks. If present it must be complete:
+            # >=2 routes, an owner, payload_in_git explicitly false.
+            acq = u.get("acquisition")
+            if acq is not None:
+                if acq.get("payload_in_git") is not False:
+                    errs.append(f"{eid}: {u.get('filename')} acquisition."
+                                "payload_in_git must be false")
+                if len(acq.get("resolution_routes") or []) < 2:
+                    errs.append(f"{eid}: {u.get('filename')} acquisition "
+                                "needs >=2 resolution_routes")
+                if not acq.get("owner"):
+                    errs.append(f"{eid}: {u.get('filename')} acquisition "
+                                "needs owner")
+                if not acq.get("fallback_decision"):
+                    errs.append(f"{eid}: {u.get('filename')} acquisition "
+                                "needs fallback_decision (denominator "
+                                "never shrinks silently)")
         if unresolved:
             blocked.add(eid)
             warns.append(f"{eid}: BLOCKED unresolved dependencies "
@@ -384,6 +403,13 @@ def validate_manifest(m):
                 if oracle.get("checkpoints"):
                     errs.append(f"{eid}: oracle-pending must not carry "
                                 "checkpoints; verified is a separate step")
+        # R4: any pinned binary hash must be a real sha256 (list or str);
+        # a placeholder hash is a fabricated pin.
+        if oracle:
+            bh = oracle.get("binary_sha256")
+            for h in (bh if isinstance(bh, list) else [bh] if bh else []):
+                if not SHA.match(str(h)):
+                    errs.append(f"{eid}: oracle.binary_sha256 malformed: {h!r}")
         # probe/oracle-pending without oracle is normal (not "blocked");
         # blocked is reserved for unresolved deps / malformed terminator.
     gated = sum(1 for e in entries if e.get("status") == "gated")

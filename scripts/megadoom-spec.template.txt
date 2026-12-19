@@ -1,0 +1,9 @@
+# MegaDooM multi-pack bake spec (copy, edit paths, keep OUT of git
+# if it names personal WAD locations). One pack per line:
+#   <id> | <TITLE> | <iwad> [pwad...] [| bake-pack options...]
+# First line = default (campaign) pack. Ids are slugs, titles
+# menu-safe ASCII. Options: --map --script --skill --seed
+# --music-dir --pads (see scripts/bake-pack.sh).
+# Bake: scripts/bake-megadoom.sh <this-file>
+ultradoom-campaign | ULTRADOOM CAMPAIGN | ~/wads/doom.wad | --map E1M1
+baked-megawad | BAKED MEGAWAD | ~/wads/doom2.wad ~/wads/megawad.wad | --map MAP01

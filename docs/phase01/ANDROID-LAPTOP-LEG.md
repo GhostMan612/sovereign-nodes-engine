@@ -5,7 +5,7 @@
 Honest state: the Android shell in `app-android/android/` is
 code-complete (Compose menus incl. trophy case, SurfaceView indexed
 blit at modern display viewports with integer upscale/aspect
-correction, SAF import wizard, gesture pads, gamepad/keyboard/mouse
+correction, baked pack only (no BYO/import/SAF), gesture pads, gamepad/keyboard/mouse
 to TicCmd, DataStore settings incl. display, lifecycle pause,
 audio focus) but **not compiled**: the build VM has no Android SDK
 and no APK was produced. Nothing here is claimed verified until
@@ -23,18 +23,18 @@ cd ~/workspace/repos/sovereign-nodes-engine   # or laptop clone
 git checkout feat/phase01-m0-kotlin-doom-scaffold
 cp app-android/android/build.gradle.kts.template app-android/build.gradle.kts
 
-# 3. Unit tests + public flavor debug APK (Freedoom + import wizard):
+# 3. Unit tests + personal baked debug APK (sole variant; the
+#    former public flavor / SAF import path is removed, Glenn
+#    locked 15 Dec 2026). Bake the pack first (see UltraDooM
+#    section below) or verifyPersonalPack fails closed:
 ./gradlew test
-./gradlew :app-android:assemblePublicDebug
-
-# 4. Personal flavor (owner's own WADs only, never committed/shared):
 ./gradlew :app-android:assemblePersonalDebug
 
-# 5. M11 R8 release + 16 KB alignment check (pure Kotlin, no .so;
+# 4. R8 release + 16 KB alignment check (pure Kotlin, no .so;
 #    zip alignment must still verify):
-./gradlew :app-android:assemblePublicRelease
+./gradlew :app-android:assemblePersonalRelease
 zipalign -c -P 16 -v 4 \
-  app-android/build/outputs/apk/public/release/app-public-release-unsigned.apk
+  app-android/build/outputs/apk/personal/release/app-personal-release-unsigned.apk
 ```
 
 Notes: root `build.gradle.kts` declares only the Kotlin JVM plugin;
@@ -49,12 +49,12 @@ Release build type: R8 minify + shrinkResources +
 ## Device acceptance (Moto G 5G 2025 Android 16, BLU View 5)
 
 ```bash
-adb install -r app-android/build/outputs/apk/public/debug/app-public-debug.apk
-adb shell am start -n dev.sovereign.nodesengine/dev.sovereign.nodesengine.app.MainActivity
+adb install -r app-android/build/outputs/apk/personal/debug/app-personal-debug.apk
+adb shell am start -n dev.sovereign.ultradoom/dev.sovereign.nodesengine.app.MainActivity
 ```
 
 Checklist:
-- [ ] Title -> menu -> chapter -> skill -> E1M1 plays (import freedoom1.wad via SAF wizard first; classification line shows kind/game/maps)
+- [ ] Title -> menu -> NEW GAME -> skill -> E1M1 plays from the baked pack (no picker/import anywhere; missing pack = fatal screen)
 - [ ] Gesture pads: left stick move/strafe, right drag look, FIRE/USE held (not toggled), weapon/map buttons; gamepad sticks + triggers; keyboard WASD
 - [ ] Display modes cycle RETRO/HD640/HD960/NATIVE; widescreen Hor+ (no vert crop); Classic retro default, Continuous modern; strict 320x200; settings persist across restart (DataStore)
 - [ ] Frame budget per mode on Moto G + BLU (record ms/frame; auto-downgrade after sustained >16.7 ms); interpolation smoothness + input latency feel

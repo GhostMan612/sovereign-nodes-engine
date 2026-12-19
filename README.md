@@ -63,8 +63,9 @@ intermission/par/finale/cast, versioned SNSV saves (atomic slots,
 typed corruption errors, save/load/continue bit-exact), campaign
 advance in the locked order with Classic/Continuous-toll/Power
 Fantasy carryover, Master Levels secret-branch overlay, NG+ weapons,
-dual-mode Campaign/Engine front doors with personal/public flavors,
-and a code-complete Android shell (Compose/SurfaceView/SAF/touch/
+dual-mode Campaign/Engine front doors, personal baked flavor only
+(public flavor + SAF import removed, Glenn locked 15 Dec 2026),
+and a code-complete Android shell (Compose/SurfaceView/baked-pack/touch/
 gamepad/DataStore) that is NOT compiled on the VM (no Android SDK;
 laptop/device leg in `docs/phase01/ANDROID-LAPTOP-LEG.md`).
 Headless Freedoom E1M1->E1M2 campaign run verified with carryover.

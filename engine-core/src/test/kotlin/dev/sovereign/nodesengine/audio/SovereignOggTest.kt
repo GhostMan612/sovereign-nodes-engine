@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 
 /**
- * Lane06 round-3: sovereign OGG/Vorbis prototype seam.
+ * Lane01 round-4: sovereign OGG/Vorbis audio stage (base 463fecd).
  * Synthetic/original vectors only — every byte below is built by the
  * writers in this file from the documented Ogg (RFC 3533) and Vorbis
  * I bit layouts. No music payload, no copied codec vectors.
@@ -119,9 +119,15 @@ class SovereignOggTest {
         w.write(1, 16)                      // floor type 1
         w.write(1, 5)                       // partitions
         w.write(1, 4)                       // partition class 1
-        w.write(0, 3)                       // class dims - 1 (= 1)
-        w.write(0, 2)                       // subclasses
-        w.write(0, 8)                       // subclass book + 1 (= none)
+        // class structure for classes 0..maximum_class (spec);
+        // round-3 writer/parser skipped class 0, which misparses
+        // real libvorbis setups (round-4 synthetic-encode check)
+        w.write(0, 3)                       // class0 dims - 1 (= 1)
+        w.write(0, 2)                       // class0 subclasses
+        w.write(0, 8)                       // class0 subclass book + 1 (= none)
+        w.write(0, 3)                       // class1 dims - 1 (= 1)
+        w.write(0, 2)                       // class1 subclasses
+        w.write(0, 8)                       // class1 subclass book + 1 (= none)
         w.write(0, 2)                       // multiplier - 1
         w.write(4, 4)                       // range bits
         w.write(8, 4)                       // one X value
@@ -151,9 +157,26 @@ class SovereignOggTest {
             "vorbis".toByteArray(Charsets.US_ASCII) + w.finish()
     }
 
-    /** Audio packet: type bit 0 + 1 mode bit (2 modes). */
-    private fun audioPacket(mode: Int): ByteArray =
-        byteArrayOf((mode shl 1).toByte(), 0x55, 0x55)
+    /**
+     * Audio packet: type bit 0 + mode bit; long mode adds prev/next
+     * window flags; per channel a nonzero floor1 (Y0=Y1=140, the
+     * partition Y is predicted because its subclass book is none);
+     * residue classword 0 (residue book is lookup-0 in this minimal
+     * setup, so residue truncates to zero spectrum by design).
+     */
+    private fun audioPacket(mode: Int): ByteArray {
+        val w = BitWriter()
+        w.write(0, 1)                       // packet type
+        w.write(mode.toLong(), 1)           // mode (2 modes)
+        if (mode == 1) { w.write(1, 1); w.write(1, 1) } // prev/next long
+        repeat(2) {
+            w.write(1, 1)                   // floor nonzero
+            w.write(140, 8)                 // Y0 (range 256)
+            w.write(140, 8)                 // Y1
+        }
+        w.write(0, 2)                       // residue classword entry 0
+        return w.finish()
+    }
 
     private fun syntheticOgg(): ByteArray =
         page(lace(vorbisId()), 0, 0, type = 2) +
@@ -170,7 +193,7 @@ class SovereignOggTest {
         assertEquals(2304L, info.lastGranule)
         assertTrue(info.sawEos)
         assertArrayEquals(vorbisId(), packets[0].bytes)
-        assertEquals(1, packets[3].bytes[0].toInt() ushr 1) // mode 1
+        assertEquals(1, (packets[3].bytes[0].toInt() and 0xFF) ushr 1 and 1) // mode 1
     }
 
     @Test fun demuxPacketSpanningPages() {
@@ -275,21 +298,140 @@ class SovereignOggTest {
         assertEquals(2, dec.audioPacketCount)
     }
 
-    @Test fun audioStageBoundaryIsTypedAndHonest() {
+    @Test fun audioStageDecodesOverlapFramesAndFlush() {
         val dec = (SovereignVorbisDecoder.open(syntheticOgg())
             as OggDecodeResult.Ok).value
-        val e1 = (dec.decodeNextPacket() as OggDecodeResult.Err).error
-            as OggDecodeError.AudioStageNotImplemented
-        assertEquals(1, e1.mode)
-        assertEquals(2048, e1.blockSize)
-        val e2 = (dec.decodeNextPacket() as OggDecodeResult.Err).error
-            as OggDecodeError.AudioStageNotImplemented
-        assertEquals(0, e2.mode)
-        assertEquals(256, e2.blockSize)
+        assertEquals(null, dec.unsupportedReason())
+        // First (long) packet primes overlap: 0 frames.
+        val b1 = (dec.decodeNextPacket() as OggDecodeResult.Ok).value
+        assertEquals(1, b1.mode); assertEquals(2048, b1.blockSize)
+        assertEquals(0, b1.frames)
+        // Short packet emits (2048+256)/4 overlap frames.
+        val b2 = (dec.decodeNextPacket() as OggDecodeResult.Ok).value
+        assertEquals(0, b2.mode); assertEquals(256, b2.blockSize)
+        assertEquals(576, b2.frames)
+        assertEquals(576 * 2, b2.pcm.size)
+        // Minimal setup residue is lookup-0: spectrum is zero,
+        // so PCM is exactly zero (never fabricated signal).
+        assertTrue(b2.pcm.all { it == 0f })
         assertTrue((dec.decodeNextPacket() as OggDecodeResult.Err).error
             is OggDecodeError.EndOfStream)
+        // Flush emits the short tail (256/2), granule cap 2304 not hit.
+        assertEquals(128, dec.flush().frames)
+        assertEquals(0, dec.flush().frames)
+        assertEquals(704L, dec.emittedFrames)
         dec.rewind()
         assertFalse(dec.atEnd)
+        assertEquals(0L, dec.emittedFrames)
+    }
+
+    @Test fun huffmanEntryOrderAssignment() {
+        // Lengths [2,1,2]: entry-order smallest-available codes
+        // 00, 1, 01 (root-first bits) — NOT grouped canonical
+        // (10, 0, 11), which misdecodes real streams.
+        val tree = HuffmanTree.build(intArrayOf(2, 1, 2))!!
+        fun dec(vararg bits: Int): Int {
+            val w = BitWriter(); bits.forEach { w.write(it.toLong(), 1) }
+            return tree.decode(VorbisBitReader(w.finish()))
+        }
+        assertEquals(0, dec(0, 0))
+        assertEquals(1, dec(1))
+        assertEquals(2, dec(0, 1))
+        // Overfull lengths refuse.
+        assertEquals(null, HuffmanTree.build(intArrayOf(1, 1, 1)))
+    }
+
+    /**
+     * Richer mono stream with a real VQ residue book: floor flat at
+     * Y=140 (linear 1.0), residue type1 puts a single unit bin at
+     * spectrum[0]. Proves floor*residue*IMDCT/window/overlap wiring
+     * produces nonzero PCM of the expected magnitude.
+     */
+    private fun richMonoOgg(): ByteArray {
+        val w = BitWriter()
+        w.write(2, 8)                        // 3 codebooks
+        // book0: dim1, 2 entries, lengths [1,1], lookup 0
+        w.write(0x564342, 24); w.write(1, 16); w.write(2, 24)
+        w.write(0, 1); w.write(0, 1)         // unordered, non-sparse
+        w.write(0, 5); w.write(0, 5)         // lengths 1,1
+        w.write(0, 4)                        // lookup 0
+        // book1: classbook dim1, 1 entry length1, lookup0
+        w.write(0x564342, 24); w.write(1, 16); w.write(1, 24)
+        w.write(0, 1); w.write(0, 1); w.write(0, 5); w.write(0, 4)
+        // book2: VQ dim4, 2 entries lengths[1,1], lookup2
+        w.write(0x564342, 24); w.write(4, 16); w.write(2, 24)
+        w.write(0, 1); w.write(0, 1); w.write(0, 5); w.write(0, 5)
+        w.write(2, 4)                        // lookup type 2
+        w.write(0, 32)                       // minimum 0.0
+        w.write((768L shl 21) or 0x100000, 32) // delta 1.0
+        w.write(0, 4)                        // value bits - 1 (=1)
+        w.write(0, 1)                        // sequence flag
+        // multiplicands: entry0 all zero, entry1 [1,0,0,0]
+        repeat(4) { w.write(0, 1) }
+        w.write(1, 1); repeat(3) { w.write(0, 1) }
+        w.write(0, 6); w.write(0, 16)        // 1 time, value 0
+        w.write(0, 6)                        // 1 floor
+        w.write(1, 16)                       // floor1
+        w.write(0, 5)                        // partitions 0
+        w.write(0, 2)                        // multiplier 1 (range 256)
+        w.write(7, 4)                        // range bits (x1=128)
+        w.write(0, 6)                        // 1 residue
+        w.write(1, 16)                       // residue type1
+        w.write(0, 24); w.write(128, 24)     // begin/end
+        w.write(127, 24)                     // partition size 128
+        w.write(0, 6)                        // classifications 1
+        w.write(1, 8)                        // class book 1
+        w.write(1, 3); w.write(0, 1)         // cascade stage0
+        w.write(2, 8)                        // stage0 book 2
+        w.write(0, 6)                        // 1 mapping
+        w.write(0, 16); w.write(0, 1); w.write(0, 1); w.write(0, 2)
+        w.write(0, 8); w.write(0, 8); w.write(0, 8)
+        w.write(0, 6)                        // 1 mode
+        w.write(0, 1); w.write(0, 16); w.write(0, 16); w.write(0, 8)
+        w.write(1, 1)                        // framing
+        val setup = byteArrayOf(5) +
+            "vorbis".toByteArray(Charsets.US_ASCII) + w.finish()
+        val id = ByteArray(30)
+        id[0] = 1; "vorbis".toByteArray(Charsets.US_ASCII).copyInto(id, 1)
+        id[11] = 1
+        for (i in 0..3) id[12 + i] = (44100 shr (8 * i)).toByte()
+        id[28] = 0x88.toByte()               // both blocksizes 256
+        id[29] = 1
+        fun packet(): ByteArray {
+            val pw = BitWriter()
+            pw.write(0, 1)                   // type (mode bits: none)
+            pw.write(1, 1)                   // floor nonzero
+            pw.write(140, 8); pw.write(140, 8)
+            pw.write(0, 1)                   // classword entry 0
+            pw.write(1, 1)                   // residue entry1: bin0 = 1
+            repeat(31) { pw.write(0, 1) }    // entry0 vectors
+            return pw.finish()
+        }
+        return page(lace(id), 0, 0, type = 2) +
+            page(lace(vorbisComment()) + lace(setup), 1, 0) +
+            page(lace(packet()) + lace(packet()) + lace(packet()),
+                2, 256, type = 4)
+    }
+
+    @Test fun richMonoDecodesNonzeroPcm() {
+        val dec = (SovereignVorbisDecoder.open(richMonoOgg())
+            as OggDecodeResult.Ok).value
+        assertEquals(1, dec.headers.id.channels)
+        assertEquals(0, (dec.decodeNextPacket()
+            as OggDecodeResult.Ok).value.frames)
+        val b = (dec.decodeNextPacket() as OggDecodeResult.Ok).value
+        assertEquals(128, b.frames)
+        val peak = b.pcm.maxOf { kotlin.math.abs(it) }
+        // Unit DC bin, flat floor at Y=140: inverse-dB(140) =
+        // 10^((140-255)*7/256) ~= 0.00072, unit-scale IMDCT.
+        assertTrue(peak > 0.0002f && peak < 0.002f, "peak $peak")
+        val b3 = (dec.decodeNextPacket() as OggDecodeResult.Ok).value
+        assertEquals(128, b3.frames)
+        // Identical packets: steady-state overlap repeats exactly.
+        assertArrayEquals(b.pcm, b3.pcm, 0f)
+        // Granule 256 caps flush: 128+128 already emitted.
+        assertEquals(0, dec.flush().frames)
+        assertEquals(256L, dec.emittedFrames)
     }
 
     @Test fun badSetupRefusalsAreTyped() {
@@ -325,32 +467,41 @@ class SovereignOggTest {
         override fun stop() { started = null }
     }
 
-    @Test fun deckPlayerRefusesHonestlyAndRouterFallsBack() {
+    @Test fun deckPlayerAcceptsValidTrackAndRenders() {
         val catalog = BakedMusicCatalog(mapOf("D_PSX01" to syntheticOgg()))
         assertTrue(catalog.isAvailable("D_PSX01"))
         val deck = SovereignOggDeckPlayer(catalog)
-        // Valid track, but no PCM stage yet: refuse, never silence.
-        assertFalse(deck.start("D_PSX01", loop = true))
-        assertTrue(deck.lastRefusal
-            is OggDecodeError.AudioStageNotImplemented)
-        assertFalse(deck.playing)
+        assertTrue(deck.start("D_PSX01", loop = false))
+        assertEquals(null, deck.lastRefusal)
+        assertTrue(deck.playing)
+        assertEquals(44100, deck.sampleRate)
         assertEquals(2, deck.openedDecoder()!!.audioPacketCount)
-        // Pull seam writes nothing today.
-        val out = FloatArray(8) { 0.5f }
-        assertEquals(0, deck.renderInto(out, 4, 1.0))
+        // Pull render: 576 overlap + 128 tail = 704 stereo frames,
+        // summed into the caller buffer (zero spectrum here).
+        val out = FloatArray(800 * 2) { 0.5f }
+        assertEquals(704, deck.renderInto(out, 800, 1.0))
         assertTrue(out.all { it == 0.5f })
+        assertFalse(deck.playing) // play-once exhausted
+        assertEquals(0, deck.renderInto(out, 10, 1.0))
         deck.setGain(2.0); assertEquals(1.0, deck.gain, 0.0)
+        // Paused freezes position.
+        assertTrue(deck.start("D_PSX01", loop = true))
         deck.setPaused(true); assertTrue(deck.paused)
-        // Missing lump refuses typed too.
+        assertEquals(0, deck.renderInto(out, 10, 1.0))
+        deck.setPaused(false)
+        // Loop renders past one pass (704) without stopping.
+        assertEquals(800, deck.renderInto(out, 800, 1.0))
+        assertTrue(deck.playing)
+        deck.stop(); assertFalse(deck.playing)
+        // Missing lump refuses typed.
         assertFalse(deck.start("D_NOPE", loop = true))
         assertTrue(deck.lastRefusal is OggDecodeError.BadPacketSequence)
 
-        // Router integration: sovereign deck refusal slews to classic.
+        // Router integration: sovereign deck starts, stream usable.
         val classic = FakeClassic()
         val router = DeckRouter(SovereignOggDeckPlayer(catalog), classic)
         router.onMapStart(
             DeckAssignment("E1M1", "D_PSX01", "D_E1M1"), true, true)
-        assertEquals("D_E1M1", classic.started)
-        assertFalse(router.streamUsable)
+        assertTrue(router.streamUsable)
     }
 }

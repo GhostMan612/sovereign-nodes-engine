@@ -3,14 +3,19 @@ package dev.sovereign.nodesengine.tools
 import dev.sovereign.nodesengine.sim.DemoCmd
 import dev.sovereign.nodesengine.sim.DemoCorpus
 import dev.sovereign.nodesengine.sim.DemoHeader
+import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.sim.VanillaDemo
+import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.Linedef
 import dev.sovereign.nodesengine.wad.MapData
 import dev.sovereign.nodesengine.wad.Sector
 import dev.sovereign.nodesengine.wad.Sidedef
+import dev.sovereign.nodesengine.wad.SyntheticWad
 import dev.sovereign.nodesengine.wad.Thing
 import dev.sovereign.nodesengine.wad.Vertex
+import dev.sovereign.nodesengine.wad.WadParser
+import dev.sovereign.nodesengine.wad.WadResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -137,6 +142,60 @@ class EyesTest {
             if (gapped.feed(tic, 0.0, 0.0, moving = true) && gapFiredAt < 0) gapFiredAt = tic
         }
         assertEquals(500 + 70, gapFiredAt)
+    }
+
+    @Test
+    fun `capture renders at sim tic so animated sprites advance`() {
+        // Lane08: capture used tic=0, freezing animated decor/pickup
+        // frames (and sky scroll/fire) in every eyes proof frame while
+        // the host passes sim.tic. BON1 A=92, C=93; at tic 16 the
+        // A-D cycle (8 tics/frame) must show frame C.
+        fun picture(value: Int): ByteArray {
+            val out = ByteArrayOutputStream()
+            fun le16(v: Int) { out.write(v and 0xFF); out.write((v shr 8) and 0xFF) }
+            fun le32(v: Int) { le16(v and 0xFFFF); le16((v shr 16) and 0xFFFF) }
+            le16(16); le16(16); le16(8); le16(16)
+            var offset = 8 + 16 * 4
+            repeat(16) { le32(offset); offset += 1 + 1 + 1 + 16 + 1 + 1 }
+            repeat(16) {
+                out.write(0); out.write(16); out.write(0)
+                repeat(16) { out.write(value) }
+                out.write(0); out.write(0xFF)
+            }
+            return out.toByteArray()
+        }
+        val playpal = ByteArray(14 * 768) { (it % 768 / 3).toByte() }
+        val wadBytes = SyntheticWad.build(lumps = listOf(
+            "PLAYPAL" to playpal,
+            "BON1A0" to picture(92),
+            "BON1C0" to picture(93),
+        ))
+        val wad = (WadParser.parse(wadBytes) as WadResult.Ok).wad
+        val map = MapData(
+            name = "E1M1",
+            things = listOf(Thing(0, 0, 0, 1, 7), Thing(64, 0, 0, 2014, 7)),
+            linedefs = emptyList(), sidedefs = emptyList(),
+            vertexes = listOf(Vertex(-128, 128), Vertex(128, 128),
+                Vertex(128, -128), Vertex(-128, -128)),
+            segs = emptyList(), subsectors = emptyList(), nodes = emptyList(),
+            sectors = listOf(Sector(0, 128, "FLOOR", "CEIL", 255, 0, 0)),
+            rejectSize = 0, blockmap = null,
+        )
+        val sim = Simulator(map, Walk.registries(), seed = 42)
+        repeat(16) { sim.tick(TicCmd()) }
+        val hashBefore = sim.stateHash()
+        val cap = Eyes.capture(sim, map, Graphics(wad), "interval")
+        assertEquals(hashBefore, sim.stateHash(), "capture never touches sim hash")
+        val img = ImageIO.read(cap.framePng.inputStream())
+        var frameA = 0; var frameC = 0
+        for (y in 0 until img.height) for (x in 0 until img.width) {
+            when (img.getRGB(x, y) and 0xFFFFFF) {
+                0x5C5C5C -> frameA++ // palette 92 grayscale
+                0x5D5D5D -> frameC++ // palette 93 grayscale
+            }
+        }
+        assertTrue(frameC > 10, "tic16 capture shows BON1 frame C: C=$frameC A=$frameA")
+        assertEquals(0, frameA, "frame A frozen capture is gone")
     }
 
     @Test

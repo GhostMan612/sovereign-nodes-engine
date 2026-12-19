@@ -36,3 +36,5 @@ local.properties
 app-android/src/personal/assets/*
 !app-android/src/personal/assets/README.md
 !app-android/src/personal/assets/pack-manifest.template.json
+.bake-megadoom-staging.*/
+.bake-tmp.*/

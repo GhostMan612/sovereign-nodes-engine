@@ -14,3 +14,15 @@ tracks; they bake as `music-<lump>.ogg` (role `music`, hash-verified)
 and play through Android MediaPlayer under the dual-deck crossfade.
 No music dir = legacy classic-only music. OGG payload is personal
 bake only — never commit, never share the baked APK.
+
+MegaDooM multi-pack (Round 4): `scripts/bake-megadoom.sh <spec>`
+bakes several packs into a baked catalog here —
+`megadoom-catalog.json` (each pack's manifest embedded) plus
+`packs/<id>/` per pack (its own `pack-manifest.json`, WADs,
+attract, music). Spec format: `scripts/megadoom-spec.template.txt`.
+First spec line is the default (campaign) pack; the in-game
+MEGADOOM menu row selects among baked entries only. A catalog
+bake clears any single-pack root files (and vice versa the
+catalog is authoritative at boot/build-gate when present).
+Still baked-in only: no BYO/import/SAF, failure is fatal, never
+a picker. Never commit catalog/pack files or the baked APK.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "corpus_id": "d5-vanilla-freedoom-attract-8",
-  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated at repo db570da, FULL 10823 parked, oracle outcomes not yet generated, MAP22 blocked on unresolved map22fix.wad. Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
+  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated at repo 463fecd, FULL 10823 parked, oracle outcomes not yet generated, MAP22 blocked on unresolved map22fix.wad. Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
   "entries": [
     {
       "id": "freedoom1-demo1-e1m6",
@@ -412,7 +412,17 @@
         {
           "filename": "map22fix.wad",
           "role": "pwad",
-          "reason": "PWAD declared in demo footer CMDLINE; not in freedoom2.wad, hash/content unknown. Acquire lawfully from Freedoom project or prove release MAP22 incorporates the fix before oracle/gating."
+          "reason": "PWAD declared in demo footer CMDLINE; not in freedoom2.wad, hash/content unknown. Acquire lawfully from Freedoom project or prove release MAP22 incorporates the fix before oracle/gating.",
+          "acquisition": {
+            "payload_in_git": false,
+            "owner": "integrator (acquisition), Glenn (route-c / denominator call)",
+            "resolution_routes": [
+              "a: acquire map22fix.wad lawfully from the Freedoom project, pin via oracle_harness.py resolve-dep (source+licence+sha256+bytes, MAP22 lump required)",
+              "b: prove release freedoom2.wad MAP22 already incorporates the fix by lump-hash comparison (still needs the file; hashes only, no payload in git)",
+              "c: two-port oracle playback on release IWAD (weaker: plausibility, not environment identity; gates MAP22 only on Glenn's explicit call)"
+            ],
+            "fallback_decision": "Glenn decides: MAP22 excluded with claim scope restated 7/7, or corpus stays blocked at denominator 8. Default: blocked, denominator 8."
+          }
         }
       ]
     },
@@ -475,7 +485,7 @@
     }
   ],
   "baseline": {
-    "repo_head": "db570da",
+    "repo_head": "463fecd",
     "full_deaths": 10823,
     "full_per_demo": [
       824,
@@ -488,6 +498,6 @@
       510
     ],
     "corpus_gated": "0/8",
-    "suite": "342/342 (parent-supplied, not re-run this lane)"
+    "suite": "422/422 (parent-supplied R3, not re-run this lane)"
   }
 }

@@ -397,8 +397,15 @@ object Renderer {
                             tex, shade, sidedef.xOffset, sidedef.yOffset,
                             colormapName = front.colormapName,
                         )
-                        topClipArr[x - x1] = frontCeilY
-                        bottomClipArr[x - x1] = frontFloorY - 1
+                        // Solid seg: sprite clip is EMPTY, not the
+                        // wall span. Intersecting a sprite column with
+                        // [frontCeilY, frontFloorY) drew sprites behind
+                        // solid walls / closed doors over the wall face
+                        // (lane08: 1090 sprite pixels through a wall).
+                        // Empty range hides anything behind this column;
+                        // sprites in front (larger scale) never clip.
+                        topClipArr[x - x1] = height
+                        bottomClipArr[x - x1] = -1
                         ceilingClip[x] = height - 1
                         floorClip[x] = 0
                     } else {
@@ -491,7 +498,11 @@ object Renderer {
             if (top > bottom) return
             val flat = if (ceiling) sector.ceilingFlat else sector.floorFlat
             val height = if (ceiling) sector.ceilingHeight else sector.floorHeight
-            val sky = ceiling && sector.isSkyCeiling
+            // F_SKY1 renders sky on floor planes too (documented;
+            // lane08 closes the R3 gap): sky pits/floors show sky,
+            // not the solid-0 flat lump.
+            val sky = if (ceiling) sector.isSkyCeiling
+                else sector.floorFlat.equals("F_SKY1", ignoreCase = true)
             // Transfer lights override sector light per plane (M8-7).
             val light = if (ceiling) {
                 if (sector.ceilLight >= 0) sector.ceilLight else sector.lightLevel
@@ -672,7 +683,11 @@ object Renderer {
                     ?: SPRITE_PREFIX[thing.type] ?: continue
                 val rx = thing.x - cam.x; val ry = thing.y - cam.y
                 val depth = rx * fwdX + ry * fwdY
-                if (depth < 8.0) continue
+                // Near cull at the wall near-plane (1u), not 8u:
+                // point-blank monsters/pickups vanished at melee
+                // range (lane08). drawSprite column/row clamps bound
+                // the work at any scale.
+                if (depth < 1.0) continue
                 val lateral = rx * rightX + ry * rightY
                 val rel = ((thing.angle - (cam.angleDegrees + 180.0)) % 360.0 + 360.0) % 360.0
                 val rotation = (rel / 45.0).roundToInt() % 8 + 1

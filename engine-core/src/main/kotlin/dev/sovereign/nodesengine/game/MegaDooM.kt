@@ -23,9 +23,14 @@ package dev.sovereign.nodesengine.game
  * over its IWAD. Adding a megawad = re-bake with one more entry,
  * never a runtime import.
  *
- * Pure JVM, headless-testable. Host wiring (menu screen, asset
- * reads per entry) is the Android/laptop leg; this file is the
- * selection contract the host must go through.
+ * Round 4 wires the host screen model ([MegaDooMScreen]) and the
+ * baked catalog manifest ([MegaDooMCatalogManifest],
+ * `megadoom-catalog.json` in personal assets, written by
+ * `scripts/bake-megadoom.sh`): each entry's [PackManifest] is
+ * embedded in the catalog, and its baked files live under
+ * `packs/<id>/` in personal assets — a namespace the host derives
+ * from the validated catalog id alone, never from user input.
+ * Pure JVM, headless-testable; Android asset reads stay host-side.
  */
 object MegaDooM {
     const val NAME = "MegaDooM"
@@ -33,6 +38,14 @@ object MegaDooM {
     const val MAX_BAKED_PACKS = 64
     /** Slug ids only: never a path, never a filename, never a URI. */
     val ID_SHAPE = Regex("[a-z0-9][a-z0-9-]{0,63}")
+    /** Menu-safe titles: printable ASCII, no quote/backslash, so a
+     *  title can never break out of the catalog JSON or the menu. */
+    val TITLE_SHAPE = Regex("[A-Za-z0-9][A-Za-z0-9 .:'!&+-]{0,47}")
+    /** Baked catalog manifest asset name (personal assets root). */
+    const val CATALOG_ASSET = "megadoom-catalog.json"
+    const val CATALOG_VERSION = 1
+    /** Catalog JSON cap: 64 packs x 96 files of hashes fits easily. */
+    const val MAX_CATALOG_BYTES = 1024 * 1024
 }
 
 /** One baked pack in the MegaDooM catalog. [id] is the selection
@@ -111,7 +124,7 @@ class MegaDooMCatalog private constructor(val packs: List<BakedPack>) {
                 if (!seen.add(pack.id)) {
                     return Result.Err("megadoom: duplicate baked pack '${pack.id}'")
                 }
-                if (pack.title.isBlank() || pack.title.length > 48) {
+                if (!pack.title.matches(MegaDooM.TITLE_SHAPE)) {
                     return Result.Err("megadoom: bad title for '${pack.id}'")
                 }
                 if (pack.manifest.pack != pack.id) {
@@ -126,5 +139,192 @@ class MegaDooMCatalog private constructor(val packs: List<BakedPack>) {
             }
             return Result.Ok(MegaDooMCatalog(packs.toList()))
         }
+    }
+}
+
+/**
+ * Baked catalog manifest (`megadoom-catalog.json`, Round 4):
+ *
+ *   {"catalog":"megadoom","version":1,"packs":[
+ *     {"id":"ultradoom-campaign","title":"ULTRADOOM CAMPAIGN",
+ *      "manifest":{ ...pack-manifest.json verbatim... }}, ...]}
+ *
+ * Written only by the laptop multi-pack bake
+ * (`scripts/bake-megadoom.sh` + `scripts/megadoom_catalog.py`),
+ * which hash-verifies every baked file before assembling it.
+ * Embedded manifests mean the host needs exactly one catalog read
+ * to build the menu; per-pack bytes are still verified by
+ * [PackLoader] at load. Parsing is fail-closed: wrong marker or
+ * version, oversize, a pack entry without id/title/manifest, or
+ * any [MegaDooMCatalog.create] rejection (duplicate/hostile id,
+ * id != manifest pack, bad title) is an error — never a partial
+ * catalog, never a fallback to a picker or a directory scan.
+ */
+object MegaDooMCatalogManifest {
+
+    fun parse(json: String): MegaDooMCatalog.Result {
+        fun err(m: String) = MegaDooMCatalog.Result.Err("megadoom catalog: $m")
+        if (json.length > MegaDooM.MAX_CATALOG_BYTES) {
+            return err("${json.length} bytes > cap ${MegaDooM.MAX_CATALOG_BYTES}")
+        }
+        val marker = Regex("\"catalog\"\\s*:\\s*\"([^\"]*)\"").find(json)
+            ?.groupValues?.get(1)
+        if (marker != "megadoom") return err("bad marker '$marker'")
+        val version = Regex("\"version\"\\s*:\\s*(-?\\d+)").find(json)
+            ?.groupValues?.get(1)?.toIntOrNull()
+        if (version != MegaDooM.CATALOG_VERSION) {
+            return err("unsupported version $version")
+        }
+        // Pack entries: objects carrying "id" ... "manifest": {...}.
+        // Brace-match each entry so embedded manifest file objects
+        // ({"name":...}) are never mistaken for pack entries.
+        val entries = ArrayList<String>()
+        var i = json.indexOf("\"packs\"")
+        if (i < 0) return err("no packs")
+        i = json.indexOf('[', i)
+        if (i < 0) return err("packs is not a list")
+        i++
+        while (true) {
+            while (i < json.length && (json[i].isWhitespace() || json[i] == ',')) i++
+            if (i >= json.length) return err("unterminated packs list")
+            if (json[i] == ']') break
+            if (json[i] != '{') return err("pack entry is not an object")
+            val end = matchBrace(json, i) ?: return err("unterminated pack entry")
+            entries += json.substring(i, end + 1)
+            i = end + 1
+            if (entries.size > MegaDooM.MAX_BAKED_PACKS) {
+                return err("${entries.size} packs > cap ${MegaDooM.MAX_BAKED_PACKS}")
+            }
+        }
+        if (entries.isEmpty()) return err("empty packs list")
+        val packs = ArrayList<BakedPack>()
+        for (entry in entries) {
+            fun field(key: String): String? = Regex(
+                "\"$key\"\\s*:\\s*\"([^\"]*)\"").find(entry)?.groupValues?.get(1)
+            val id = field("id") ?: return err("pack entry without id")
+            val title = field("title") ?: return err("pack '$id' without title")
+            val mStart = entry.indexOf("\"manifest\"")
+            if (mStart < 0) return err("pack '$id' without manifest")
+            val brace = entry.indexOf('{', mStart)
+            if (brace < 0) return err("pack '$id' manifest is not an object")
+            val mEnd = matchBrace(entry, brace)
+                ?: return err("pack '$id' manifest unterminated")
+            val manifest = when (val r =
+                PackManifest.parse(entry.substring(brace, mEnd + 1))) {
+                is PackManifest.Result.Err -> return err("pack '$id': ${r.message}")
+                is PackManifest.Result.Ok -> r.manifest
+            }
+            packs += BakedPack(id, title, manifest)
+        }
+        return MegaDooMCatalog.create(packs)
+    }
+
+    /** Index of the '}' matching the '{' at [start], string-aware;
+     *  null if unterminated. Catalog strings carry no escapes
+     *  (id/title shapes forbid quote and backslash), but a stray
+     *  backslash still cannot desync the scan into accepting. */
+    private fun matchBrace(s: String, start: Int): Int? {
+        var depth = 0
+        var inString = false
+        var i = start
+        while (i < s.length) {
+            val c = s[i]
+            if (inString) {
+                if (c == '\\') i++
+                else if (c == '"') inString = false
+            } else when (c) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> if (--depth == 0) return i
+            }
+            i++
+        }
+        return null
+    }
+}
+
+/**
+ * MegaDooM host screen model (Round 4): the baked-pack menu the
+ * Android host renders with the shared menu geometry. Pure state:
+ * cursor over catalog rows, a visible window that fits the
+ * 320x200 menu (rows past the window page by cursor movement),
+ * and confirm/back events. Confirming the already-active pack is
+ * a no-op event the shell turns into skill select; confirming
+ * another pack asks the host to load it by catalog id — the host
+ * supplies that entry's baked assets and [MegaDooMCatalog.load]
+ * hash-verifies them before anything installs. There is no row,
+ * key, or event here that can name a file.
+ */
+class MegaDooMScreen(
+    val catalog: MegaDooMCatalog,
+    activeId: String,
+) {
+    sealed interface Event {
+        /** Host: load this baked pack id, then report back. */
+        data class Select(val id: String) : Event
+        /** Already the installed pack; shell proceeds to skill. */
+        data class AlreadyActive(val id: String) : Event
+        data object Close : Event
+        data object None : Event
+    }
+
+    var activeId: String = activeId
+        private set
+    var cursor: Int = catalog.packs.indexOfFirst { it.id == activeId }
+        .coerceAtLeast(0)
+        private set
+
+    val focused: BakedPack get() = catalog.packs[cursor]
+
+    /** All rows; active pack marked, e.g. "* BAKED MEGAWAD  E1M1  2 WADS". */
+    fun rows(): List<String> = catalog.packs.map {
+        (if (it.id == activeId) "* " else "  ") + it.menuRow()
+    }
+
+    /** First row of the visible window (cursor kept inside). */
+    val windowStart: Int
+        get() = (cursor - PAGE_SIZE + 1).coerceIn(
+            0, (catalog.packs.size - PAGE_SIZE).coerceAtLeast(0))
+
+    fun visibleRows(): List<String> =
+        rows().subList(windowStart, minOf(windowStart + PAGE_SIZE, rows().size))
+
+    val cursorInWindow: Int get() = cursor - windowStart
+
+    fun onAction(action: MenuAction): Event = when (action) {
+        MenuAction.UP -> {
+            cursor = (cursor + catalog.packs.size - 1) % catalog.packs.size
+            Event.None
+        }
+        MenuAction.DOWN -> {
+            cursor = (cursor + 1) % catalog.packs.size
+            Event.None
+        }
+        MenuAction.CONFIRM ->
+            if (focused.id == activeId) Event.AlreadyActive(focused.id)
+            else Event.Select(focused.id)
+        MenuAction.BACK -> Event.Close
+        else -> Event.None
+    }
+
+    /** Touch: [rowInWindow] is a visible-row index (menu geometry). */
+    fun onTouchRow(rowInWindow: Int): Event {
+        val index = windowStart + rowInWindow
+        if (rowInWindow < 0 || index >= catalog.packs.size) return Event.None
+        cursor = index
+        return onAction(MenuAction.CONFIRM)
+    }
+
+    /** Host reports a pack installed (hash-verified load succeeded). */
+    fun markActive(id: String) {
+        if (catalog.packs.any { it.id == id }) {
+            activeId = id
+            cursor = catalog.packs.indexOfFirst { it.id == id }
+        }
+    }
+
+    companion object {
+        /** Rows that fit the 320x200 menu under the title. */
+        const val PAGE_SIZE = 7
     }
 }

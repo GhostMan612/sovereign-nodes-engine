@@ -6,6 +6,8 @@
 #          [--script docs/phase01/scripts/e1m1-complete.txt]
 #          [--pack ultradoom-op1] [--skill 2] [--seed 42]
 #          [--music-dir <dir of D_PSX*.ogg>]  # Hodges Deck A, baked
+#          [--out <dir>]  # bake target (default personal assets;
+#          bake-megadoom.sh passes packs/<id> staging dirs)
 #          [--pads <padId,padId...>]  # ArenaPad pads in this pack;
 #          permission gate (tools-wad arenapad-gate) must pass or
 #          the bake aborts before copying any pack bytes
@@ -22,6 +24,7 @@ SKILL=2
 SEED=42
 MUSIC_DIR=
 PADS=
+OUT_DIR=
 WADS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,6 +35,7 @@ while [ $# -gt 0 ]; do
     --seed) SEED=$2; shift 2;;
     --music-dir) MUSIC_DIR=$2; shift 2;;
     --pads) PADS=$2; shift 2;;
+    --out) OUT_DIR=$2; shift 2;;
     --) shift; while [ $# -gt 0 ]; do WADS+=("$1"); shift; done;;
     -*) echo "unknown option: $1" >&2; exit 1;;
     *) WADS+=("$1"); shift;;
@@ -71,7 +75,12 @@ fi
 # runtime warning (old mods), not a bake failure.
 MAGIC=$(head -c 4 "${ABS[0]}")
 [ "$MAGIC" = "IWAD" ] || { echo "first file is not an IWAD (magic=$MAGIC): ${ABS[0]}" >&2; exit 1; }
-OUT=app-android/src/personal/assets
+OUT=${OUT_DIR:-app-android/src/personal/assets}
+# The clear below deletes pack files in $OUT: refuse targets that
+# could be anything but a bake directory.
+case "$OUT" in
+  ""|"."|"/"|"$ROOT"|"$HOME") echo "refusing --out target: $OUT" >&2; exit 1;;
+esac
 TMP=$(mktemp -d "${TMPDIR:-$ROOT/.bake-tmp}.XXXXXX" 2>/dev/null || mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 # Attract is recorded against the MERGED pack, replay-gated.

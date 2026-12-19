@@ -14,13 +14,17 @@ import org.junit.jupiter.api.Test
  */
 class MegaDooMTest {
 
-    private fun manifest(pack: String, files: List<Triple<String, String, ByteArray>>): PackManifest {
+    private fun manifestJson(pack: String, files: List<Triple<String, String, ByteArray>>): String {
         val entries = files.joinToString(",") { (name, role, bytes) ->
             "{\"name\":\"$name\",\"role\":\"$role\"," +
                 "\"sha256\":\"${PackManifest.sha256Hex(bytes)}\"}"
         }
-        val json = "{\"pack\":\"$pack\",\"map\":\"E1M1\",\"skill\":2,\"seed\":42," +
+        return "{\"pack\":\"$pack\",\"map\":\"E1M1\",\"skill\":2,\"seed\":42," +
             "\"attractTics\":0,\"attractFinalHash\":\"x\",\"files\":[$entries]}"
+    }
+
+    private fun manifest(pack: String, files: List<Triple<String, String, ByteArray>>): PackManifest {
+        val json = manifestJson(pack, files)
         val r = PackManifest.parse(json)
         assertTrue(r is PackManifest.Result.Ok, "manifest parse: $r")
         return (r as PackManifest.Result.Ok).manifest
@@ -126,5 +130,157 @@ class MegaDooMTest {
         // Blank title: rejected.
         assertTrue(MegaDooMCatalog.create(listOf(a.copy(title = " ")))
             is MegaDooMCatalog.Result.Err)
+    }
+
+    // ---- Round 4: baked catalog manifest + host screen ----
+
+    private fun catalogJson(): String {
+        val campaignJson = manifestJson("ultradoom-campaign",
+            listOf(Triple("00-iwad.wad", "iwad", SyntheticMapWad.room())))
+        val megaJson = manifestJson("baked-megawad", listOf(
+            Triple("00-iwad.wad", "iwad", SyntheticMapWad.room()),
+            Triple("01-pwad.wad", "pwad",
+                SyntheticWad.build("PWAD", listOf("MEGAMARK" to byteArrayOf(9)))),
+        ))
+        return "{\"catalog\":\"megadoom\",\"version\":1,\"packs\":[" +
+            "{\"id\":\"ultradoom-campaign\",\"title\":\"ULTRADOOM CAMPAIGN\"," +
+            "\"manifest\":$campaignJson}," +
+            "{\"id\":\"baked-megawad\",\"title\":\"BAKED MEGAWAD\"," +
+            "\"manifest\":$megaJson}]}"
+    }
+
+    @Test fun `catalog manifest parses embedded pack manifests`() {
+        val r = MegaDooMCatalogManifest.parse(catalogJson())
+        assertTrue(r is MegaDooMCatalog.Result.Ok, "catalog: $r")
+        val c = (r as MegaDooMCatalog.Result.Ok).catalog
+        assertEquals(listOf("ultradoom-campaign", "baked-megawad"),
+            c.packs.map { it.id })
+        assertEquals("ultradoom-campaign", c.default.id)
+        assertEquals(2, c.packs[1].wadCount)
+        // Parsed catalog loads through the same hash gate.
+        val (_, assets) = megawad()
+        assertTrue(c.load("baked-megawad", assets) is PackLoader.Result.Err,
+            "hashes in catalogJson differ from megawad() fixture: must fail")
+    }
+
+    @Test fun `catalog manifest fails closed on hostile shapes`() {
+        val good = catalogJson()
+        val bad = listOf(
+            "{}",
+            good.replace("\"megadoom\"", "\"other\""),
+            good.replace("\"version\":1", "\"version\":2"),
+            good.replace("\"version\":1,", ""),
+            good.replace("\"packs\":", "\"entries\":"),
+            // Hostile id: path, filename, URI.
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"../baked-megawad\""),
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"baked-megawad.wad\""),
+            // Menu cannot lie: id != embedded manifest pack.
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"other-pack\""),
+            // Duplicate entry id.
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"ultradoom-campaign\""),
+            // Bad title (quote breaks shape; control char too).
+            good.replace("BAKED MEGAWAD", "BAKED\\u0007MEGAWAD"),
+            good.dropLast(3), // truncated
+            "{\"catalog\":\"megadoom\",\"version\":1,\"packs\":[]}",
+            "x".repeat(MegaDooM.MAX_CATALOG_BYTES + 1),
+        )
+        for (json in bad) {
+            assertTrue(MegaDooMCatalogManifest.parse(json)
+                is MegaDooMCatalog.Result.Err, "must reject: ${json.take(60)}")
+        }
+    }
+
+    @Test fun `screen model nav wrap active marker and events`() {
+        val screen = MegaDooMScreen(catalog(), "ultradoom-campaign")
+        assertEquals(listOf("* ULTRADOOM CAMPAIGN  E1M1  1 WAD",
+            "  BAKED MEGAWAD  E1M1  2 WADS"), screen.rows())
+        assertEquals(MegaDooMScreen.Event.AlreadyActive("ultradoom-campaign"),
+            screen.onAction(MenuAction.CONFIRM))
+        assertEquals(MegaDooMScreen.Event.None,
+            screen.onAction(MenuAction.DOWN))
+        assertEquals("baked-megawad", screen.focused.id)
+        assertEquals(MegaDooMScreen.Event.Select("baked-megawad"),
+            screen.onAction(MenuAction.CONFIRM))
+        // Wrap both ways; BACK closes; other actions are inert.
+        screen.onAction(MenuAction.DOWN)
+        assertEquals("ultradoom-campaign", screen.focused.id)
+        screen.onAction(MenuAction.UP)
+        assertEquals("baked-megawad", screen.focused.id)
+        assertEquals(MegaDooMScreen.Event.Close,
+            screen.onAction(MenuAction.BACK))
+        assertEquals(MegaDooMScreen.Event.None,
+            screen.onAction(MenuAction.LEFT))
+        screen.markActive("baked-megawad")
+        assertEquals("* BAKED MEGAWAD  E1M1  2 WADS", screen.rows()[1])
+        // Unknown active id is ignored, never adopted.
+        screen.markActive("../escape")
+        assertEquals("baked-megawad", screen.activeId)
+    }
+
+    @Test fun `screen window pages past seven rows and touch maps`() {
+        val packs = (0 until 10).map { i ->
+            val m = manifest("pack-$i",
+                listOf(Triple("00-iwad.wad", "iwad", SyntheticMapWad.room())))
+            BakedPack("pack-$i", "PACK $i", m)
+        }
+        val c = (MegaDooMCatalog.create(packs)
+            as MegaDooMCatalog.Result.Ok).catalog
+        val screen = MegaDooMScreen(c, "pack-0")
+        assertEquals(MegaDooMScreen.PAGE_SIZE, screen.visibleRows().size)
+        repeat(9) { screen.onAction(MenuAction.DOWN) }
+        assertEquals("pack-9", screen.focused.id)
+        assertEquals(3, screen.windowStart)
+        assertEquals(6, screen.cursorInWindow)
+        assertEquals("  PACK 9  E1M1  1 WAD", screen.visibleRows().last())
+        // Touch on first visible row selects pack-3 (window-relative).
+        assertEquals(MegaDooMScreen.Event.Select("pack-3"),
+            screen.onTouchRow(0))
+        assertEquals(MegaDooMScreen.Event.None, screen.onTouchRow(99))
+        assertEquals(MegaDooMScreen.Event.None, screen.onTouchRow(-1))
+    }
+
+    @Test fun `shell megadoom flow select loaded failed and no catalog`() {
+        val shell = GameStateMachine(FrontDoorConfig(
+            flavor = BuildFlavor.PERSONAL, demo = true))
+        shell.onAction(MenuAction.ANY_KEY) // splash -> title
+        shell.onAction(MenuAction.ANY_KEY) // title -> menu
+        assertEquals("MEGADOOM", shell.mainMenuItems[1])
+        // No catalog baked: toast, stay on menu, no picker phase.
+        shell.onAction(MenuAction.DOWN)
+        shell.onAction(MenuAction.CONFIRM)
+        assertEquals(GamePhase.MAIN_MENU, shell.phase)
+        assertEquals("NO BAKED CATALOG", shell.toast)
+        // Catalog installed: MEGADOOM opens the baked-pack screen.
+        shell.megaDooMScreen = MegaDooMScreen(catalog(), "ultradoom-campaign")
+        shell.onAction(MenuAction.CONFIRM)
+        assertEquals(GamePhase.MEGADOOM_SELECT, shell.phase)
+        shell.onAction(MenuAction.DOWN)
+        shell.onAction(MenuAction.CONFIRM)
+        assertEquals(listOf(ShellEvent.SelectBakedPack("baked-megawad")),
+            shell.pollEvents())
+        assertEquals(GamePhase.MEGADOOM_SELECT, shell.phase)
+        // Host load failure: stay, toast, active pack unchanged.
+        shell.onBakedPackFailed("hash mismatch: 01-pwad.wad")
+        assertEquals(GamePhase.MEGADOOM_SELECT, shell.phase)
+        assertEquals("HASH MISMATCH: 01-PWAD.WAD", shell.toast)
+        assertEquals("ultradoom-campaign",
+            shell.megaDooMScreen!!.activeId)
+        // Host load success: skill select for the new pack.
+        shell.onAction(MenuAction.CONFIRM)
+        shell.pollEvents()
+        shell.onBakedPackLoaded("baked-megawad")
+        assertEquals(GamePhase.SKILL_SELECT, shell.phase)
+        assertEquals("baked-megawad", shell.megaDooMScreen!!.activeId)
+        // BACK from catalog screen returns to main menu (touch path).
+        shell.onAction(MenuAction.BACK) // skill -> main menu (menuNav)
+        shell.onTouchTap(160, MenuGeometry.rowY(1) + 4) // MEGADOOM row
+        assertEquals(GamePhase.MEGADOOM_SELECT, shell.phase)
+        // Touch first visible row = active pack -> skill select.
+        assertTrue(shell.onTouchTap(160, MenuGeometry.rowY(1) + 4))
+        assertEquals(GamePhase.SKILL_SELECT, shell.phase)
     }
 }

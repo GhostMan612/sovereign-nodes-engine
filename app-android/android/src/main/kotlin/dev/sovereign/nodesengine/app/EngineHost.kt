@@ -43,12 +43,13 @@ import dev.sovereign.nodesengine.game.SeamPhase
 import dev.sovereign.nodesengine.game.VirtualSeamTransit
 import dev.sovereign.nodesengine.game.SaveSlots
 import dev.sovereign.nodesengine.game.Screens
-import dev.sovereign.nodesengine.game.ImportResult
-import dev.sovereign.nodesengine.game.ImportWizard
 import dev.sovereign.nodesengine.game.AttractPlayback
 import dev.sovereign.nodesengine.game.DemoSettings
 import dev.sovereign.nodesengine.game.PackLoader
 import dev.sovereign.nodesengine.game.PackManifest
+import dev.sovereign.nodesengine.game.BakedPack
+import dev.sovereign.nodesengine.game.MegaDooMCatalog
+import dev.sovereign.nodesengine.game.MegaDooMScreen
 import dev.sovereign.nodesengine.game.ShellEvent
 import dev.sovereign.nodesengine.game.UltraDooM
 import dev.sovereign.nodesengine.render.DisplayMode
@@ -71,8 +72,6 @@ import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.MapLoader
 import dev.sovereign.nodesengine.wad.MapResult
 import dev.sovereign.nodesengine.wad.WadFile
-import dev.sovereign.nodesengine.wad.WadParser
-import dev.sovereign.nodesengine.wad.WadResult
 import java.io.File
 
 /**
@@ -119,6 +118,13 @@ class EngineHost(
     /** UltraDooM demo (WO-D1..D5): baked pack + attract + callbacks. */
     var packManifest: PackManifest? = null
         private set
+    /** MegaDooM baked catalog (Round 4) + host asset supplier.
+     *  The supplier is given a catalog entry and returns exactly
+     *  that entry's baked assets (name -> bytes); it is the only
+     *  asset source MegaDooM selection can reach. No picker/SAF. */
+    var megaCatalog: MegaDooMCatalog? = null
+        private set
+    private var megaAssets: ((BakedPack) -> Map<String, ByteArray>)? = null
     private var attractBytes: ByteArray? = null
     private var attract: AttractPlayback? = null
     var onQuit: (() -> Unit)? = null
@@ -271,29 +277,6 @@ class EngineHost(
         return r
     }
 
-    /** Load a single WAD (public flavor / SAF import path). */
-    fun loadWad(bytes: ByteArray): Boolean = loadWads(listOf(bytes))
-
-    /** Load IWAD + PWADs in order, merged later-lumps-win. This is
-     *  the Op1 runtime: one merged [WadFile] feeds map, graphics,
-     *  audio, DEHACKED/ID24 and music exactly like a single WAD. */
-    fun loadWads(wadBytes: List<ByteArray>): Boolean {
-        if (wadBytes.isEmpty()) { status = "WAD error: no files"; return false }
-        val parsed = ArrayList<WadFile>()
-        for (bytes in wadBytes) {
-            when (val result = WadParser.parse(bytes)) {
-                is WadResult.Ok -> parsed += result.wad
-                is WadResult.Err -> {
-                    status = "WAD error: ${result.error}"
-                    return false
-                }
-            }
-        }
-        installWad(WadParser.merge(parsed))
-        status = "WAD loaded: ${wad?.lumps?.size} lumps from ${parsed.size} file(s)"
-        return true
-    }
-
     private fun installWad(merged: WadFile) {
         // Old deck belongs to the old pack/engine: never let a
         // MediaPlayer outlive its catalog.
@@ -313,7 +296,7 @@ class EngineHost(
     /** WO-D1 + Op1 fail-closed baked pack: manifest roles/order +
      *  hashes verified, every WAD parsed and merged, start map
      *  proven loadable — all before any content is installed.
-     *  Failure is fatal, never SAF/a picker. Asset names come from
+     *  Failure is fatal, never a picker. Asset names come from
      *  the manifest; nothing here hardcodes demo.wad. */
     fun loadBakedPack(manifestJson: String, assets: Map<String, ByteArray>): Boolean {
         val loaded = when (val r = PackLoader.load(manifestJson, assets)) {
@@ -322,6 +305,13 @@ class EngineHost(
             }
             is PackLoader.Result.Ok -> r.loaded
         }
+        installLoadedPack(loaded)
+        return true
+    }
+
+    /** Install a hash-verified baked pack (single-pack boot and
+     *  MegaDooM selection share this exact path). */
+    private fun installLoadedPack(loaded: PackLoader.Loaded) {
         installWad(loaded.wad)
         // Dual deck attaches only with a usable baked Hodges
         // catalog; otherwise legacy classic-full music stands.
@@ -342,7 +332,61 @@ class EngineHost(
         status = "UltraDooM ${UltraDooM.VERSION} pack ${loaded.manifest.pack}: " +
             loaded.lumpCounts.joinToString("+") { "${it.first}=${it.second}" } +
             " lumps, ${loaded.overriddenLumps} overridden"
-        return true
+    }
+
+    /** MegaDooM (Round 4): install the baked catalog + screen.
+     *  [activeId] is the pack already installed at boot (catalog
+     *  default, or the legacy single pack wrapped as one entry). */
+    fun installMegaDooMCatalog(
+        catalog: MegaDooMCatalog,
+        activeId: String,
+        assetsFor: (BakedPack) -> Map<String, ByteArray>,
+    ) {
+        megaCatalog = catalog
+        megaAssets = assetsFor
+        shell.megaDooMScreen = MegaDooMScreen(catalog, activeId)
+    }
+
+    /** MegaDooM selection: resolve [id] in the baked catalog,
+     *  read exactly that entry's baked assets via the host
+     *  supplier, hash-verify through PackLoader, install only on
+     *  success. Any failure keeps the current pack and reports
+     *  back to the catalog screen — never a picker fallback. */
+    fun selectBakedPack(id: String): Boolean {
+        val catalog = megaCatalog
+        val supplier = megaAssets
+        if (catalog == null || supplier == null) {
+            status = "MegaDooM: no baked catalog"
+            shell.onBakedPackFailed(status)
+            return false
+        }
+        val pack = when (val r = catalog.select(id)) {
+            is MegaDooMCatalog.SelectResult.Err -> {
+                status = "MegaDooM: ${r.message}"
+                shell.onBakedPackFailed(status)
+                return false
+            }
+            is MegaDooMCatalog.SelectResult.Ok -> r.pack
+        }
+        val assets = try {
+            supplier(pack)
+        } catch (e: Exception) {
+            status = "MegaDooM: baked assets unreadable for '${pack.id}': ${e.message}"
+            shell.onBakedPackFailed(status)
+            return false
+        }
+        return when (val r = catalog.load(id, assets)) {
+            is PackLoader.Result.Err -> {
+                status = "MegaDooM: ${r.message}"
+                shell.onBakedPackFailed(status)
+                false
+            }
+            is PackLoader.Result.Ok -> {
+                installLoadedPack(r.loaded)
+                shell.onBakedPackLoaded(id)
+                true
+            }
+        }
     }
 
     fun refreshSlotLabels() {
@@ -438,6 +482,7 @@ class EngineHost(
                 applyDemoSettings(event.settings, userChosen = true)
                 onSettingsChanged?.invoke(event.settings)
             }
+            is ShellEvent.SelectBakedPack -> selectBakedPack(event.id)
             ShellEvent.StartAttract -> startAttract()
             ShellEvent.QuitApp -> onQuit?.invoke()
         }
@@ -816,6 +861,17 @@ class EngineHost(
             GamePhase.SETTINGS -> screen {
                 Screens.drawMenu(it, "SETTINGS", shell.demoSettings.rows(), shell.menuCursor)
             }
+            GamePhase.MEGADOOM_SELECT -> screen {
+                val mega = shell.megaDooMScreen
+                Screens.drawMenu(
+                    it, "MEGADOOM",
+                    mega?.visibleRows() ?: listOf("NO BAKED CATALOG"),
+                    mega?.cursorInWindow ?: 0,
+                )
+                if (shell.toast.isNotEmpty()) {
+                    Hud.drawText(it, 16, 188, shell.toast.take(48), Hud.RED)
+                }
+            }
             GamePhase.TROPHIES -> screen { Screens.drawTrophyCase(it, shell.position) }
             GamePhase.CHAPTER_SELECT -> screen {
                 Screens.drawMenu(
@@ -908,25 +964,6 @@ class EngineHost(
             (shell.phase == GamePhase.PLAYING || shell.phase == GamePhase.AUTOMAP)
         ) PaletteShift.index(simulator) else 0
         return fb to paletteIndex
-    }
-
-    /** M11 SAF import wizard: validate/classify/plan in core, then
-     *  install into filesDir/wads/ under the planned name. */
-    fun importWadWizard(bytes: ByteArray, rawName: String?): String {
-        val dir = File(filesDir, "wads").apply { mkdirs() }
-        val existing = dir.list()?.toSet() ?: emptySet()
-        return when (val plan = ImportWizard.plan(bytes, rawName, existing)) {
-            is ImportResult.Err -> "Import ${plan.step}: ${plan.message}"
-            is ImportResult.Ok -> {
-                File(dir, plan.installName).writeBytes(bytes)
-                val c = plan.classification
-                if (loadWad(bytes)) {
-                    "Imported ${plan.installName}: ${c.kind} ${c.gameMode} " +
-                        "${c.mapMarkers.size} maps" +
-                        (c.chapterHint?.let { " (chapter $it)" } ?: "")
-                } else status
-            }
-        }
     }
 
     fun quickSave(): String {

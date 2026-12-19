@@ -523,6 +523,128 @@ object E1M6E1M7Cluster {
     }
 }
 
+/**
+ * The E1M8 + E1M9 plan (Round 4 lane 06). Deliberately NOT a physical
+ * cluster: the two maps are the two hard-break archetypes of the Op1/Op2
+ * plan and grafting them to anything -- including each other -- is a
+ * bake-gate failure, not a cluster option.
+ *
+ * - E1M9 is the secret map: VIRTUAL-ONLY, never present in a stitched
+ *   lump (Round-1 lane-02 PLAN section 2). Entry E1M3->E1M9 (secret)
+ *   and return E1M9->E1M4 (secret-return) are both virtual, neither
+ *   carries a vista (a secret is never previewed), and the return arms
+ *   the E1M4+E1M5 double-rejoin checkpoint idempotently via
+ *   [E1M4E1M5Cluster.enterCluster]. Masking still applies inside the
+ *   singleton lump: its 2 secret sectors are R4/R5-masked, and a
+ *   computer area map picked up there (presence UNVERIFIED in the
+ *   available metadata) would scope to E1M9 only, never to E1M3/E1M4.
+ * - E1M8 is the boss singleton: boss-death exit, no exit line, inbound
+ *   graft demoted to a virtual chamber (decision D2 default; the
+ *   maximal E1M7->E1M8 graft stays a Glenn call, not this lane's).
+ *   Entry is the existing [E1M6E1M7Cluster.exitSeam] (boss-exit,
+ *   virtual, no vista -- the arena is never previewed); exit
+ *   E1M8->E2M1 is the bridge airlock (virtual, vista to next-world
+ *   sky-landmark only, maps nothing: R9). Its 1 secret sector is
+ *   R4/R5-masked like any other; boss-death progression never depends
+ *   on automap state (masking is cosmetic, playsim untouched).
+ *
+ * Census grounding (aggregate counts only, Ops01-08 census table /
+ * plan_op1_op3.json, no payload): E1M8 = 333 linedefs / 74 sectors /
+ * 1 secret sector / no keys; E1M9 = 653 / 147 / 2 secret sectors /
+ * blue+red+yellow cards (so key reset on BOTH E1M9 seams is
+ * load-bearing: E1M9 keys must not carry into E1M4, whose locks they
+ * would trivialise, and E1M3 keys must not carry in). Flag-level
+ * census (ML_SECRET / ML_DONTDRAW / ML_MAPPED counts, boundary vs
+ * interior split, computer-map presence, shelf extents) is NOT in the
+ * available vault metadata for these two maps and is therefore not
+ * asserted here; Freedoom1 E1M8/E1M9 are different authored maps
+ * (930/97 and 1,935/297) and their counts must not be substituted.
+ * Singleton lumps need no shelf span; span constants stay 0 until a
+ * bake measures extents, and [validate] passes 0-span singletons.
+ */
+object E1M8E1M9Plan {
+    /** The two origins are never co-resident; this list is the roster
+     *  of hard-break singletons, not a cluster's origin list. */
+    val singletonOrigins = listOf("E1M8", "E1M9")
+
+    object E1M9Secret {
+        val origins = listOf("E1M9")
+        const val LINEDEFS = 653
+        const val SECTORS = 147
+        const val SECRET_SECTORS = 2 // credit denominator contribution
+        val entrySeam = ClusterSeam(
+            "E1M3", "E1M9", kind = "secret", physical = false, vista = false,
+        )
+        val exitSeam = ClusterSeam(
+            "E1M9", "E1M4", kind = "secret-return", physical = false, vista = false,
+        )
+        val seams = listOf(entrySeam, exitSeam)
+    }
+
+    object E1M8Boss {
+        val origins = listOf("E1M8")
+        const val LINEDEFS = 333
+        const val SECTORS = 74
+        const val SECRET_SECTORS = 1
+        /** Same seam object the E1M6+E1M7 cluster exits through: one
+         *  definition, so the two plans cannot drift apart. */
+        val entrySeam = E1M6E1M7Cluster.exitSeam
+        val exitSeam = ClusterSeam(
+            "E1M8", "E2M1", kind = "bridge", physical = false, vista = true,
+        )
+        val seams = listOf(entrySeam, exitSeam)
+    }
+
+    data class EntryResult(
+        val firstEntry: Boolean,
+        /** Keys reset on EVERY entry, first or repeat. */
+        val keyReset: Boolean,
+        /** True only when this entry armed the checkpoint. */
+        val checkpointArmed: Boolean,
+    )
+
+    /**
+     * Enter a hard-break singleton via its legal entry seam. The
+     * caller supplies a FRESH [MaskState]: reveal/computer-map/secret
+     * state from the host cluster (E1M1-E1M3 for E1M9, E1M6+E1M7 for
+     * E1M8) must not carry across a virtual seam, and nothing earned
+     * inside may leak back out (the E1M9->E1M4 return re-enters
+     * through [E1M4E1M5Cluster.enterCluster] on that cluster's state).
+     * Idempotent on repeat entry. Returns null for any other seam --
+     * in particular there is no legal E1M8<->E1M9 seam in either
+     * direction, physical or virtual.
+     */
+    fun enterSingleton(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        val origin = when (via) {
+            E1M9Secret.entrySeam -> "E1M9"
+            E1M8Boss.entrySeam -> "E1M8"
+            else -> return null
+        }
+        val first = state.enterOrigin(origin)
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /** Bake gates for both singletons as planned. Empty = may bake. */
+    fun validate(): List<String> =
+        ClusterPlan.validate(
+            origins = E1M9Secret.origins, linedefs = E1M9Secret.LINEDEFS,
+            shelfSpanX = 0, shelfSpanY = 0, seams = E1M9Secret.seams,
+            secretMaps = setOf("E1M9"), bossExitMaps = setOf("E1M8"),
+        ) + ClusterPlan.validate(
+            origins = E1M8Boss.origins, linedefs = E1M8Boss.LINEDEFS,
+            shelfSpanX = 0, shelfSpanY = 0, seams = E1M8Boss.seams,
+            secretMaps = setOf("E1M9"), bossExitMaps = setOf("E1M8"),
+        )
+}
+
 /** Bake gates for a cluster plan. Empty result = plan may be baked. */
 object ClusterPlan {
     const val MAX_CLUSTER_LINEDEFS = 10_000 // assumed cap, pending BLOCKMAP measurement
@@ -553,7 +675,10 @@ object ClusterPlan {
                 "exceeds int16 coordinate span $COORD_SPAN_LIMIT"
         }
         for (o in origins) {
-            if (o in secretMaps) {
+            // A secret map as its own singleton lump is the plan
+            // (E1M9 virtual-only); leakage is co-residence with any
+            // other origin. Same size guard as boss-exit below.
+            if (o in secretMaps && origins.size > 1) {
                 errs += "CLUSTER $origins: secret map $o physically present (leakage)"
             }
             if (o in bossExitMaps && origins.size > 1) {

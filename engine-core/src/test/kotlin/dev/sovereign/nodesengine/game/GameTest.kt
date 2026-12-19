@@ -285,12 +285,12 @@ class GameTest {
 
     @Test
     fun `M4-7 dual mode front doors and strict forces classic`() {
-        val campaign = GameStateMachine(FrontDoorConfig(FrontDoor.CAMPAIGN, BuildFlavor.PUBLIC))
+        val campaign = GameStateMachine(FrontDoorConfig(FrontDoor.CAMPAIGN, BuildFlavor.PERSONAL))
         assertEquals("NEW GAME", campaign.mainMenuItems.first())
         val engine = GameStateMachine(FrontDoorConfig(FrontDoor.ENGINE, BuildFlavor.PERSONAL))
         assertEquals("MEGADOOM", engine.mainMenuItems.first())
         val strict = FrontDoorConfig(
-            FrontDoor.ENGINE, BuildFlavor.PUBLIC, EngineProfile.VANILLA_STRICT,
+            FrontDoor.ENGINE, BuildFlavor.PERSONAL, EngineProfile.VANILLA_STRICT,
             CampaignSettings(CampaignMode.CONTINUOUS),
         )
         assertEquals(CampaignMode.CLASSIC, strict.effectiveMode)

@@ -261,7 +261,6 @@
                 ],
                 "type": "object"
               },
-              "minItems": 1,
               "type": "array"
             },
             "config_sha256": {
@@ -275,41 +274,48 @@
               ]
             },
             "expected": {
-              "additionalProperties": false,
-              "properties": {
-                "death_tic": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "final_players": {
-                  "items": {
-                    "type": "object"
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "death_tic": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "final_players": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "maps": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "outcome": {
+                      "enum": [
+                        "exit",
+                        "death",
+                        "survives-to-terminator",
+                        "demo-ends-mid-map"
+                      ]
+                    }
                   },
-                  "type": "array"
+                  "required": [
+                    "outcome",
+                    "maps"
+                  ],
+                  "type": "object"
                 },
-                "maps": {
-                  "items": {
-                    "type": "object"
-                  },
-                  "minItems": 1,
-                  "type": "array"
-                },
-                "outcome": {
-                  "enum": [
-                    "exit",
-                    "death",
-                    "survives-to-terminator",
-                    "demo-ends-mid-map"
-                  ]
+                {
+                  "type": "null"
                 }
-              },
-              "required": [
-                "outcome",
-                "maps"
-              ],
-              "type": "object"
+              ]
             },
             "port": {
               "description": "Reference binary name+version, run black-box only.",
@@ -333,17 +339,46 @@
             "status": {
               "enum": [
                 "pending",
+                "pending-checkpoints",
                 "verified"
               ]
+            },
+            "binary_sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/sha256"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/sha256"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ports": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "two_port_agreement": {
+              "type": "boolean"
+            },
+            "statdump_parsed": {
+              "type": "object"
+            },
+            "note": {
+              "type": "string"
             }
           },
           "required": [
             "status",
-            "port",
             "argv",
-            "run_count",
-            "expected",
-            "checkpoints"
+            "run_count"
           ],
           "type": [
             "object",
@@ -421,6 +456,34 @@
               },
               "role": {
                 "type": "string"
+              },
+              "acquisition": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "payload_in_git",
+                  "owner",
+                  "resolution_routes",
+                  "fallback_decision"
+                ],
+                "properties": {
+                  "payload_in_git": {
+                    "const": false
+                  },
+                  "owner": {
+                    "type": "string"
+                  },
+                  "resolution_routes": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "fallback_decision": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -468,7 +531,13 @@
       "type": "array"
     },
     "manifest_version": {
-      "enum": [2, 3]
+      "enum": [
+        2,
+        3
+      ]
+    },
+    "baseline": {
+      "type": "object"
     }
   },
   "required": [

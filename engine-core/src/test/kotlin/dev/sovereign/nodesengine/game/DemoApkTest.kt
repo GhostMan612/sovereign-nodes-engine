@@ -36,10 +36,10 @@ class DemoApkTest {
         assertTrue(shell.onTouchTap(160, 100))
         assertEquals(GamePhase.MAIN_MENU, shell.phase)
         assertEquals(
-            listOf("NEW GAME", "LOAD GAME", "SAVE GAME", "SETTINGS", "DEMO", "QUIT"),
+            listOf("NEW GAME", "MEGADOOM", "LOAD GAME", "SAVE GAME", "SETTINGS", "DEMO", "QUIT"),
             shell.mainMenuItems)
         // SAVE with no game: toast, never dead.
-        assertTrue(shell.onTouchTap(160, MenuGeometry.rowY(2) + 4))
+        assertTrue(shell.onTouchTap(160, MenuGeometry.rowY(3) + 4))
         assertEquals("NO GAME IN PROGRESS", shell.toast)
         assertEquals(GamePhase.MAIN_MENU, shell.phase)
         assertTrue(shell.onTouchTap(160, MenuGeometry.rowY(0) + 4))
@@ -54,7 +54,7 @@ class DemoApkTest {
         shell.onAction(MenuAction.ANY_KEY) // splash -> title
         shell.onAction(MenuAction.ANY_KEY) // title -> menu
         shell.slotOccupied = listOf(true, false, false, false)
-        shell.onTouchTap(160, MenuGeometry.rowY(1) + 4) // LOAD
+        shell.onTouchTap(160, MenuGeometry.rowY(2) + 4) // LOAD
         assertEquals(GamePhase.LOAD_MENU, shell.phase)
         shell.onTouchTap(160, MenuGeometry.rowY(1) + 4) // empty slot
         assertEquals("EMPTY SLOT", shell.toast)
@@ -62,23 +62,23 @@ class DemoApkTest {
         assertEquals(listOf(ShellEvent.LoadSlot(-1)), shell.pollEvents())
         shell.onAction(MenuAction.BACK)
         shell.hasGame = true
-        shell.onTouchTap(160, MenuGeometry.rowY(2) + 4) // SAVE
+        shell.onTouchTap(160, MenuGeometry.rowY(3) + 4) // SAVE
         assertEquals(GamePhase.SAVE_MENU, shell.phase)
         shell.onTouchTap(160, MenuGeometry.rowY(2) + 4)
         assertEquals(listOf(ShellEvent.SaveSlot(1)), shell.pollEvents())
-        shell.onTouchTap(160, MenuGeometry.rowY(3) + 4) // SETTINGS
+        shell.onTouchTap(160, MenuGeometry.rowY(4) + 4) // SETTINGS
         assertEquals(GamePhase.SETTINGS, shell.phase)
         shell.onAction(MenuAction.RIGHT)
         val ev = shell.pollEvents()
         assertTrue(ev.single() is ShellEvent.SettingsChanged)
         assertEquals(0.9, shell.demoSettings.musicVolume, 0.001)
         shell.onAction(MenuAction.BACK)
-        shell.onTouchTap(160, MenuGeometry.rowY(4) + 4) // DEMO
+        shell.onTouchTap(160, MenuGeometry.rowY(5) + 4) // DEMO
         assertEquals(GamePhase.ATTRACT, shell.phase)
         assertEquals(listOf(ShellEvent.StartAttract), shell.pollEvents())
         shell.onAction(MenuAction.ANY_KEY) // attract -> title
         shell.onAction(MenuAction.ANY_KEY) // title -> menu
-        shell.onTouchTap(160, MenuGeometry.rowY(5) + 4) // QUIT
+        shell.onTouchTap(160, MenuGeometry.rowY(6) + 4) // QUIT
         assertEquals(GamePhase.QUIT_CONFIRM, shell.phase)
         shell.onAction(MenuAction.CONFIRM)
         assertEquals(listOf(ShellEvent.QuitApp), shell.pollEvents())

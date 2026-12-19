@@ -18,15 +18,17 @@ import dev.sovereign.nodesengine.sim.Simulator
 
 enum class FrontDoor { CAMPAIGN, ENGINE }
 
-/** Build flavor (Glenn dual-mode licensing solve): PERSONAL bakes the
- *  owner's own WADs at build time on his machine, never in repo;
- *  PUBLIC ships Freedoom campaign + import wizard. No commercial WAD
- *  data in repo or public APK, ever. */
-enum class BuildFlavor { PERSONAL, PUBLIC }
+/** Build flavor: PERSONAL is the only build (Glenn locked 15 Dec
+ *  2026: personal baked build, no BYO/import/SAF ever; the former
+ *  public flavor and its import wizard are removed). The enum and
+ *  its SNSV save field stay so personal saves keep parsing; legacy
+ *  PUBLIC saves migrate to PERSONAL in SaveCodec, any other unknown
+ *  flavor fails closed. */
+enum class BuildFlavor { PERSONAL }
 
 data class FrontDoorConfig(
     val door: FrontDoor = FrontDoor.CAMPAIGN,
-    val flavor: BuildFlavor = BuildFlavor.PUBLIC,
+    val flavor: BuildFlavor = BuildFlavor.PERSONAL,
     val profile: EngineProfile = EngineProfile.SOVEREIGN_EXTENDED,
     val settings: CampaignSettings = CampaignSettings(),
     val skill: Int = 3,
@@ -42,7 +44,7 @@ data class FrontDoorConfig(
 enum class GamePhase {
     SPLASH, TITLE, MAIN_MENU, CHAPTER_SELECT, SKILL_SELECT, PLAYING, PAUSED,
     AUTOMAP, INTERMISSION, FINALE, CAST, QUIT_CONFIRM, ATTRACT, TROPHIES,
-    LOAD_MENU, SAVE_MENU, SETTINGS,
+    LOAD_MENU, SAVE_MENU, SETTINGS, MEGADOOM_SELECT,
 }
 
 enum class MenuAction {
@@ -147,6 +149,10 @@ class GameStateMachine(
     private var saveReturn: GamePhase = GamePhase.MAIN_MENU
     /** Demo settings (host persists/applies on SettingsChanged). */
     var demoSettings: DemoSettings = DemoSettings()
+    /** MegaDooM baked-pack screen (Round 4); host installs it when
+     *  a baked catalog is present. Null = no catalog baked: the
+     *  MEGADOOM row fails closed with a toast, never a picker. */
+    var megaDooMScreen: MegaDooMScreen? = null
     /** Host-supplied save slot labels/occupancy (UltraDooM.SAVE_SLOTS). */
     var slotLabels: List<String> = UltraDooM.SAVE_SLOTS.map { UltraDooM.slotName(it) + "  EMPTY" }
     var slotOccupied: List<Boolean> = List(UltraDooM.SAVE_SLOTS.size) { false }
@@ -162,7 +168,7 @@ class GameStateMachine(
 
     val mainMenuItems: List<String>
         get() = if (config.demo) listOf(
-            "NEW GAME", "LOAD GAME", "SAVE GAME", "SETTINGS", "DEMO", "QUIT")
+            "NEW GAME", "MEGADOOM", "LOAD GAME", "SAVE GAME", "SETTINGS", "DEMO", "QUIT")
         else when (config.door) {
             FrontDoor.CAMPAIGN -> listOf("NEW GAME", "CHAPTER SELECT", "TROPHIES", "LOAD GAME", "OPTIONS", "QUIT")
             FrontDoor.ENGINE -> listOf("MEGADOOM", "PROFILE", "LOAD GAME", "OPTIONS", "QUIT")
@@ -182,10 +188,18 @@ class GameStateMachine(
                     "NEW GAME" -> if (config.demo) {
                         phase = GamePhase.SKILL_SELECT; menuCursor = config.skill - 1
                     } else { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
-                    // MegaDooM = baked-pack selection only (MegaDooMCatalog);
-                    // never a picker/import. Host presents catalog rows;
-                    // chapter select is the placeholder phase until wired.
-                    "MEGADOOM" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    // MegaDooM = baked-pack selection only
+                    // (MegaDooMCatalog/MegaDooMScreen); never a
+                    // picker/import. No catalog baked = toast,
+                    // fail closed on the main menu.
+                    "MEGADOOM" -> {
+                        val screen = megaDooMScreen
+                        if (screen == null) toast = "NO BAKED CATALOG"
+                        else {
+                            phase = GamePhase.MEGADOOM_SELECT
+                            menuCursor = screen.cursorInWindow
+                        }
+                    }
                     "LOAD GAME" -> if (config.demo) { phase = GamePhase.LOAD_MENU; menuCursor = 0 }
                     "SAVE GAME" -> if (config.demo) {
                         if (hasGame) { saveReturn = GamePhase.MAIN_MENU; phase = GamePhase.SAVE_MENU; menuCursor = 0 }
@@ -232,6 +246,24 @@ class GameStateMachine(
                 }
                 MenuAction.BACK -> { phase = settingsReturn; menuCursor = 0 }
                 else -> Unit
+            }
+            GamePhase.MEGADOOM_SELECT -> {
+                val screen = megaDooMScreen
+                if (screen == null) {
+                    phase = GamePhase.MAIN_MENU; menuCursor = 0
+                } else when (val event = screen.onAction(action)) {
+                    is MegaDooMScreen.Event.Select ->
+                        events += ShellEvent.SelectBakedPack(event.id)
+                    is MegaDooMScreen.Event.AlreadyActive -> {
+                        phase = GamePhase.SKILL_SELECT
+                        menuCursor = config.skill - 1
+                    }
+                    MegaDooMScreen.Event.Close -> {
+                        phase = GamePhase.MAIN_MENU; menuCursor = 0
+                    }
+                    MegaDooMScreen.Event.None ->
+                        menuCursor = screen.cursorInWindow
+                }
             }
             GamePhase.CHAPTER_SELECT -> menuNav(Campaign.chapters.size, action) {
                 position = position.copy(chapterIndex = menuCursor, mapIndex = 0, branch = null)
@@ -413,6 +445,8 @@ class GameStateMachine(
     fun onTouchTap(x: Int, y: Int): Boolean {
         val items = when (phase) {
             GamePhase.MAIN_MENU -> mainMenuItems
+            GamePhase.MEGADOOM_SELECT ->
+                megaDooMScreen?.visibleRows() ?: return false
             GamePhase.SKILL_SELECT -> List(5) { "" }
             GamePhase.LOAD_MENU, GamePhase.SAVE_MENU -> slotLabels
             GamePhase.SETTINGS -> demoSettings.rows()
@@ -425,9 +459,42 @@ class GameStateMachine(
         }
         val row = MenuGeometry.hitRow(x, y, items.size)
         if (row < 0) return false
+        if (phase == GamePhase.MEGADOOM_SELECT) {
+            // Row is window-relative; the screen model owns cursor.
+            val screen = megaDooMScreen ?: return false
+            when (val event = screen.onTouchRow(row)) {
+                is MegaDooMScreen.Event.Select ->
+                    events += ShellEvent.SelectBakedPack(event.id)
+                is MegaDooMScreen.Event.AlreadyActive -> {
+                    phase = GamePhase.SKILL_SELECT
+                    menuCursor = config.skill - 1
+                }
+                else -> menuCursor = screen.cursorInWindow
+            }
+            return true
+        }
         menuCursor = row
         onAction(MenuAction.CONFIRM)
         return true
+    }
+
+    /** Host: baked pack [id] loaded hash-exact and installed.
+     *  Proceed to skill select for that pack's start map. */
+    fun onBakedPackLoaded(id: String) {
+        megaDooMScreen?.markActive(id)
+        if (phase == GamePhase.MEGADOOM_SELECT) {
+            phase = GamePhase.SKILL_SELECT
+            menuCursor = config.skill - 1
+        }
+    }
+
+    /** Host: baked pack load failed closed; stay on the catalog
+     *  screen with the previously installed pack still active. */
+    fun onBakedPackFailed(message: String) {
+        toast = message.take(48).uppercase()
+        if (phase == GamePhase.MEGADOOM_SELECT) {
+            menuCursor = megaDooMScreen?.cursorInWindow ?: 0
+        }
     }
 
     fun restoreSave(
@@ -457,6 +524,10 @@ sealed interface ShellEvent {
     data class SaveSlot(val slot: Int) : ShellEvent
     data class LoadSlot(val slot: Int) : ShellEvent
     data class SettingsChanged(val settings: DemoSettings) : ShellEvent
+    /** MegaDooM: load baked catalog pack [id] (slug id only; the
+     *  host supplies that entry's baked assets, PackLoader
+     *  hash-verifies). Report via onBakedPackLoaded/Failed. */
+    data class SelectBakedPack(val id: String) : ShellEvent
     data object StartAttract : ShellEvent
     data object QuitApp : ShellEvent
 }

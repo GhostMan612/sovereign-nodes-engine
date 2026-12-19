@@ -196,6 +196,45 @@ class StitchAutomapBinding(
             E1M6E1M7Cluster.internalSeam.id, seamLines, seamApproachSectors, state,
         )
 
+        /** E1M9 secret singleton (Round 4 lane 06): virtual-only map,
+         *  masked through the same R1-R9 path; fresh [MaskState] is
+         *  the caller's hard-break contract (see [E1M8E1M9Plan]). */
+        fun forE1M9(
+            e1m9: MapData,
+            state: MaskState = MaskState(),
+        ): StitchAutomapBinding = forSingleton("E1M9", e1m9, state)
+
+        /** E1M8 boss singleton (Round 4 lane 06): arena unrevealed
+         *  until the boss-exit seam is crossed; fresh [MaskState]. */
+        fun forE1M8(
+            e1m8: MapData,
+            state: MaskState = MaskState(),
+        ): StitchAutomapBinding = forSingleton("E1M8", e1m8, state)
+
+        /** Single-origin factory for hard-break singletons (secret /
+         *  boss maps that are never grafted). No seam lines: a
+         *  singleton lump contains no connector geometry, so any
+         *  seam-tagged line here would be a bake bug. */
+        fun forSingleton(
+            originId: String,
+            map: MapData,
+            state: MaskState = MaskState(),
+        ): StitchAutomapBinding {
+            require(originId.isNotBlank()) { "singleton origin must be non-blank" }
+            val sectorOrigins = HashMap<Int, String>()
+            map.sectors.indices.forEach { sectorOrigins[it] = originId }
+            val secretSectors = HashMap<Int, String>()
+            map.sectors.forEachIndexed { i, s ->
+                if (s.special == 9) secretSectors[i] = "$originId:S$i"
+            }
+            return StitchAutomapBinding(
+                lines = StitchMask.tagOrigin(map, originId),
+                state = state,
+                sectorOrigins = sectorOrigins,
+                secretSectors = secretSectors,
+            )
+        }
+
         /** Shared two-origin shelf-pack factory (integrator, R3:
          *  lane02 wiring + lane04 cluster must not fork). Second
          *  origin line/sector indices offset past the first. */
