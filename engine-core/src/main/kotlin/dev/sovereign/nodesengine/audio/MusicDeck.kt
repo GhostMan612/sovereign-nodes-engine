@@ -4,8 +4,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Lane07 prototype (18 Dec 2026, PR #11 @ 18e2f4e) — NOT wired.
- * Proposed home: engine-core/.../audio/MusicDeck.kt
+ * Lane07 prototype (18 Dec 2026), wired rounds 1-2; boss/heavy
+ * host feed lane03 round 3 (19 Dec 2026): Director wave weight +
+ * named-elite latch in [IntensityTracker], authored-boss derivation
+ * in AudioEngine.deckOnTic(sim), EngineHost feeds it per tic.
  *
  * Dual-deck music state/crossfade trigger logic only. No audio
  * payload, no decoder, no simulator reference: the host feeds
@@ -343,30 +345,90 @@ class MusicDeckController(
 
 /**
  * Host-side rolling intensity tracker. Derives samples purely from
- * already-emitted sim events + an awake count the host reads; it
+ * already-emitted sim events + awake/boss counts the host reads; it
  * writes nothing back. PlayerPain carries no damage amount in the
  * current event set, so pain is counted, not weighed (gap, SPEC.md).
+ *
+ * Director/boss feed (lane03 round 3, deterministic cosmetic only —
+ * integers/booleans, no RNG, no clock, never sim/save/demo state):
+ *  - A Director wave punches classic in immediately only when HEAVY:
+ *    >= [HEAVY_WAVE_SPAWNED] spawns inside one rolling window
+ *    (single tranche or summed tranches). Light waves stay on the
+ *    Hodges default unless the awake/pain/kill score sustains HARD
+ *    on its own. Threshold is ASSUMED tuning: half the Director
+ *    global concurrency cap (12), 3/4 of the zone cap (8).
+ *  - A named elite is boss-tier for music: spawn latches bossActive
+ *    until every latched elite is slain (counted, floor 0), then the
+ *    controller's normal boss-exit hysteresis releases to Hodges.
+ *  - Authored bosses arrive via the sample's bossActive argument
+ *    (host-derived); either source holds the BOSS tier, still
+ *    clamped by the assignment ceiling.
+ *  - [reset] on map start / stop-all: no latch, pending wave, or
+ *    pain/kill window leaks across maps.
  */
 class IntensityTracker(private val windowTics: Int = 35) {
     private val painTics = ArrayDeque<Int>()
     private val killTics = ArrayDeque<Int>()
-    private var directorWavePending = false
+    /** (tic, spawned) per Director wave inside the rolling window. */
+    private val waveSpawns = ArrayDeque<Pair<Int, Int>>()
+    private var heavyWavePending = false
+    private var namedElitesActive = 0
 
     fun onPain(tic: Int) { painTics.addLast(tic) }
     fun onKill(tic: Int) { killTics.addLast(tic) }
-    fun onDirectorWave() { directorWavePending = true }
+
+    /** Director wave of [spawned] monsters landing/telegraphed at
+     *  [tic]. Heavy (summed in-window) arms the immediate HARD
+     *  punch-in for the next sample; light waves arm nothing. */
+    fun onDirectorWave(spawned: Int, tic: Int) {
+        if (spawned <= 0) return
+        pruneWaves(tic)
+        waveSpawns.addLast(tic to spawned)
+        if (waveSpawns.sumOf { it.second } >= HEAVY_WAVE_SPAWNED) {
+            heavyWavePending = true
+        }
+    }
+
+    /** Host-asserted heavy wave (no spawn count available): punch
+     *  in immediately. Kept for hosts/tests that know the weight. */
+    fun onDirectorWave() { heavyWavePending = true }
+
+    fun onNamedEliteSpawned() { namedElitesActive++ }
+    fun onNamedEliteSlain() {
+        if (namedElitesActive > 0) namedElitesActive--
+    }
+
+    /** Map start / stop-all: drop every latched/pending signal. */
+    fun reset() {
+        painTics.clear(); killTics.clear(); waveSpawns.clear()
+        heavyWavePending = false
+        namedElitesActive = 0
+    }
+
+    private fun pruneWaves(tic: Int) {
+        while (waveSpawns.isNotEmpty() &&
+            tic - waveSpawns.first().first >= windowTics) {
+            waveSpawns.removeFirst()
+        }
+    }
 
     fun sample(tic: Int, awakeCount: Int, bossActive: Boolean = false): IntensitySample {
         while (painTics.isNotEmpty() && tic - painTics.first() >= windowTics) painTics.removeFirst()
         while (killTics.isNotEmpty() && tic - killTics.first() >= windowTics) killTics.removeFirst()
-        val wave = directorWavePending
-        directorWavePending = false
+        pruneWaves(tic)
+        val wave = heavyWavePending
+        heavyWavePending = false
         return IntensitySample(
             awakeCount = awakeCount,
             painEventsLastSecond = painTics.size,
             killsLastSecond = killTics.size,
             directorWave = wave,
-            bossActive = bossActive,
+            bossActive = bossActive || namedElitesActive > 0,
         )
+    }
+
+    companion object {
+        /** Spawns in one window that make a Director wave heavy. */
+        const val HEAVY_WAVE_SPAWNED = 6
     }
 }

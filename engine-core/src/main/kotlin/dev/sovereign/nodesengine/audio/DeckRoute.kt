@@ -290,6 +290,7 @@ class DeckRouter(
         classicAvailable: Boolean,
     ) {
         this.classicAvailable = classicAvailable
+        tracker.reset() // no boss latch / wave / pain leak across maps
         // One retry per map: a single bad track / transient decoder
         // error must not silence Deck A for the whole pack. Failure
         // again this map re-marks and falls back to classic-full.
@@ -315,7 +316,14 @@ class DeckRouter(
 
     fun onPain(tic: Int) = tracker.onPain(tic)
     fun onKill(tic: Int) = tracker.onKill(tic)
+    /** Director wave with spawn count: heavy waves punch in. */
+    fun onDirectorWave(spawned: Int, tic: Int) =
+        tracker.onDirectorWave(spawned, tic)
+    /** Host-asserted heavy wave (no count available). */
     fun onDirectorWave() = tracker.onDirectorWave()
+    /** Named elite = boss tier until slain (tracker latch). */
+    fun onNamedEliteSpawned() = tracker.onNamedEliteSpawned()
+    fun onNamedEliteSlain() = tracker.onNamedEliteSlain()
 
     /** Per tic after sim tick + event drain. Returns the frame. */
     fun onTic(tic: Int, awakeCount: Int, bossActive: Boolean = false): DeckFrame {
@@ -346,6 +354,7 @@ class DeckRouter(
     }
 
     fun stopAll() {
+        tracker.reset()
         stream?.stop()
         classic.stop()
         controller.forgetPlaying()

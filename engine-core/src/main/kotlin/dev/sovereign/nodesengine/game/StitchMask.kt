@@ -7,9 +7,10 @@ import dev.sovereign.nodesengine.wad.MapData
  * Round 2, lane 06: cluster E1M4+E1M5). Port of the Round-1 lane-02
  * reference prototype (`stitch_mask.py`, rules R1-R9) into engine-ready
  * Kotlin, extended with the E1M4+E1M5 census facts and the double-rejoin
- * entry semantics that cluster needs. NOT wired into [Automap] yet: the
- * integrator replaces the explored-sector test in `Automap.draw` with
- * [StitchMask.visible] when a stitched lump is loaded (see lane REPORT).
+ * entry semantics that cluster needs. Wired into [Automap] via
+ * [StitchAutomapBinding] (Round 3 lane 02): attaching a binding to
+ * `AutomapState.stitch` replaces the explored-sector test in
+ * `Automap.draw` with [StitchMask.visible] per line, fail-closed.
  *
  * Why this exists: in a stitched lump several former maps share one
  * linedef array, so vanilla reveal scope (whole lump) leaks: a computer
@@ -441,6 +442,87 @@ object E1M4E1M5Cluster {
     }
 }
 
+/**
+ * The E1M6+E1M7 cluster plan (Round 3 lane 04: next physical cluster
+ * beyond E1M4+E1M5, plan-driven from the Round-1 Op1 seam table).
+ * Entry is a single chapter seam E1M5->E1M6, virtual with a vista
+ * (sky-landmark preview of the next chapter, maps nothing: R9). The
+ * internal seam E1M6->E1M7 is the physical graft (atlas score 89,
+ * vista aperture). Exit E1M7->E1M8 is a boss-exit break: virtual,
+ * NO vista -- the boss arena is never grafted and never previewed
+ * ([ClusterPlan.validate] rejects both).
+ *
+ * Census grounding (aggregate counts only, private vault, lane census
+ * tool): E1M6 = 1,352 linedefs / 250 sectors / 4 secret sectors,
+ * E1M7 = 958 / 170 / 4; cluster 2,310 linedefs, 420 sectors, 8
+ * secrets (credit denominator). Shelf span with the 512-unit void is
+ * 10,320 x 4,768, far inside the int16 span. Unlike E1M4+E1M5, BOTH
+ * origins hold a computer area map, so R7 origin scoping is
+ * load-bearing in both directions and the two pickups accumulate
+ * independently. Both origins also hold all three card keys, so key
+ * reset on the internal seam is what stops E1M6 keys trivialising
+ * every E1M7 lock. 51 lines carry ML_SECRET but only 6 bound a secret
+ * sector (45 disguise ordinary doors/passages, 0 on an interior), so
+ * secret tags again MUST come from sector specials: 20 boundary and
+ * 26 interior lines are invisible to flag-based tagging. ML_DONTDRAW
+ * exists in both origins (9 + 11); ML_MAPPED in neither; no line
+ * bounds two secret sectors. Max authored tag is 15 (E1M6) / 14
+ * (E1M7), so +1000 renumber blocks cannot collide.
+ */
+object E1M6E1M7Cluster {
+    val origins = listOf("E1M6", "E1M7")
+    const val LINEDEFS = 2310 // 1352 + 958, census-verified
+    const val SECTORS = 420 // 250 + 170
+    const val SECRET_SECTORS = 8 // 4 (E1M6) + 4 (E1M7): credit denominator
+    const val SHELF_SPAN_X = 10320 // widths + 512 void, census extents
+    const val SHELF_SPAN_Y = 4768
+    /** Census: one computer area map in EACH origin (unlike the
+     *  E1M5-only cluster before it), so neither pickup may grey-reveal
+     *  the other origin and both pickups are independently scoped. */
+    val computerMapOrigins = setOf("E1M6", "E1M7")
+
+    val entrySeam =
+        ClusterSeam("E1M5", "E1M6", kind = "chapter", physical = false, vista = true)
+    val internalSeam =
+        ClusterSeam("E1M6", "E1M7", kind = "mainline", physical = true, vista = true)
+    /** Boss-exit break: virtual, no vista. E1M8 is never in [origins]. */
+    val exitSeam =
+        ClusterSeam("E1M7", "E1M8", kind = "boss-exit", physical = false, vista = false)
+    val seams = listOf(entrySeam, internalSeam, exitSeam)
+
+    data class EntryResult(
+        val firstEntry: Boolean,
+        /** Keys reset on EVERY entry, first or repeat. */
+        val keyReset: Boolean,
+        /** True only when this entry armed the checkpoint; a repeat
+         *  entry must not clobber the snapshot already taken. */
+        val checkpointArmed: Boolean,
+    )
+
+    /**
+     * Enter the cluster via the chapter seam. The caller supplies a
+     * FRESH [MaskState] for the new cluster: reveal state, computer-map
+     * scope, and secret credit from E1M4+E1M5 must not carry across a
+     * chapter break. Idempotent on repeat entry (backtrack,
+     * death-restore): reveal state and the original checkpoint are
+     * preserved, keys still reset. Returns null for any seam that is
+     * not the legal entry (internal seam, boss exit, secret seams).
+     */
+    fun enterCluster(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via != entrySeam) return null
+        val first = state.enterOrigin("E1M6")
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+}
+
 /** Bake gates for a cluster plan. Empty result = plan may be baked. */
 object ClusterPlan {
     const val MAX_CLUSTER_LINEDEFS = 10_000 // assumed cap, pending BLOCKMAP measurement
@@ -488,10 +570,10 @@ object ClusterPlan {
             if (grafted && s.kind in HARD_VIRTUAL) {
                 errs += "SEAM ${s.src}->${s.dst}: grafted but kind ${s.kind} is a hard break"
             }
-            if (s.kind in setOf("secret", "secret-return", "master", "community") && s.vista) {
+            if (s.kind in setOf("secret", "secret-return", "master", "community", "boss-exit") && s.vista) {
                 errs += "SEAM ${s.src}->${s.dst}: vista on ${s.kind} seam (never previewed)"
             }
-            if (s.vista && s.vistaTarget in setOf("secret", "master", "community")) {
+            if (s.vista && s.vistaTarget in setOf("secret", "master", "community", "boss")) {
                 errs += "SEAM ${s.src}->${s.dst}: vista targets ${s.vistaTarget}"
             }
             if (grafted && !s.soundBlocked) {

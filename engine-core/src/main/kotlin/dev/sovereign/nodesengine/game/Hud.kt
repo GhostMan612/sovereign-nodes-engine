@@ -464,6 +464,13 @@ class AutomapState(
     var panY: Double = 0.0,
     var grid: Boolean = false,
     val markers: MutableList<Pair<Int, Int>> = mutableListOf(),
+    /**
+     * Stitched-cluster masking (E1M4+E1M5). Null = legacy explored-
+     * sector path, byte-identical. Non-null = every line is decided
+     * by StitchMask R1-R9 and legacy reveal inputs do not bypass it;
+     * see StitchAutomapBinding for the fail-closed contract.
+     */
+    var stitch: StitchAutomapBinding? = null,
 ) {
     fun zoomIn() { zoom = minOf(2.0, zoom * 1.25) }
     fun zoomOut() { zoom = maxOf(0.02, zoom / 1.25) }
@@ -506,21 +513,32 @@ object Automap {
                 line(fb, 0, py(gy), 319, py(gy), Hud.DIM); gy += 128
             }
         }
+        val stitch = state.stitch
+        // Stitched mode: record walked knowledge, then R1-R9 decides
+        // every line. revealAll / computer-map powerup deliberately
+        // do not bypass masking here (see StitchAutomapBinding).
+        stitch?.syncFromSim(sim)
         for ((index, def) in sim.map.linedefs.withIndex()) {
-            val frontSector = sim.map.sidedefs.getOrNull(def.side0)?.sector ?: -1
-            val backSector = sim.map.sidedefs.getOrNull(def.side1)?.sector ?: -1
-            val explored = revealAll || frontSector in sim.exploredSectors ||
-                backSector in sim.exploredSectors
-            if (!explored) continue
-            if (def.secret && !revealAll) continue // secret lines hidden until reveal
-            val v1 = sim.map.vertexes[def.v1]; val v2 = sim.map.vertexes[def.v2]
-            val color = when {
-                def.special != 0 -> Hud.YELLOW
-                !def.twoSided -> Hud.RED
-                else -> Hud.DIM
+            val color: Int
+            if (stitch != null) {
+                val decision = stitch.decision(index)
+                if (!decision.draw) continue
+                color = stitch.colorFor(decision, def)
+            } else {
+                val frontSector = sim.map.sidedefs.getOrNull(def.side0)?.sector ?: -1
+                val backSector = sim.map.sidedefs.getOrNull(def.side1)?.sector ?: -1
+                val explored = revealAll || frontSector in sim.exploredSectors ||
+                    backSector in sim.exploredSectors
+                if (!explored) continue
+                if (def.secret && !revealAll) continue // secret lines hidden until reveal
+                color = when {
+                    def.special != 0 -> Hud.YELLOW
+                    !def.twoSided -> Hud.RED
+                    else -> Hud.DIM
+                }
             }
+            val v1 = sim.map.vertexes[def.v1]; val v2 = sim.map.vertexes[def.v2]
             line(fb, px(v1.x), py(v1.y), px(v2.x), py(v2.y), color)
-            @Suppress("UNUSED_EXPRESSION") index
         }
         for ((mx, my) in state.markers) {
             Hud.drawText(fb, px(mx) - 1, py(my) - 2, "+", Hud.GREEN)

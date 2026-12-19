@@ -2,7 +2,12 @@ package dev.sovereign.nodesengine.tools
 
 import dev.sovereign.nodesengine.audio.AudioEngine
 import dev.sovereign.nodesengine.audio.WavEncoder
+import dev.sovereign.nodesengine.core.ArenaPadInstall
+import dev.sovereign.nodesengine.core.BuildKind
+import dev.sovereign.nodesengine.core.CampaignMode
+import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
+import dev.sovereign.nodesengine.core.installArenaPads
 import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
@@ -67,6 +72,18 @@ object Walk {
         VanillaContent.registerInto(it)
         dev.sovereign.nodesengine.vanilla.BoomContent.registerInto(it)
         SovereignContent.registerInto(it)
+        // ArenaPad production caller (Round3), LAST for the 3110-3112
+        // preflight. Walk registries carry Sovereign content, so the
+        // install gate is evaluated as SOVEREIGN_EXTENDED/CONTINUOUS;
+        // the walk Simulator itself still defaults VANILLA_STRICT.
+        // No pads declared today = NoPads, walk/anchor unchanged.
+        // A denial is a bake failure: fail loud, never record an
+        // attract against an unpermitted pad.
+        val install = installArenaPads(
+            it, EngineProfile.SOVEREIGN_EXTENDED, CampaignMode.CONTINUOUS,
+            build = BuildKind.PERSONAL)
+        if (install is ArenaPadInstall.Denied)
+            error("ArenaPad denied: ${install.reasons.joinToString("; ")}")
     }
 
     fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null, eyes: EyesRecorder? = null): Outcome =

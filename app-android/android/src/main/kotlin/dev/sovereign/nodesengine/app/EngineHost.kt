@@ -14,7 +14,12 @@ import dev.sovereign.nodesengine.core.ThingId
 import dev.sovereign.nodesengine.core.DehResult
 import dev.sovereign.nodesengine.core.DehackedParser
 import dev.sovereign.nodesengine.core.Id24Lumps
+import dev.sovereign.nodesengine.core.ArenaPadInstall
+import dev.sovereign.nodesengine.core.ArenaTrial
+import dev.sovereign.nodesengine.core.BuildKind
+import dev.sovereign.nodesengine.core.CampaignMode
 import dev.sovereign.nodesengine.core.CampaignSettings
+import dev.sovereign.nodesengine.core.installArenaPads
 import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
 import dev.sovereign.nodesengine.core.GenealogyState
@@ -98,6 +103,16 @@ class EngineHost(
     var seam: VirtualSeamTransit? = null
         private set
     private var lastRegistries: EngineRegistries? = null
+    /** ArenaPad trials by padId (Round3 production caller). Owned
+     *  here, not by registries: registries rebuild per map, trial
+     *  progress must survive map builds. Empty until a pack
+     *  declares a pad AND the permission gate passes. */
+    var arenaTrials: Map<String, ArenaTrial> = emptyMap()
+        private set
+    /** Last ArenaPad gate denial; buildSimulator fails closed on it. */
+    private var arenaPadDenial: String? = null
+    /** Trials from the candidate build, adopted on commit only. */
+    private var pendingArenaTrials: Map<String, ArenaTrial> = emptyMap()
     private var musicChanger: MusicChanger? = null
     var status: String = "No WAD loaded"
         private set
@@ -194,12 +209,14 @@ class EngineHost(
             displaySettings.effective(shell.config.profile, shell.config.effectiveMode))
     @Volatile var paused: Boolean = false
 
-    fun registries(): EngineRegistries = registries(shell.config.profile, commitShell = true)
+    fun registries(): EngineRegistries = registries(
+        shell.config.profile, shell.config.effectiveMode, commitShell = true)
 
     /** [commitShell]=false builds candidate registries for a load
      *  without mutating the live shell until the load succeeds. */
     private fun registries(
         profile: EngineProfile,
+        mode: CampaignMode,
         commitShell: Boolean,
     ): EngineRegistries {
         val r = EngineRegistries()
@@ -228,6 +245,27 @@ class EngineHost(
                     parsed.patch.applyTo(
                         r, profile, CompatLevel.ID24)
                 }
+            }
+        }
+        // ArenaPad production caller (Round3): LAST, so the 3110-3112
+        // preflight sees Vanilla/Boom/Sovereign/ID24/DEHACKED claims.
+        // Gate first, register last; denial registers nothing and
+        // buildSimulator fails the map build closed. No pads declared
+        // today = NoPads/Inert, registries unchanged. Personal baked
+        // build; a distributable flavor must pass DISTRIBUTABLE here.
+        when (val install = installArenaPads(
+            r, profile, mode, build = BuildKind.PERSONAL)) {
+            is ArenaPadInstall.Denied -> {
+                arenaPadDenial = install.reasons.joinToString("; ")
+                pendingArenaTrials = emptyMap()
+            }
+            is ArenaPadInstall.Installed -> {
+                arenaPadDenial = null
+                pendingArenaTrials = install.trials
+            }
+            ArenaPadInstall.Inert, ArenaPadInstall.NoPads -> {
+                arenaPadDenial = null
+                pendingArenaTrials = emptyMap()
             }
         }
         return r
@@ -267,6 +305,9 @@ class EngineHost(
         sim = null
         seam = null
         lastRegistries = null
+        arenaTrials = emptyMap()
+        arenaPadDenial = null
+        pendingArenaTrials = emptyMap()
     }
 
     /** WO-D1 + Op1 fail-closed baked pack: manifest roles/order +
@@ -427,6 +468,7 @@ class EngineHost(
         val changer: MusicChanger,
         val mapName: String,
         val profile: EngineProfile,
+        val arenaTrials: Map<String, ArenaTrial> = emptyMap(),
     )
 
     private fun buildSimulator(
@@ -439,7 +481,14 @@ class EngineHost(
         val currentWad = wad ?: run { status = "No WAD loaded"; return null }
         return when (val result = MapLoader.load(currentWad, mapName)) {
             is MapResult.Ok -> {
-                val regs = registries(config.profile, commitShell = false)
+                val regs = registries(
+                    config.profile, config.effectiveMode, commitShell = false)
+                // ArenaPad gate denial fails the build closed: no
+                // simulator, no partial registry, status says why.
+                arenaPadDenial?.let { denial ->
+                    status = "ArenaPad denied: $denial"
+                    return null
+                }
                 val simulator = Simulator(
                     result.map, regs, seed,
                     skill = config.skill,
@@ -470,7 +519,7 @@ class EngineHost(
                 val musInfo = (MusInfo.fromWad(currentWad) as? MusInfoResult.Ok)?.info
                 BuiltMap(simulator, regs, MusicChanger(
                     musInfo, mapName, defaultLump, simulator.musicChangersBySector,
-                ), mapName, config.profile)
+                ), mapName, config.profile, pendingArenaTrials)
             }
             is MapResult.Err -> {
                 status = "Map error: ${result.error}"
@@ -481,6 +530,13 @@ class EngineHost(
 
     private fun commitSimulator(built: BuiltMap) {
         lastRegistries = built.regs
+        // Adopt candidate trials only on commit; an existing trial
+        // for a pad keeps its progress across map builds.
+        if (built.arenaTrials.isNotEmpty()) {
+            arenaTrials = built.arenaTrials.mapValues { (padId, fresh) ->
+                arenaTrials[padId] ?: fresh
+            }
+        }
         // Strict registries carry no ID24 lumps; assigning their
         // nulls would clear the shell's demo loop / UMAPINFO that
         // a strict map start previously left untouched.
@@ -526,7 +582,8 @@ class EngineHost(
         val currentWad = wad ?: return MapBaselineThreat(0)
         val map = (MapLoader.load(currentWad, mapName) as? MapResult.Ok)?.map
             ?: return MapBaselineThreat(0)
-        val regs = registries(shell.config.profile, commitShell = false)
+        val regs = registries(
+            shell.config.profile, shell.config.effectiveMode, commitShell = false)
         val costs = map.things.mapNotNull { thing ->
             regs.things[ThingId(thing.type)]
                 ?.takeIf { it.monster }?.directorCost
@@ -632,10 +689,9 @@ class EngineHost(
                             paused = audioSettings.paused ||
                                 shell.phase == GamePhase.PAUSED)
                         engine.consumeSimEvents(simulator)
-                        engine.deckOnTic(
-                            simulator.tic,
-                            simulator.things.count { it.alerted && it.alive },
-                        )
+                        // Boss/heavy feed derived read-only in
+                        // AudioEngine (awake + BOSS-role + elite latch).
+                        engine.deckOnTic(simulator)
                         engine.renderToSink(
                             engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
                     }
@@ -657,11 +713,8 @@ class EngineHost(
                         simulator.tick(playback.next())
                         audio?.let { engine ->
                             engine.settings = audioSettings
-                            engine.deckOnTic(
-                                simulator.tic,
-                                simulator.things.count { it.alerted && it.alive },
-                            )
                             engine.consumeSimEvents(simulator)
+                            engine.deckOnTic(simulator)
                             engine.renderToSink(
                                 engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
                         }

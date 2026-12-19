@@ -2487,11 +2487,64 @@ class Simulator(
         return sequence[frame % sequence.size]
     }
 
-    /** Current world as a renderable MapData copy (renderer unchanged). */
+    /**
+     * Render-only sprite frame for a thing (lane07). Cosmetic: reads
+     * playsim state, writes nothing, consumes no RNG, excluded from
+     * hash/snapshot/save. Frame-driven (DEH/MBF21) things resolve
+     * exactly through their frame definition: sprite name from the
+     * DEH sprite table, letter = subnumber low bits, bright = the
+     * documented 32768 subnumber bit. Table-AI monsters use the
+     * documented idle (first two walking frames) and chase (A-D)
+     * cycles at the definition's frame tics; attack/pain/dead letters
+     * E/G/K are a labeled approximation (no per-monster frame table
+     * in-repo yet) and the renderer falls back to frame A when that
+     * lump is absent, so a wrong letter can never hide a thing.
+     */
+    private fun renderSprite(thing: ThingState): Triple<Char, Boolean, String?> {
+        val def = thing.definition
+        if (thing.frameDriven) {
+            registries.dehacked.frameDefs[thing.frame]?.let { fd ->
+                val prefix = registries.dehacked.sprites[fd.sprite]
+                    ?.takeIf { it.length >= 4 }?.substring(0, 4)
+                val letter = 'A' + (fd.subnumber and 0x7FFF).coerceIn(0, 25)
+                return Triple(letter, fd.subnumber and 32768 != 0, prefix)
+            }
+        }
+        if (def?.monster != true) return Triple('A', false, def?.spritePrefix)
+        val frame = when {
+            thing.phase == ThingPhase.DEAD -> 'K'
+            thing.phase == ThingPhase.PAIN -> 'G'
+            thing.pendingAttackTics > 0 -> 'E'
+            thing.phase == ThingPhase.CHASE -> {
+                val tics = def.chaseFrameTics.takeIf { it > 0 } ?: 4
+                'A' + ((tic + thing.id) / tics) % 4
+            }
+            else -> {
+                val tics = def.idleFrameTics.coerceAtLeast(1)
+                'A' + ((tic + thing.id) / tics) % 2
+            }
+        }
+        return Triple(frame, thing.pendingAttackTics > 0, def.spritePrefix)
+    }
+
+    /** Current world as a renderable MapData copy. Sprite frame/z/
+     *  bright/prefix ride the render-only Thing fields (lane07);
+     *  projectiles still excluded (no projectile sprite identity in
+     *  playsim state yet — labeled gap, see lane07 REPORT). */
     fun toMapData(): MapData = MapData(
         map.name,
         things.filter { it.phase != ThingPhase.REMOVED && it.phase != ThingPhase.PROJECTILE }
-            .map { Thing(it.xRaw shr 16, it.yRaw shr 16, it.angleDegrees, it.type, it.flags) },
+            .map {
+                val (frame, bright, prefix) = renderSprite(it)
+                Thing(
+                    it.xRaw shr 16, it.yRaw shr 16, it.angleDegrees,
+                    it.type, it.flags,
+                    spriteFrame = frame,
+                    spriteZ = it.zRaw / 65536.0,
+                    fullBright = bright,
+                    spritePrefix = prefix?.takeIf { p -> p.isNotEmpty() },
+                )
+            },
         map.linedefs.mapIndexed { index, line ->
             if (index in translucentLines) line.copy(translucent = true) else line
         },

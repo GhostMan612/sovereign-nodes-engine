@@ -1,5 +1,7 @@
 package dev.sovereign.nodesengine.audio
 
+import dev.sovereign.nodesengine.core.AttackKind
+import dev.sovereign.nodesengine.core.CombatRole
 import dev.sovereign.nodesengine.sim.DeterministicRng
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.WadFile
@@ -446,6 +448,38 @@ class AudioEngine(
     fun deckOnTic(tic: Int, awakeCount: Int, bossActive: Boolean = false): DeckFrame? =
         deckRouter?.onTic(tic, awakeCount, bossActive)
 
+    /**
+     * Host feed (lane03 round 3): derive awake + authored-boss
+     * signals read-only from the sim and advance the deck one tic.
+     * Awake = alive monster in CHASE/PAIN (ThingState.alerted is
+     * ambush-heard only, not awake). Boss = an awake monster whose
+     * roster definition carries CombatRole.BOSS (Baron/Cyberdemon/
+     * Spider/Boss Brain/Vassago/Tyrant/Trustbound — roster data is
+     * the boss-tier truth, no hardcoded editor numbers), or a live
+     * Icon spawner (attackKind ICON_SPAWN never chases; its arena
+     * is the finale). Named elites latch boss tier via events in
+     * [consumeSimEvents]. Cosmetic only: reads sim, writes nothing.
+     */
+    fun deckOnTic(sim: Simulator): DeckFrame? =
+        deckOnTic(sim.tic, awakeCountIn(sim), bossActiveIn(sim))
+
+    fun awakeCountIn(sim: Simulator): Int = sim.things.count {
+        it.isMonster && it.alive && isAwake(it)
+    }
+
+    fun bossActiveIn(sim: Simulator): Boolean = sim.things.any {
+        it.alive && it.definition?.let { def ->
+            CombatRole.BOSS in def.roles &&
+                (isAwake(it) ||
+                    def.attackKind ==
+                        AttackKind.ICON_SPAWN)
+        } == true
+    }
+
+    private fun isAwake(t: Simulator.ThingState): Boolean =
+        t.phase == Simulator.ThingPhase.CHASE ||
+            t.phase == Simulator.ThingPhase.PAIN
+
     /** MUSINFO / host lump: routed to its deck when attached. */
     fun routeMusicLump(lump: String, loop: Boolean = true) {
         val router = deckRouter
@@ -509,7 +543,9 @@ class AudioEngine(
                 is Simulator.Event.SecretFound -> play("secret", sim.tic)
                 is Simulator.Event.LevelComplete -> play("level.complete", sim.tic)
                 is Simulator.Event.DirectorWave -> {
-                    deckRouter?.onDirectorWave()
+                    // Spawn count is the wave weight: heavy waves
+                    // punch classic in, light waves keep Hodges.
+                    deckRouter?.onDirectorWave(e.spawned, sim.tic)
                     play("director.wave", sim.tic)
                 }
                 // Fairness telegraph is audible + positional: the
@@ -518,10 +554,14 @@ class AudioEngine(
                     "director.telegraph", sim.tic, listener,
                     e.x.toDouble(), e.y.toDouble())
                 is Simulator.Event.NamedEliteSpawned -> {
-                    deckRouter?.onDirectorWave()
+                    // Named elite is boss-tier music until slain.
+                    deckRouter?.onNamedEliteSpawned()
                     play("director.wave", sim.tic)
                 }
-                is Simulator.Event.NamedEliteSlain -> play("secret", sim.tic)
+                is Simulator.Event.NamedEliteSlain -> {
+                    deckRouter?.onNamedEliteSlain()
+                    play("secret", sim.tic)
+                }
                 is Simulator.Event.DoorMoving -> {
                     val logical = when {
                         e.blaze && e.opening -> "door.blaze-open"

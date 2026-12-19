@@ -9,7 +9,18 @@ package dev.sovereign.nodesengine.wad
  * Typed errors throughout; corrupted input never crashes the loader.
  */
 
-data class Thing(val x: Int, val y: Int, val angle: Int, val type: Int, val flags: Int)
+data class Thing(
+    val x: Int, val y: Int, val angle: Int, val type: Int, val flags: Int,
+    /** Render-only sprite state (lane07): frame letter, world z of the
+     *  sprite base, full-bright flag, definition sprite prefix override.
+     *  Defaults = M1 static frame-A floor-anchored sprite, so authored
+     *  maps and golden frames are bit-identical. Set by the simulator
+     *  render copy; never read by playsim, saves, or the state hash. */
+    val spriteFrame: Char = 'A',
+    val spriteZ: Double? = null,
+    val fullBright: Boolean = false,
+    val spritePrefix: String? = null,
+)
 data class Vertex(val x: Int, val y: Int)
 data class Linedef(
     val v1: Int, val v2: Int, val flags: Int, val special: Int, val tag: Int,

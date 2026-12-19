@@ -14,6 +14,14 @@ Subcommands:
   plan MANIFEST.json ENTRY_ID --port {chocolate,crispy,dsda}
                                --binary PATH --demo PATH [--dep NAME=PATH]
                                [--execute]   (default: dry-run, runs nothing)
+  audit-wad MANIFEST.json --wad NAME=PATH [--wad NAME=PATH]
+                               in-memory IWAD lump audit vs manifest;
+                               demo payload is never written out
+  ingest MANIFEST.json ENTRY_ID RUNS.json [--out MANIFEST2.json]
+                               fold >=2 identical oracle run records into
+                               an oracle-pending block (never gated)
+  validate-plan ACQUISITION-PLAN.json
+                               demo/oracle acquisition queue rules
 
 Exit codes: 0 ok, 1 validation/blocked, 2 usage/IO error.
 No output of this tool is, by itself, a demo-sync claim.
@@ -190,8 +198,8 @@ def validate_manifest(m):
     Blocked is not an error; promoting a blocked entry IS an error.
     """
     errs, warns, blocked = [], [], set()
-    if m.get("manifest_version") not in (1, 2):
-        errs.append("manifest_version must be 1 or 2")
+    if m.get("manifest_version") not in (1, 2, 3):
+        errs.append("manifest_version must be 1, 2 or 3")
     if not m.get("claim_scope"):
         errs.append("claim_scope required (verbatim scope for any sync claim)")
     entries = m.get("entries")
@@ -358,6 +366,24 @@ def validate_manifest(m):
                     errs.append(f"{eid}: oracle requires statdump_sha256 or final_players")
         if status == "probe" and oracle is not None:
             warns.append(f"{eid}: probe with oracle present; promote after verification")
+        if status == "oracle-pending":
+            # R3: statdump-identical runs land here. This status is
+            # explicitly NOT verified/gated: checkpoint state hashes are
+            # still owed, so it can never support a sync claim.
+            if eid in blocked:
+                errs.append(f"{eid}: oracle-pending but entry is blocked "
+                            "(unresolved dep / malformed terminator)")
+            if not oracle or oracle.get("status") != "pending-checkpoints":
+                errs.append(f"{eid}: oracle-pending requires oracle.status="
+                            "pending-checkpoints (ingest output)")
+            else:
+                if not _is_int(oracle.get("run_count")) or oracle["run_count"] < 2:
+                    errs.append(f"{eid}: oracle-pending requires run_count>=2")
+                if not SHA.match(str(oracle.get("statdump_sha256", ""))):
+                    errs.append(f"{eid}: oracle-pending requires statdump_sha256")
+                if oracle.get("checkpoints"):
+                    errs.append(f"{eid}: oracle-pending must not carry "
+                                "checkpoints; verified is a separate step")
         # probe/oracle-pending without oracle is normal (not "blocked");
         # blocked is reserved for unresolved deps / malformed terminator.
     gated = sum(1 for e in entries if e.get("status") == "gated")
@@ -469,6 +495,250 @@ def runs_identical(results):
         and all(r["returncode"] == 0 for r in done)
 
 
+# ------------------------------------------------- R3: WAD lump audit
+# WAD container grammar is documented public format knowledge (12-byte
+# header: magic, u32le lump count, u32le directory offset; 16-byte
+# directory entries: u32le offset, u32le size, 8-byte NUL-padded name).
+# Audit reads lumps in memory only: demo payload is hashed/classified,
+# never extracted to disk or git (clean-room + no-payload rule).
+def parse_wad_directory(data: bytes):
+    """Return (lumps, errors); lumps = [{name, offset, size}]."""
+    errs = []
+    if len(data) < 12 or data[:4] not in (b"IWAD", b"PWAD"):
+        return [], [f"not a WAD: magic {data[:4]!r}"]
+    count, dir_off = struct.unpack_from("<II", data, 4)
+    if dir_off + count * 16 > len(data):
+        return [], [f"WAD directory [{dir_off},{dir_off + count * 16}) "
+                    f"overruns file {len(data)}"]
+    lumps = []
+    for i in range(count):
+        off, size = struct.unpack_from("<II", data, dir_off + i * 16)
+        raw = data[dir_off + i * 16 + 8: dir_off + i * 16 + 16]
+        try:
+            name = raw.split(b"\0")[0].decode("ascii")
+        except UnicodeDecodeError:
+            errs.append(f"lump {i}: non-ASCII name {raw!r}")
+            continue
+        if off + size > len(data):
+            errs.append(f"lump {name}: [{off},{off + size}) overruns file")
+            continue
+        lumps.append({"name": name, "offset": off, "size": size})
+    return lumps, errs
+
+
+def demo_census(data: bytes, cls):
+    """Aggregate input census (behavioral evidence, no payload retained).
+
+    v109 ticcmd per active player per tic: forward, strafe, turn,
+    buttons (bit0 fire, bit1 use) as documented demo format. Counts
+    only; used for coverage-matrix evidence, never for sync claims.
+    """
+    h = cls.get("header") or {}
+    active = sum(h.get("players", []))
+    tics = cls.get("tics") or 0
+    if not active or cls.get("quit_offset") is None:
+        return None
+    body = data[13:13 + 4 * active * tics]
+    fire = use = move = turn = 0
+    for i in range(0, len(body) - 3, 4):
+        fwd, strafe, trn, btn = body[i], body[i + 1], body[i + 2], body[i + 3]
+        if fwd or strafe: move += 1
+        if trn: turn += 1
+        if btn & 1: fire += 1
+        if btn & 2: use += 1
+    return {"player_tics": len(body) // 4, "move": move, "turn": turn,
+            "fire": fire, "use": use}
+
+
+def audit_manifest_against_wads(manifest, wad_paths):
+    """Verify every iwad-lump entry against the actual IWAD bytes.
+
+    wad_paths: {dependency filename: local path}. Fail-closed: missing
+    file, IWAD hash/size mismatch, missing/duplicate lump, or any
+    demo field mismatch is an error row. Blocked (unresolved footer
+    dep, e.g. MAP22/map22fix.wad) is reported, not hidden. Returns
+    {entries:[rows], errors:[...], blocked:[ids], gated:0-style counts}.
+    """
+    rows, errors, blocked = [], [], []
+    wad_cache = {}
+    for e in manifest.get("entries", []):
+        eid, d = e.get("id"), e.get("demo", {})
+        row = {"id": eid, "ok": False, "blocked": bool(
+            e.get("unresolved_dependencies")), "errors": []}
+        if row["blocked"]:
+            blocked.append(eid)
+            row["unresolved"] = [u.get("filename") for u in
+                                 e["unresolved_dependencies"]]
+        dep = (e.get("dependencies") or [{}])[0]
+        fname = dep.get("filename")
+        path = wad_paths.get(fname)
+        if d.get("container") != "iwad-lump":
+            row["errors"].append(f"container {d.get('container')!r} not "
+                                 "auditable by audit-wad")
+        elif not path or not os.path.isfile(path):
+            row["errors"].append(f"IWAD not supplied/found: {fname}")
+        else:
+            if fname not in wad_cache:
+                with open(path, "rb") as fh:
+                    wad_cache[fname] = fh.read()
+            data = wad_cache[fname]
+            if len(data) != dep.get("bytes"):
+                row["errors"].append(f"{fname} bytes {len(data)} != "
+                                     f"manifest {dep.get('bytes')}")
+            if sha256_bytes(data) != dep.get("sha256"):
+                row["errors"].append(f"{fname} sha256 != manifest "
+                                     "(wrong IWAD version; fail closed)")
+            lumps, werrs = parse_wad_directory(data)
+            row["errors"] += werrs
+            hits = [l for l in lumps if l["name"] == d.get("lump_name")]
+            if len(hits) != 1:
+                row["errors"].append(f"lump {d.get('lump_name')} found "
+                                     f"{len(hits)}x, expected 1")
+            else:
+                lump = data[hits[0]["offset"]:
+                            hits[0]["offset"] + hits[0]["size"]]
+                cls = classify_demo(lump)
+                row["classified"] = {k: cls[k] for k in
+                                     ("bytes", "sha256", "tics",
+                                      "terminator", "quit_offset",
+                                      "trailing_bytes")}
+                row["census"] = demo_census(lump, cls)
+                for field in ("bytes", "sha256", "tics", "terminator"):
+                    if cls[field] != d.get(field):
+                        row["errors"].append(
+                            f"demo.{field} manifest={d.get(field)!r} "
+                            f"actual={cls[field]!r}")
+                if cls["header"] != d.get("header"):
+                    row["errors"].append("demo.header != actual lump header")
+                mf = (d.get("footer") or {}).get("cmdline")
+                af = (cls.get("footer") or {}).get("cmdline")
+                if mf != af:
+                    row["errors"].append(f"footer cmdline manifest={mf!r} "
+                                         f"actual={af!r}")
+                row["errors"] += cls["errors"]
+        row["ok"] = not row["errors"]
+        errors += [f"{eid}: {x}" for x in row["errors"]]
+        rows.append(row)
+    return {"entries": rows, "errors": errors, "blocked": blocked,
+            "audited": len(rows),
+            "ok": sum(1 for r in rows if r["ok"]),
+            "note": "audit proves manifest==bytes only; NO SYNC CLAIM"}
+
+
+# ------------------------------------------- R3: oracle run ingestion
+def ingest_oracle_runs(entry, run_records):
+    """Fold executed oracle runs into an oracle-pending block.
+
+    Rules (all fail-closed, ValueError on violation): entry not blocked
+    (unresolved deps incl. map22fix.wad / malformed terminator refuse);
+    >=2 executed runs, returncode 0, statdump text present and its
+    recomputed sha256 identical across runs (a supplied hash that
+    disagrees with the text is rejected); each run pins port, version,
+    binary_sha256 and argv. Output status is pending-checkpoints:
+    statdump agreement alone NEVER verifies or gates an entry.
+    """
+    if entry.get("unresolved_dependencies"):
+        raise ValueError("entry blocked by unresolved dependencies "
+                         f"{[u.get('filename') for u in entry['unresolved_dependencies']]}; "
+                         "resolve acquisition first (MAP22/map22fix rule)")
+    if entry["demo"].get("terminator") in ("missing", "truncated-tic",
+                                           "trailing-junk"):
+        raise ValueError(f"terminator {entry['demo'].get('terminator')}: "
+                         "end behaviour not oracle-established")
+    done = [r for r in run_records if r.get("executed")]
+    if len(done) < 2:
+        raise ValueError(f"need >=2 executed runs, got {len(done)}")
+    hashes = set()
+    for r in done:
+        for k in ("port", "version", "binary_sha256", "argv", "statdump"):
+            if not r.get(k):
+                raise ValueError(f"run record missing {k} (pin or refuse)")
+        if r.get("returncode") != 0:
+            raise ValueError(f"run returncode {r.get('returncode')} != 0")
+        if not SHA.match(str(r["binary_sha256"])):
+            raise ValueError("binary_sha256 malformed")
+        h = sha256_bytes(r["statdump"].encode())
+        if r.get("statdump_sha256") and r["statdump_sha256"] != h:
+            raise ValueError("supplied statdump_sha256 != recomputed hash")
+        hashes.add(h)
+    if len(hashes) != 1:
+        raise ValueError(f"statdumps diverge across runs ({len(hashes)} "
+                         "distinct hashes); oracle not deterministic here")
+    ports = sorted({f"{r['port']} {r['version']}" for r in done})
+    return {"status": "pending-checkpoints",
+            "run_count": len(done),
+            "ports": ports,
+            "two_port_agreement": len({r["port"] for r in done}) >= 2,
+            "binary_sha256": sorted({r["binary_sha256"] for r in done}),
+            "argv": done[0]["argv"],
+            "statdump_sha256": hashes.pop(),
+            "statdump_parsed": parse_statdump(done[0]["statdump"]),
+            "checkpoints": [],
+            "expected": None,
+            "note": "statdump-identical only; checkpoint state hashes "
+                    "owed before verified/gated. NO SYNC CLAIM."}
+
+
+# -------------------------------------- R3: acquisition plan validator
+def validate_acquisition_plan(plan):
+    """Return (errors, warnings). Plan = ordered lawful-acquisition queue.
+
+    Hard rules: payload_in_git must be false on every item (demos/WADs
+    are behavioral evidence / local artifacts, never repo payload);
+    T3/T4 items can never be repo-ok; every item names rights,
+    acceptance criteria and what it blocks; priorities unique; an
+    unresolved-dependency item (e.g. map22fix.wad) must name at least
+    two resolution routes and a fallback decision owner.
+    """
+    errs, warns = [], []
+    if plan.get("plan_version") != 1:
+        errs.append("plan_version must be 1")
+    if "NO SYNC CLAIM" not in str(plan.get("claim_scope", "")):
+        errs.append("claim_scope must contain 'NO SYNC CLAIM'")
+    items = plan.get("items")
+    if not isinstance(items, list) or not items:
+        return errs + ["items must be a non-empty list"], warns
+    ids, prios = set(), set()
+    for it in items:
+        iid = it.get("id", "<missing-id>")
+        if iid in ids: errs.append(f"{iid}: duplicate id")
+        ids.add(iid)
+        p = it.get("priority")
+        if not _is_int(p) or p < 0:
+            errs.append(f"{iid}: priority must be int >=0")
+        elif p in prios:
+            errs.append(f"{iid}: duplicate priority {p} (queue must be ordered)")
+        prios.add(p)
+        if it.get("payload_in_git") is not False:
+            errs.append(f"{iid}: payload_in_git must be false (no demo/WAD "
+                        "payload in git, ever)")
+        if it.get("tier") not in TIERS | {"oracle-port", "dependency"}:
+            errs.append(f"{iid}: bad tier {it.get('tier')!r}")
+        if it.get("tier") in ("T3-community", "T4-commercial-local") \
+                and it.get("redistribution") == "repo-ok":
+            errs.append(f"{iid}: T3/T4 can never be repo-ok")
+        if it.get("redistribution") not in REDIST:
+            errs.append(f"{iid}: bad redistribution {it.get('redistribution')!r}")
+        for k in ("action", "rights", "owner"):
+            if not it.get(k): errs.append(f"{iid}: {k} required")
+        if not it.get("acceptance"):
+            errs.append(f"{iid}: acceptance criteria required (no vibes)")
+        if not it.get("blocks"):
+            warns.append(f"{iid}: blocks nothing; is it on the critical path?")
+        if it.get("kind") == "unresolved-dependency":
+            routes = it.get("resolution_routes") or []
+            if len(routes) < 2:
+                errs.append(f"{iid}: unresolved dependency needs >=2 "
+                            "resolution routes")
+            if not it.get("fallback_decision"):
+                errs.append(f"{iid}: fallback_decision required (who decides "
+                            "if acquisition fails; denominator never "
+                            "shrinks silently)")
+            if not it.get("filename"):
+                errs.append(f"{iid}: filename required")
+    return errs, warns
+
+
 # ------------------------------------------------------------------- CLI
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -484,14 +754,64 @@ def main(argv=None):
     p.add_argument("--sandbox", default="oracle-sandbox")
     p.add_argument("--execute", action="store_true",
                    help="actually run the reference binary (default dry-run)")
+    p = sub.add_parser("audit-wad"); p.add_argument("manifest")
+    p.add_argument("--wad", action="append", default=[],
+                   help="NAME=PATH for each IWAD dependency")
+    p = sub.add_parser("ingest"); p.add_argument("manifest")
+    p.add_argument("entry_id"); p.add_argument("runs")
+    p.add_argument("--out", help="write updated manifest copy here "
+                                 "(input manifest is never overwritten)")
+    p = sub.add_parser("validate-plan"); p.add_argument("plan")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "classify":
             with open(a.demo, "rb") as fh:
                 print(json.dumps(classify_demo(fh.read()), indent=2))
             return 0
+        if a.cmd == "validate-plan":
+            with open(a.plan) as fh:
+                plan = json.load(fh)
+            errs, warns = validate_acquisition_plan(plan)
+            for w in warns: print("WARN:", w)
+            for e in errs: print("ERROR:", e)
+            print(f"items={len(plan.get('items', []))} errors={len(errs)} "
+                  f"warnings={len(warns)}")
+            return 1 if errs else 0
         with open(a.manifest) as fh:
             m = json.load(fh)
+        if a.cmd == "audit-wad":
+            wad_paths = dict(kv.split("=", 1) for kv in a.wad)
+            result = audit_manifest_against_wads(m, wad_paths)
+            print(json.dumps(result, indent=2))
+            return 1 if result["errors"] else 0
+        if a.cmd == "ingest":
+            entry = next((e for e in m["entries"]
+                          if e["id"] == a.entry_id), None)
+            if entry is None:
+                print(f"no entry {a.entry_id!r}", file=sys.stderr); return 2
+            with open(a.runs) as fh:
+                runs = json.load(fh)
+            try:
+                oracle = ingest_oracle_runs(entry, runs)
+            except ValueError as exc:
+                print(f"ingest refused: {exc}", file=sys.stderr); return 1
+            entry["oracle"] = oracle
+            entry["status"] = "oracle-pending"
+            errs, warns, blocked = validate_manifest(m)
+            if errs:
+                print("updated manifest invalid: " + "; ".join(errs),
+                      file=sys.stderr); return 1
+            if a.out:
+                if os.path.abspath(a.out) == os.path.abspath(a.manifest):
+                    print("refusing to overwrite input manifest",
+                          file=sys.stderr); return 2
+                with open(a.out, "w") as fh:
+                    json.dump(m, fh, indent=2); fh.write("\n")
+                print(f"wrote {a.out}: {a.entry_id} -> oracle-pending "
+                      "(not verified, not gated, NO SYNC CLAIM)")
+            else:
+                print(json.dumps(oracle, indent=2))
+            return 0
         if a.cmd == "validate":
             errs, warns, blocked = validate_manifest(m)
             for w in warns: print("WARN:", w)

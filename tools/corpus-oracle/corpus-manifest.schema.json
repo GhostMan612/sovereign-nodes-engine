@@ -468,7 +468,7 @@
       "type": "array"
     },
     "manifest_version": {
-      "const": 2
+      "enum": [2, 3]
     }
   },
   "required": [

@@ -165,7 +165,7 @@ class GameStateMachine(
             "NEW GAME", "LOAD GAME", "SAVE GAME", "SETTINGS", "DEMO", "QUIT")
         else when (config.door) {
             FrontDoor.CAMPAIGN -> listOf("NEW GAME", "CHAPTER SELECT", "TROPHIES", "LOAD GAME", "OPTIONS", "QUIT")
-            FrontDoor.ENGINE -> listOf("LOAD WAD", "PROFILE", "LOAD GAME", "OPTIONS", "QUIT")
+            FrontDoor.ENGINE -> listOf("MEGADOOM", "PROFILE", "LOAD GAME", "OPTIONS", "QUIT")
         }
 
     fun onAction(action: MenuAction) {
@@ -182,7 +182,10 @@ class GameStateMachine(
                     "NEW GAME" -> if (config.demo) {
                         phase = GamePhase.SKILL_SELECT; menuCursor = config.skill - 1
                     } else { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
-                    "LOAD WAD" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
+                    // MegaDooM = baked-pack selection only (MegaDooMCatalog);
+                    // never a picker/import. Host presents catalog rows;
+                    // chapter select is the placeholder phase until wired.
+                    "MEGADOOM" -> { phase = GamePhase.CHAPTER_SELECT; menuCursor = position.chapterIndex }
                     "LOAD GAME" -> if (config.demo) { phase = GamePhase.LOAD_MENU; menuCursor = 0 }
                     "SAVE GAME" -> if (config.demo) {
                         if (hasGame) { saveReturn = GamePhase.MAIN_MENU; phase = GamePhase.SAVE_MENU; menuCursor = 0 }

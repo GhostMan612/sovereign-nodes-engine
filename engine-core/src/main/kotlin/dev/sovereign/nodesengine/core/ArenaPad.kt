@@ -84,6 +84,10 @@ fun permissionGate(pad: PadDef, build: BuildKind, extractsMap: Boolean = true): 
     if (p.mapName.isBlank() || p.author.isBlank() || p.sourceWad.isBlank() ||
         p.honourLine.isBlank() || p.year <= 0)
         return false to "plaque incomplete"
+    // Unchosen arena map (data placeholder) can never bake, even with a
+    // hashed txt: selection is a Glenn call, not a bake-time default.
+    if (pad.arenaMap.endsWith("_TBD") || p.mapName.contains("TBD"))
+        return false to "arena map unchosen (TBD)"
     if (p.txtSha256 == null || !SHA256_RE.matches(p.txtSha256))
         return false to "verbatim author txt missing/unhashed"
     if (build == BuildKind.PERSONAL) return true to "personal build; plaque+txt preserved, never shared"
@@ -138,6 +142,59 @@ val DWANGO5_PAD = PadDef(
     hitscanCap = 4,
     namedEliteAllowed = false,
 )
+
+/** GothicDM arena — second pad, next beyond Dwango5 (Plutonia band,
+ *  Ops15-19 section 6; one community pad per era band). Data only: no
+ *  community WAD payload, geometry, or txt in this repo; nothing extracted.
+ *  Host [proposal, Glenn call vs MAP24]: Plutonia MAP22 Impossible Mission
+ *  secret annex (Op18 finale, 4 secrets); pad geometry is ours, in an annex
+ *  off an existing secret, host lump unedited. Arena: a single GothicDM map
+ *  (1997, Various, Top-100) — WHICH map is still an open Glenn call
+ *  (Ops15-19 Glenn call 7), so arenaMap/mapName carry TBD and the gate
+ *  above denies every bake until Glenn picks the map and the verbatim
+ *  author txt is captured + hashed bake-side. Permission: diffuse 1997
+ *  team authorship, no reuse permission on record -> PERSONAL_ONLY;
+ *  distributable extraction denied even after txt hashing. Plaque is
+ *  preserved verbatim in the pack and readable in-game; never strip
+ *  credit, never sell. Era pool is the Plutonia band pool priced in
+ *  ERA_COSTS (chaingunner/revenant era-legal here, unlike Dwango5);
+ *  Hell Escalates trio excluded until director pricing lands (assumed).
+ *  Op18 caps alive 14 / hitscan 4; no named elite (era-band pad rule);
+ *  reward sustain + era heavy-ammo at exit, host-side post-toll, never
+ *  key/weapon-debut/campaign-critical. Clean-room, no BYO: personal bake
+ *  only, straight from the baked pack, no import/picker path. */
+val GOTHICDM_PAD = PadDef(
+    padId = "gothicdm-arena",
+    hostMap = "PLUTONIA_MAP22",
+    arenaMap = "GOTHICDM_MAP_TBD",
+    plaque = Plaque(
+        mapName = "GothicDM arena (map TBD)",
+        author = "Various / GothicDM team",
+        year = 1997,
+        sourceWad = "GOTHICDM.WAD",
+        honourLine = "Top-100 WAD — community secret, not id Software",
+        txtSha256 = null,
+    ),
+    permission = PadPermission.PERSONAL_ONLY,
+    eraPool = listOf("zombieman", "shotgunner", "imp", "demon", "spectre",
+                     "chaingunner", "revenant"),
+    aliveCap = 14,
+    hitscanCap = 4,
+    namedEliteAllowed = false,
+)
+
+/** Every community pad declared as data, in campaign order. Bake manifest
+ *  must declare a subset of this catalogue; bakeGate() over the declared
+ *  pads is fail-closed (Dwango5 and GothicDM both deny today: txt unhashed,
+ *  GothicDM map also unchosen). Duplicate padIds are a data bug. */
+val ALL_ARENA_PADS: List<PadDef> = listOf(DWANGO5_PAD, GOTHICDM_PAD)
+    .also { pads -> require(pads.distinctBy { it.padId }.size == pads.size) {
+        "duplicate arena padId in catalogue" } }
+
+/** Catalogue lookup for save/manifest restore; unknown id = null
+ *  (fail-closed: host must not invent a pad for an unrecognised id). */
+fun arenaPadById(padId: String): PadDef? =
+    ALL_ARENA_PADS.firstOrNull { it.padId == padId }
 
 // ---- Wave planner (Director seam) ------------------------------------------
 // Costs echo DirectorZonesTest scale (Imp 25 / Demon 40); tuning numbers are

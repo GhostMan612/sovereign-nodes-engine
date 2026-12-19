@@ -1,7 +1,7 @@
 {
-  "manifest_version": 2,
+  "manifest_version": 3,
   "corpus_id": "d5-vanilla-freedoom-attract-8",
-  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated, FULL 10823 parked, oracle outcomes not yet generated. Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
+  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated at repo db570da, FULL 10823 parked, oracle outcomes not yet generated, MAP22 blocked on unresolved map22fix.wad. Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
   "entries": [
     {
       "id": "freedoom1-demo1-e1m6",
@@ -473,5 +473,21 @@
       ],
       "oracle": null
     }
-  ]
+  ],
+  "baseline": {
+    "repo_head": "db570da",
+    "full_deaths": 10823,
+    "full_per_demo": [
+      824,
+      253,
+      2730,
+      626,
+      989,
+      4409,
+      482,
+      510
+    ],
+    "corpus_gated": "0/8",
+    "suite": "342/342 (parent-supplied, not re-run this lane)"
+  }
 }

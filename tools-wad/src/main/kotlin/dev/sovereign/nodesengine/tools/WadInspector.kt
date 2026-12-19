@@ -1,7 +1,10 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.core.BuildKind
+import dev.sovereign.nodesengine.core.arenaPadBakeDenials
 import dev.sovereign.nodesengine.wad.*
 import java.io.File
+import kotlin.system.exitProcess
 
 /** WAD inspector CLI: header, lump dump, map stats. Read-only. */
 object WadInspector {
@@ -44,6 +47,10 @@ fun main(args: Array<String>) {
     }
     if (args.isNotEmpty() && args[0] == "render") {
         renderMain(args)
+        return
+    }
+    if (args.isNotEmpty() && args[0] == "arenapad-gate") {
+        arenaPadGateMain(args)
         return
     }
     if (args.isNotEmpty() && args[0] == "walk") {
@@ -90,4 +97,32 @@ fun main(args: Array<String>) {
         println("== $path")
         println(WadInspector.inspect(File(path).readBytes()))
     }
+}
+
+/**
+ * ArenaPad bake gate (Round3): tools-wad arenapad-gate
+ * <personal|distributable> [padId...]
+ * Called by scripts/bake-pack.sh --pads before any pack bytes are
+ * copied. Exit 0 = every declared pad passes permissionGate for the
+ * build kind (no pads = pass); exit 1 = denial/unknown id/bad usage,
+ * bake must abort. Fail-closed: unknown ids and bad build kinds deny.
+ */
+fun arenaPadGateMain(args: Array<String>) {
+    val build = when (args.getOrNull(1)?.lowercase()) {
+        "personal" -> BuildKind.PERSONAL
+        "distributable" -> BuildKind.DISTRIBUTABLE
+        else -> {
+            System.err.println(
+                "usage: tools-wad arenapad-gate <personal|distributable> [padId...]")
+            exitProcess(1)
+        }
+    }
+    val padIds = args.drop(2)
+    val denials = arenaPadBakeDenials(padIds, build)
+    if (denials.isNotEmpty()) {
+        denials.forEach { System.err.println("arenapad-gate DENIED: $it") }
+        exitProcess(1)
+    }
+    println("arenapad-gate ok build=$build pads=${padIds.size}" +
+        if (padIds.isEmpty()) " (none declared)" else " ${padIds.joinToString(",")}")
 }

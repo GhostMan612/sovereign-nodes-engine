@@ -142,6 +142,16 @@ class Graphics(val wad: WadFile) {
     private val flatCache = HashMap<String, Surface>()
     private val pictureCache = HashMap<String, Surface?>()
 
+    /** True when [name] resolves to a real surface (TEXTURE1/2
+     *  definition or flat lump), not the checker fallback. Sky
+     *  selection needs this: SKY1..SKY4 are texture definitions,
+     *  not lumps, so a lump-presence check never finds them and the
+     *  default sky rendered as checker (lane07). */
+    fun hasTexture(name: String): Boolean {
+        val key = name.uppercase()
+        return key in textureDefs || flatOrNull(key) != null
+    }
+
     /** Composite wall texture by name; checker fallback. ID24: flats also resolve here. */
     fun texture(name: String): Surface {
         val key = name.uppercase()

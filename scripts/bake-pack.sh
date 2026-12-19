@@ -6,6 +6,9 @@
 #          [--script docs/phase01/scripts/e1m1-complete.txt]
 #          [--pack ultradoom-op1] [--skill 2] [--seed 42]
 #          [--music-dir <dir of D_PSX*.ogg>]  # Hodges Deck A, baked
+#          [--pads <padId,padId...>]  # ArenaPad pads in this pack;
+#          permission gate (tools-wad arenapad-gate) must pass or
+#          the bake aborts before copying any pack bytes
 #          as music-<lump>.ogg role=music; personal only, never git
 # No BYO at runtime: pack is baked in, personal build fails closed.
 # Pack bytes are git-ignored; never commit or share the baked APK.
@@ -18,6 +21,7 @@ PACK=ultradoom-pack
 SKILL=2
 SEED=42
 MUSIC_DIR=
+PADS=
 WADS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -27,6 +31,7 @@ while [ $# -gt 0 ]; do
     --skill) SKILL=$2; shift 2;;
     --seed) SEED=$2; shift 2;;
     --music-dir) MUSIC_DIR=$2; shift 2;;
+    --pads) PADS=$2; shift 2;;
     --) shift; while [ $# -gt 0 ]; do WADS+=("$1"); shift; done;;
     -*) echo "unknown option: $1" >&2; exit 1;;
     *) WADS+=("$1"); shift;;
@@ -50,6 +55,18 @@ for w in "${WADS[@]}"; do
   case "$w" in /*) ABS+=("$w");; *) ABS+=("$ROOT/$w");; esac
 done
 command -v java >/dev/null || { echo "java not found: bake needs JDK 21 (tools-wad walk)" >&2; exit 1; }
+# ArenaPad permission gate (Round3): declared pads must pass
+# permissionGate for the personal build or the bake aborts here,
+# before the attract walk and before any bytes reach assets/.
+# No --pads = no pads in pack = gate is a no-op pass. A pad whose
+# verbatim author txt is unhashed (e.g. dwango5-map01 today)
+# denies even the personal bake: fail-closed by design.
+if [ -n "$PADS" ]; then
+  PAD_ARGS=$(printf '%s' "$PADS" | tr ',' ' ')
+  case "$PAD_ARGS" in *[!a-z0-9\ -]*) echo "bad --pads list: $PADS" >&2; exit 1;; esac
+  ./gradlew :tools-wad:run --args="arenapad-gate personal $PAD_ARGS" || {
+    echo "ArenaPad gate denied pads=$PADS; bake aborted, nothing copied" >&2; exit 1; }
+fi
 # IWAD magic gate on the first file; PWAD magic mismatch is a
 # runtime warning (old mods), not a bake failure.
 MAGIC=$(head -c 4 "${ABS[0]}")

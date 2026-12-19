@@ -121,7 +121,10 @@ class RendererTest {
         // assertions above pin the semantics the hashes summarize.
         const val GOLDEN_ROOM = "8115ebec963aca20943c81b4cd9d95280e0f2720e1ad0aa0f4680e039c22c4b5"
         const val GOLDEN_CORRIDOR = "b1badde55a9706735ddb918db4778004cb6a4c59b3bb13998f97d54906ec29af"
-        const val GOLDEN_STEP = "47618dff6b52367141e0e538b14b254fe9e787427b5ca1b1632685cd787bf5e6"
+        // Lane07: re-recorded. Old hash pinned a checker sky: sky selection
+        // checked lump presence, but SKY1 is a TEXTURE1 definition, so
+        // the default sky never resolved. Now the real SKY1 renders.
+        const val GOLDEN_STEP = "03ebf6ed7d630047c6b62386f19fa92f410cd9f835899d98c3cc6f5639719bcb"
     }
 }
 

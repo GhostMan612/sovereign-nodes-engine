@@ -25,8 +25,10 @@ map start:      catalog.assignmentFor(map, classicLump) ->
                 AudioEngine.startDeckMap -> MusicDeckController
                 StartDeck A (MediaPlayerDeck) + StartDeck B
                 (MusicPlayer MUS/MIDI, loop flag honored)
-per tic:        events -> IntensityTracker (pain/kill/director);
-                host awake count -> deckOnTic -> DeckFrame gains;
+per tic:        events -> IntensityTracker (pain/kill/director
+                wave weight/named-elite latch); host
+                deckOnTic(sim) derives awake + authored-boss
+                read-only -> DeckFrame gains;
                 gainA -> MediaPlayer.setVolume, gainB scales the
                 classic render into the existing engine limiter bus
 music lines:    ID24 MusicChange + MUSINFO route by catalog name
@@ -58,6 +60,25 @@ bytes (minSdk 26, API 23+), `prepareAsync`, `isLooping` from the
 deck command, USAGE_GAME/CONTENT_TYPE_MUSIC attributes matching
 the AudioTrack sink, error listener handled (no system dialog).
 No asset file, cache file, SAF, or picker anywhere in the path.
+
+## Director/boss host feed (round 3, lane03)
+
+Hodges is the default (NORMAL, classic at bleed). Classic metal
+punches in only on: a HEAVY Director wave (>=6 spawns inside one
+35-tic window, tranches summed -> HARD immediately; light waves
+keep Hodges unless awake/pain/kill score sustains HARD alone), or
+a boss fight (-> BOSS): an awake monster whose roster definition
+carries `CombatRole.BOSS`, a live Icon spawner, or a named elite
+latched from spawn until slain. Release uses the existing
+hysteresis back to Hodges; assignment ceiling still clamps.
+Tracker resets on map start/stop-all (no latch leaks across
+maps). Awake means alive monster in CHASE/PAIN — `alerted` is
+ambush-heard only and no longer feeds the deck. All integer/
+boolean, no RNG/clock, read-only over sim: deterministic,
+cosmetic only, hash/save/demo untouched (test-proven).
+ASSUMED tuning: heavy threshold 6 (half the Director global
+concurrency cap) and Baron counting as boss-tier via its roster
+BOSS role — both Glenn by-ear calls.
 
 ## Honest bus limitation (this route)
 
@@ -120,8 +141,9 @@ honors play-once (`loopEnabled=false` stops at score end).
   (prototype: deterministic FNV-1a rotation over sorted catalog).
 - Default deck mode per game mode (DUAL assumed; CLASSIC_ONLY /
   HODGES_ONLY available), bleed/slew/threshold tuning by ear.
-- Seam/vista/boss-active signals still have no engine callers
-  (trigger API ready from round 1; Op1 connective data pending).
+- Seam/vista signals still have no engine callers (trigger API
+  ready from round 1; Op1 connective data pending). Boss/heavy
+  feed wired round 3 lane03 (below).
 - ID24 direction-aware lump selection still spec-only (round-1
   SPEC item 1); loop flag + no-restart are now implemented.
 - Device proof owed: MediaPlayerDeck + EngineHost wiring are

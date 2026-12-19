@@ -288,7 +288,7 @@ class GameTest {
         val campaign = GameStateMachine(FrontDoorConfig(FrontDoor.CAMPAIGN, BuildFlavor.PUBLIC))
         assertEquals("NEW GAME", campaign.mainMenuItems.first())
         val engine = GameStateMachine(FrontDoorConfig(FrontDoor.ENGINE, BuildFlavor.PERSONAL))
-        assertEquals("LOAD WAD", engine.mainMenuItems.first())
+        assertEquals("MEGADOOM", engine.mainMenuItems.first())
         val strict = FrontDoorConfig(
             FrontDoor.ENGINE, BuildFlavor.PUBLIC, EngineProfile.VANILLA_STRICT,
             CampaignSettings(CampaignMode.CONTINUOUS),

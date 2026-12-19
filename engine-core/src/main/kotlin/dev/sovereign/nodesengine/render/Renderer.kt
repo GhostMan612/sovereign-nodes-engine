@@ -21,7 +21,8 @@ import kotlin.math.sqrt
 /**
  * Clean-room static software renderer (M1-4/5/6): BSP front-to-back
  * traversal, solid-segment column clipping, drawsegs, visplane
- * floors/ceilings/sky, masked mid-textures, static thing sprites.
+ * floors/ceilings/sky, masked mid-textures, thing sprites (state frame/z from the
+ * simulator render copy; authored maps static frame A).
  * Output is an indexed framebuffer at a parameterized [Viewport]
  * (M11): 320x200 retro reference by default — golden hashes hold —
  * up to widescreen/native-capped modern modes. Focal scales with
@@ -98,7 +99,8 @@ object Renderer {
         64 to "VILE", 66 to "SKEL", 67 to "FATT", 68 to "BSPI", 71 to "PAIN",
         84 to "SSWV", 16 to "CYBR", 7 to "SPID", 72 to "KEEN",
         2001 to "SHOT", 2002 to "MGUN", 2003 to "LAUN", 2004 to "PLAS",
-        2005 to "CSAW", 2006 to "SGN2", 2007 to "BFUG", 2008 to "SHEL",
+        2005 to "CSAW", 82 to "SGN2", 2006 to "BFUG", 2007 to "CLIP",
+        2008 to "SHEL", 8 to "BPAK", 83 to "MEGA", 88 to "BBRN",
         2009 to "ROCK", 2010 to "CELL", 2011 to "STIM", 2012 to "MEDI",
         2013 to "SOUL", 2014 to "BON1", 2015 to "BON2", 2018 to "ARM1",
         2019 to "ARM2", 2022 to "PINV", 2023 to "PSTR", 2024 to "PINS",
@@ -121,6 +123,42 @@ object Renderer {
         // rotation 0 only until a rotation set is authored.
         3113 to "SVUL",
     )
+
+    // Documented animated decoration/pickup prefixes (frame A-D cycle,
+    // rotation 0): bonuses, spheres, powerups, torches, barrel, eye/
+    // skull columns. Cycled from the render tic in drawMaskedAndSprites;
+    // tic 0 = frame A, so static/golden renders are unchanged. A missing
+    // frame lump falls back to frame A (never invisible).
+    private val ANIMATED_PREFIX = setOf(
+        "BON1", "BON2", "SOUL", "MEGA", "PINV", "PSTR", "PINS", "SUIT",
+        "PMAP", "PVIS", "BAR1", "TBLU", "TGRN", "TRED", "CEYE", "FSKU",
+        "CBRA", "ELEC",
+    )
+
+    /**
+     * Default sky texture for a map name (documented episode skies):
+     * Doom E1-E4 -> SKY1-SKY4; Doom II MAP01-11 -> SKY1, MAP12-20 ->
+     * SKY2, MAP21-32 -> SKY3. Null for other names (custom/Sovereign
+     * chapters keep the first-present chain). Caller falls back to the
+     * SKY1..SKY4 chain when the preferred lump is absent (shareware /
+     * PWAD without that sky), so no map loses its sky.
+     */
+    fun skyTextureForMap(mapName: String): String? {
+        val name = mapName.uppercase()
+        Regex("E([1-4])M[1-9]").matchEntire(name)?.let {
+            return "SKY" + it.groupValues[1]
+        }
+        Regex("MAP([0-9]{2})").matchEntire(name)?.let {
+            val n = it.groupValues[1].toInt()
+            return when (n) {
+                in 1..11 -> "SKY1"
+                in 12..20 -> "SKY2"
+                in 21..32 -> "SKY3"
+                else -> null
+            }
+        }
+        return null
+    }
 
     // Cosmetic fire-sky cache (SKYDEFS type 1); keyed by sky name +
     // palette. Never read by playsim; stepping is tic-driven.
@@ -550,10 +588,16 @@ object Renderer {
             // No SKYDEFS = exact M1 sky path (golden frames hold).
             val skyDef = skyDefs?.skyForFlat(plane.flat)
                 ?: plane.skyTexture?.let { skyDefs?.skyNamed(it) }
+            // Episode sky (lane07): the map's own episode sky wins over
+            // first-present, which always picked SKY1 in a full IWAD and
+            // showed the E1 sky on every episode. Transfer/SKYDEFS
+            // skies above still outrank the episode default.
+            val episodeSky = skyTextureForMap(map.name)
             val skyTex = plane.skyTexture?.let { gfx.texture(it) }
                 ?: skyDef?.let { gfx.texture(it.name) }
+                ?: episodeSky?.takeIf { gfx.hasTexture(it) }?.let { gfx.texture(it) }
                 ?: listOf("SKY1", "SKY2", "SKY3", "SKY4")
-                    .firstOrNull { gfx.wad.has(it) }?.let { gfx.texture(it) }
+                    .firstOrNull { gfx.hasTexture(it) }?.let { gfx.texture(it) }
                 ?: Surface.checker("SKY")
             val fire = if (skyDef?.type == 1 && skyDef.firePalette.isNotEmpty()) {
                 fireSkyFor(skyDef.name, skyDef.firePalette, tic / skyDef.fireUpdateTics)
@@ -624,19 +668,32 @@ object Renderer {
             }
             for (thing in map.things) {
                 if (thing.type in setOf(1, 2, 3, 4, 11, 14)) continue
-                val prefix = SPRITE_PREFIX[thing.type] ?: continue
+                val prefix = thing.spritePrefix?.takeIf { it.isNotEmpty() }
+                    ?: SPRITE_PREFIX[thing.type] ?: continue
                 val rx = thing.x - cam.x; val ry = thing.y - cam.y
                 val depth = rx * fwdX + ry * fwdY
                 if (depth < 8.0) continue
                 val lateral = rx * rightX + ry * rightY
                 val rel = ((thing.angle - (cam.angleDegrees + 180.0)) % 360.0 + 360.0) % 360.0
                 val rotation = (rel / 45.0).roundToInt() % 8 + 1
-                val (surface, mirrored) = gfx.sprite(prefix, 'A', rotation) ?: continue
+                // Sprite state (lane07): simulator render copy carries
+                // the animation frame (idle/chase/pain/attack/dead or
+                // exact DEH frame), base z (flyers, lifts, drops) and
+                // full-bright. Authored/static things keep frame A.
+                // Animated decor/pickups cycle A-D from the render tic.
+                val frame = if (thing.spriteFrame == 'A' &&
+                    prefix in ANIMATED_PREFIX && tic > 0
+                ) 'A' + (tic / 8) % 4 else thing.spriteFrame
+                // Missing frame lump -> frame A, never invisible.
+                val (surface, mirrored) = gfx.sprite(prefix, frame, rotation)
+                    ?: gfx.sprite(prefix, 'A', rotation) ?: continue
                 val sector = map.sectorAt(thing.x, thing.y)
-                val floorZ = (sector?.floorHeight ?: 0).toDouble()
+                val floorZ = thing.spriteZ
+                    ?: (sector?.floorHeight ?: 0).toDouble()
                 val light = sector?.lightLevel ?: 255
+                val bright = thing.fullBright
                 drawables += Drawable(depth) {
-                    drawSprite(surface, mirrored, depth, lateral, floorZ, light)
+                    drawSprite(surface, mirrored, depth, lateral, floorZ, light, bright)
                 }
             }
             drawables.sortByDescending { it.depth }
@@ -646,12 +703,13 @@ object Renderer {
         private fun drawSprite(
             surface: Surface, mirrored: Boolean, depth: Double,
             lateral: Double, floorZ: Double, light: Int,
+            fullBright: Boolean = false,
         ) {
             val scale = focal / depth
             val centerX = width / 2 + focal * lateral / depth
             val leftX = centerX - surface.leftOffset * scale
             val topY = horizon - (floorZ + surface.topOffset - eyeZ) * scale
-            val shade = shadeIndex(light, depth)
+            val shade = if (fullBright) 0 else shadeIndex(light, depth)
             val xStart = max(floor(leftX).toInt(), 0)
             val xEnd = min((leftX + surface.width * scale).roundToInt() - 1, width - 1)
             for (x in xStart..xEnd) {
