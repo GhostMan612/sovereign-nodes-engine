@@ -1,0 +1,7 @@
+wad_a,wad_b,common_names,only_a,only_b,header_identical,post_structure_identical,sprites_with_any_pixel_index_diff,pixel_index_agreement_pct
+DOOM.WAD,DOOM2.WAD,764,0,617,759,763,5,99.971
+DOOM.WAD,PLUTONIA.WAD,764,0,617,759,761,6,99.971
+DOOM.WAD,TNT.WAD,764,0,617,759,761,6,99.971
+DOOM2.WAD,PLUTONIA.WAD,1381,0,0,1381,1378,3,100.0
+DOOM2.WAD,TNT.WAD,1381,0,0,1381,1378,3,100.0
+PLUTONIA.WAD,TNT.WAD,1381,0,0,1381,1381,0,100.0

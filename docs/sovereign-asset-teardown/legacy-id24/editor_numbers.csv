@@ -1,0 +1,51 @@
+editor_number,thing_index,label,initial_frame,sprite_prefix,placed_in_id1_maps,in_id1_res_dehacked
+3007,151,Ghoul,1142,GHUL,373,yes
+3008,152,Banshee,1173,BSHE,122,yes
+3009,153,Mindweaver,1203,CSPI,53,yes
+3010,154,Shocktrooper,1240,PPOS,190,yes
+3011,155,Vassago,1294,VASS,294,yes
+3012,156,Tyrant,1374,CYB2,7,yes
+3013,157,Tyrant (Boss 1,1374,CYB2,1,yes
+3014,158,Tyrant (Boss 2,1374,CYB2,24,yes
+3100,166,Stalagmite (gray,1115,vanilla sprite #95,42,yes
+3101,167,Large corpse pile,1100,POL7,27,yes
+3102,168,Human BBQ 1,1101,HBBQ,14,yes
+3103,169,Human BBQ 2,1104,HBB2,18,yes
+3104,170,"Hanging victim, both legs",1107,GOR6,48,yes
+3105,171,"Hanging victim, both legs (blocking",1107,GOR6,3,yes
+3106,172,"Hanging victim, crucified",1108,GOR7,12,yes
+3107,173,"Hanging victim, crucified (blocking",1108,GOR7,2,yes
+3108,174,"Hanging victim, arms bound",1109,GOR8,24,yes
+3109,175,"Hanging victim, arms bound (blocking",1109,GOR8,3,yes
+3110,176,Hanging baron of hell,1110,GORA,42,yes
+3111,177,Hanging baron of hell (blocking,1110,GORA,1,yes
+3112,178,"Hanging victim, chained",1111,HDB7,3,yes
+3113,179,"Hanging victim, chained (blocking",1111,HDB7,2,yes
+3114,180,"Hanging torso, chained",1112,HDB8,3,yes
+3115,181,"Hanging torso, chained (blocking",1112,HDB8,1,yes
+3116,182,Skull pole trio,1113,POLA,55,yes
+3117,183,Skull gibs,1114,POB6,59,yes
+3118,184,"Bush, short",1116,BSH1,1,yes
+3119,185,"Bush, short burned 1",1117,BSH1,1,yes
+3120,186,"Bush, short burned 2",1118,BSH1,1,yes
+3121,187,"Bush, tall",1119,BSH2,5,yes
+3122,188,"Bush, tall burned 1",1120,BSH2,1,yes
+3123,189,"Bush, tall burned 2",1121,BSH2,1,yes
+3124,190,Cave rock column,1122,STMI,6,yes
+3125,191,"Cave stalagmite, large",1123,STG1,3,yes
+3126,192,"Cave stalagmite, medium",1124,STG2,1,yes
+3127,193,"Cave stalagmite, small",1125,STG3,1,yes
+3128,194,"Cave stalactite, large",1126,STC1,11,yes
+3129,195,"Cave stalactite, large (blocking",1126,STC1,1,yes
+3130,196,"Cave stalactite, medium",1127,STC2,35,yes
+3131,197,"Cave stalactite, medium (blocking",1127,STC2,1,yes
+3132,198,"Cave stalactite, small",1128,STC3,12,yes
+3133,199,"Cave stalactite, small (blocking",1128,STC3,1,yes
+3134,200,Office chair,1129,CHR1,17,yes
+3135,201,Office lamp (breakable,1130,LAMP,28,yes
+3137,203,Ceiling lamp,1135,TLP6,14,yes
+3138,204,Candelabra (short,1136,CBR2,94,yes
+3139,205,Ambient Klaxon,1137,"(vanilla frame, not redefined)",5,yes
+3140,206,Ambient Portal Open,1137,"(vanilla frame, not redefined)",2,yes
+3141,207,Ambient Portal Loop,1137,"(vanilla frame, not redefined)",5,yes
+3142,208,Ambient Portal Close,1137,"(vanilla frame, not redefined)",2,yes

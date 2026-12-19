@@ -1,0 +1,5 @@
+wad,opaque_pixels,distinct_palette_indices_used,indices_never_used_in_sprites,top10_index_share_pct,index0_share_pct,index255_share_pct
+DOOM.WAD,1661697,254,2,21.28,2.254,0.0
+DOOM2.WAD,2750790,254,2,18.68,2.227,0.0
+PLUTONIA.WAD,2750790,253,3,18.68,2.227,0.0
+TNT.WAD,2750790,253,3,18.68,2.227,0.0

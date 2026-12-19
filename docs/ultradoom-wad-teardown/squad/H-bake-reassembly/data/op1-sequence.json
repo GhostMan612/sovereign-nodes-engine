@@ -1,0 +1,165 @@
+{
+ "schema": 1,
+ "operationId": "op1.phobos-incursion",
+ "title": "Operation 1: Phobos Incursion",
+ "entryMap": "E1M1",
+ "finaleMap": "E1M5",
+ "nextOperationEntry": "E1M6",
+ "bakedIn": true,
+ "pickerSurface": false,
+ "sequence": [
+  {
+   "position": 0,
+   "map": "E1M1",
+   "name": "Hangar",
+   "musicLump": "D_E1M1",
+   "secret": false,
+   "role": "opener",
+   "exits": {
+    "normal": "E1M2"
+   },
+   "aggregate": {
+    "sectors": 88,
+    "linedefs": 486,
+    "sidedefs": 666,
+    "vertexes": 470,
+    "things": 143,
+    "secrets": 3,
+    "monsters_hard": 29,
+    "monster_hp_hard": 900,
+    "health_points_placed": 98,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   }
+  },
+  {
+   "position": 1,
+   "map": "E1M2",
+   "name": "Nuclear Plant",
+   "musicLump": "D_E1M2",
+   "secret": false,
+   "role": "mission",
+   "exits": {
+    "normal": "E1M3"
+   },
+   "aggregate": {
+    "sectors": 200,
+    "linedefs": 1033,
+    "sidedefs": 1323,
+    "vertexes": 942,
+    "things": 262,
+    "secrets": 6,
+    "monsters_hard": 79,
+    "monster_hp_hard": 2380,
+    "health_points_placed": 456,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   }
+  },
+  {
+   "position": 2,
+   "map": "E1M3",
+   "name": "Toxin Refinery",
+   "musicLump": "D_E1M3",
+   "secret": false,
+   "role": "mission",
+   "exits": {
+    "normal": "E1M4",
+    "secret": "E1M9"
+   },
+   "aggregate": {
+    "sectors": 177,
+    "linedefs": 1026,
+    "sidedefs": 1326,
+    "vertexes": 946,
+    "things": 380,
+    "secrets": 7,
+    "monsters_hard": 131,
+    "monster_hp_hard": 6140,
+    "health_points_placed": 763,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 1,
+    "player_starts": 4
+   }
+  },
+  {
+   "position": 3,
+   "map": "E1M9",
+   "name": "Military Base",
+   "musicLump": "D_E1M9",
+   "secret": true,
+   "role": "secret-branch",
+   "exits": {
+    "normal": "E1M4"
+   },
+   "aggregate": {
+    "sectors": 147,
+    "linedefs": 653,
+    "sidedefs": 902,
+    "vertexes": 581,
+    "things": 237,
+    "secrets": 2,
+    "monsters_hard": 103,
+    "monster_hp_hard": 7720,
+    "health_points_placed": 226,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   }
+  },
+  {
+   "position": 4,
+   "map": "E1M4",
+   "name": "Command Control",
+   "musicLump": "D_E1M4",
+   "secret": false,
+   "role": "mission",
+   "exits": {
+    "normal": "E1M5"
+   },
+   "aggregate": {
+    "sectors": 139,
+    "linedefs": 830,
+    "sidedefs": 1054,
+    "vertexes": 780,
+    "things": 254,
+    "secrets": 3,
+    "monsters_hard": 85,
+    "monster_hp_hard": 4730,
+    "health_points_placed": 345,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   }
+  },
+  {
+   "position": 5,
+   "map": "E1M5",
+   "name": "Phobos Lab",
+   "musicLump": "D_E1M5",
+   "secret": false,
+   "role": "finale",
+   "exits": {
+    "normal": "E1M6",
+    "operationBoundary": true
+   },
+   "aggregate": {
+    "sectors": 143,
+    "linedefs": 825,
+    "sidedefs": 1053,
+    "vertexes": 746,
+    "things": 293,
+    "secrets": 9,
+    "monsters_hard": 131,
+    "monster_hp_hard": 7700,
+    "health_points_placed": 576,
+    "exit_normal_lines": 1,
+    "exit_secret_lines": 0,
+    "player_starts": 4
+   }
+  }
+ ],
+ "branchRule": "E1M3 secret exit enters E1M9, whose normal exit rejoins at E1M4; E1M3 normal exit skips E1M9 straight to E1M4. Undiscovered secret never blocks the Operation."
+}

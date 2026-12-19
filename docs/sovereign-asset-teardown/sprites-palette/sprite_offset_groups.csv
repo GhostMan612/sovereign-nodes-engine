@@ -1,0 +1,13 @@
+wad,group,sprites,width_median,height_median,left_median,top_median
+DOOM.WAD,negative_offset,39,87,75,-112,-97
+DOOM.WAD,nonnegative_offset,725,44,54,21,51
+DOOM.WAD,top_gt_height,100,43.5,36.0,20.0,45.5
+DOOM2.WAD,negative_offset,50,85.5,74.0,-112.0,-95.0
+DOOM2.WAD,nonnegative_offset,1331,50,57,24,55
+DOOM2.WAD,top_gt_height,154,48.0,51.0,23.0,57.5
+PLUTONIA.WAD,negative_offset,50,85.5,74.0,-112.0,-95.0
+PLUTONIA.WAD,nonnegative_offset,1331,50,57,24,55
+PLUTONIA.WAD,top_gt_height,154,48.0,51.0,23.0,57.5
+TNT.WAD,negative_offset,50,85.5,74.0,-112.0,-95.0
+TNT.WAD,nonnegative_offset,1331,50,57,24,55
+TNT.WAD,top_gt_height,154,48.0,51.0,23.0,57.5

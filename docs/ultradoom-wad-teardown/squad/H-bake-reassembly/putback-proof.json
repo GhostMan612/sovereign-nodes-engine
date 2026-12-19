@@ -1,0 +1,106 @@
+{
+ "packId": "ultradoom.op1.phobos-incursion",
+ "packHash": "2507ac2c85a06f449775f658198456ddd93e4fca0da5d78d739335aa5ee36fc1",
+ "source": {
+  "bytes": 12408292,
+  "md5": "c4fe9fd920207691a9f493668e0a2083",
+  "sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f",
+  "edition": "Ultimate Doom v1.9ud",
+  "lumps": 2306
+ },
+ "op1Wad": {
+  "bytes": 547421,
+  "sha256": "0146fe18129721cf83b239b84603ffc225c1c51c3954554be14bc013b21f5569",
+  "lumps": 71,
+  "mapOrder": [
+   "E1M1",
+   "E1M2",
+   "E1M3",
+   "E1M9",
+   "E1M4",
+   "E1M5"
+  ],
+  "dataLumps": [
+   "CHKPT",
+   "CORPSE",
+   "DIRECTOR",
+   "OP1SEQ",
+   "SEAMTRN"
+  ]
+ },
+ "putBack": "every OP1.WAD map lump sha256 == source lump sha256 (manifest op1Maps) and record counts == census aggregate; verified by verify_pack.py against the pack on disk",
+ "totals": {
+  "sectors": 894,
+  "linedefs": 4853,
+  "things": 1569,
+  "secrets": 30,
+  "monstersHard": 558,
+  "monsterHpHard": 29570,
+  "healthPlaced": 2464
+ },
+ "entries": [
+  {
+   "id": "chapter.ultimate",
+   "kind": "iwad",
+   "file": "DOOM.WAD",
+   "bytes": 12408292,
+   "sha256": "6fdf361847b46228cfebd9f3af09cd844282ac75f3edbb61ca4cb27103ce2e7f"
+  },
+  {
+   "id": "data.HANDOFF",
+   "kind": "tool",
+   "file": "HANDOFF.md",
+   "bytes": 3916,
+   "sha256": "a839e00685ac434d36a65a1a7c7ad3078936853f8857ac8d32ce64f56c931830"
+  },
+  {
+   "id": "operation.op1-overlay",
+   "kind": "pwad-overlay",
+   "file": "OP1.WAD",
+   "bytes": 547421,
+   "sha256": "0146fe18129721cf83b239b84603ffc225c1c51c3954554be14bc013b21f5569"
+  },
+  {
+   "id": "data.checkpoint",
+   "kind": "data",
+   "file": "data/checkpoint.json",
+   "bytes": 820,
+   "sha256": "05608184359b58fc3b9f295f3392f207a9cb4d94524f094e58802ffce8b61d05"
+  },
+  {
+   "id": "data.corpse",
+   "kind": "data",
+   "file": "data/corpse.json",
+   "bytes": 733,
+   "sha256": "976cb6e19ce1e0af0767b4c08fe43226e59f6f8082b91fde2105a144ad2fd082"
+  },
+  {
+   "id": "data.director",
+   "kind": "data",
+   "file": "data/director.json",
+   "bytes": 1877,
+   "sha256": "8d8ee8b46151ded42d7839a750a6d1c61d7af9b3862e77d6ca49378266a8ca35"
+  },
+  {
+   "id": "data.op1-sequence",
+   "kind": "data",
+   "file": "data/op1-sequence.json",
+   "bytes": 3413,
+   "sha256": "d203df0f538ec35b6531c02f2395e729600e16e8406e978bfdbd13513e44face"
+  },
+  {
+   "id": "data.seam-transit",
+   "kind": "data",
+   "file": "data/seam-transit.json",
+   "bytes": 4888,
+   "sha256": "02c1e85dab40e73d342a85017e299bd37210ed8d8c72908653e6ab96496187e8"
+  },
+  {
+   "id": "data.verify_pack",
+   "kind": "tool",
+   "file": "verify_pack.py",
+   "bytes": 9976,
+   "sha256": "5e0cae95529d6859537a9045865780fd5b0f5fd05c7f06c52e14417d9e420e5e"
+  }
+ ]
+}

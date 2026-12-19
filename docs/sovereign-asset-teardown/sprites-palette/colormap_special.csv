@@ -1,0 +1,9 @@
+wad,map,colormap_bytes,maps,remainder_bytes,sha256_16,light_maps_mean_lum_monotonic_violations,output_lum_vs_input_corr,distinct_outputs,grayscale_output_slots,note
+DOOM.WAD,32,8704,34,0,ec7ac65a637e8a0d,0,-0.995,39,256,negative corr = inverted luminance (invuln-style)
+DOOM.WAD,33,8704,34,0,ec7ac65a637e8a0d,0,0.0,1,256,negative corr = inverted luminance (invuln-style)
+DOOM2.WAD,32,8704,34,0,ec7ac65a637e8a0d,0,-0.995,39,256,negative corr = inverted luminance (invuln-style)
+DOOM2.WAD,33,8704,34,0,ec7ac65a637e8a0d,0,0.0,1,256,negative corr = inverted luminance (invuln-style)
+PLUTONIA.WAD,32,8704,34,0,ec7ac65a637e8a0d,0,-0.995,39,256,negative corr = inverted luminance (invuln-style)
+PLUTONIA.WAD,33,8704,34,0,ec7ac65a637e8a0d,0,0.0,1,256,negative corr = inverted luminance (invuln-style)
+TNT.WAD,32,8704,34,0,ec7ac65a637e8a0d,0,-0.995,39,256,negative corr = inverted luminance (invuln-style)
+TNT.WAD,33,8704,34,0,ec7ac65a637e8a0d,0,0.0,1,256,negative corr = inverted luminance (invuln-style)

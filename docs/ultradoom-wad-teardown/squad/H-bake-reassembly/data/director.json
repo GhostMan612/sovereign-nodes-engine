@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "operationId": "op1.phobos-incursion",
+ "kept": true,
+ "classicMode": "off",
+ "rules": [
+  "natural anchors only, never line-of-sight, never <192u",
+  "never in seam chambers or on key tiles",
+  "era pool: Doom I roster only (no plasma/BFG/cells in Op1)",
+  "budget sub-linear in player power; unspent budget logs, map does not bend",
+  "counter-composition, never immunity"
+ ],
+ "capsStatus": "alive caps assumed (grammar DW-06 v2 band 10->16 finale); hitscan sub-cap <= 1/3 alive; wave HP cap assumed 25% of placed hard HP per map, retune on playtest telemetry",
+ "maps": [
+  {
+   "map": "E1M1",
+   "position": 0,
+   "placedHardMonsters": 29,
+   "placedHardHp": 900,
+   "placedHealth": 98,
+   "hpPerPlacedHealth": 9.18,
+   "waveHpCap": 225,
+   "aliveCap": 10,
+   "hitscanCap": 3
+  },
+  {
+   "map": "E1M2",
+   "position": 1,
+   "placedHardMonsters": 79,
+   "placedHardHp": 2380,
+   "placedHealth": 456,
+   "hpPerPlacedHealth": 5.22,
+   "waveHpCap": 595,
+   "aliveCap": 11,
+   "hitscanCap": 3
+  },
+  {
+   "map": "E1M3",
+   "position": 2,
+   "placedHardMonsters": 131,
+   "placedHardHp": 6140,
+   "placedHealth": 763,
+   "hpPerPlacedHealth": 8.05,
+   "waveHpCap": 1535,
+   "aliveCap": 13,
+   "hitscanCap": 4
+  },
+  {
+   "map": "E1M9",
+   "position": 3,
+   "placedHardMonsters": 103,
+   "placedHardHp": 7720,
+   "placedHealth": 226,
+   "hpPerPlacedHealth": 34.16,
+   "waveHpCap": 1930,
+   "aliveCap": 14,
+   "hitscanCap": 4
+  },
+  {
+   "map": "E1M4",
+   "position": 4,
+   "placedHardMonsters": 85,
+   "placedHardHp": 4730,
+   "placedHealth": 345,
+   "hpPerPlacedHealth": 13.71,
+   "waveHpCap": 1182,
+   "aliveCap": 14,
+   "hitscanCap": 4
+  },
+  {
+   "map": "E1M5",
+   "position": 5,
+   "placedHardMonsters": 131,
+   "placedHardHp": 7700,
+   "placedHealth": 576,
+   "hpPerPlacedHealth": 13.37,
+   "waveHpCap": 1925,
+   "aliveCap": 16,
+   "hitscanCap": 5
+  }
+ ]
+}

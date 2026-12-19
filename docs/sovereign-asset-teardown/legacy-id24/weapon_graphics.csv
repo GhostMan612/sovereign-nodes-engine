@@ -1,0 +1,18 @@
+weapon_slot,label,frames,carousel_icon,ammo_per_shot
+5,Incinerator,"Bobbing frame=1402(FLMG) Deselect frame=1404(FLMG) Firing frame=1414((vanilla frame, not redefined)) Select frame=1403(FLMG) Shooting frame=1405(FLMF)",SMFLAM,(default)
+6,Heatwave Generator,"Bobbing frame=1451(HETG) Deselect frame=1453(HETG) Firing frame=1549((vanilla frame, not redefined)) Select frame=1452(HETG) Shooting frame=1454(HETG)",SMHEAT,10
+,FLMG — Incinerator view (idle/bob),"3 lumps, frames ABC, 93x70..97x72",,
+,FLMF — Incinerator view (fire),"2 lumps, frames AB, 93x89..97x99",,
+,IFLM — Incinerator flame projectile,"16 lumps, frames ABCDEFGHIJKLMNOP, 12x12..45x78",,
+,HETG — Calamity Blade view (idle/bob),"5 lumps, frames ABCDE, 187x76..298x107",,
+,HETF — Calamity Blade view (fire),"2 lumps, frames AB, 228x113..299x128",,
+,HETC — Calamity Blade charge/sequence frames,"20 lumps, frames ABCDEFGHIJKLMNOPQRST, 188x44..188x44",,
+,HETB — Calamity Blade ripper projectile,"9 lumps, frames ABCDEFGHI, 18x24..69x104",,
+,"PLAS — Incinerator pickup (vanilla PLAS prefix, frame B)","1 lumps, frames B, 49x19..49x19",,
+,"BFUG — Calamity Blade pickup (vanilla BFUG prefix, frame B)","1 lumps, frames B, 64x17..64x17",,
+,"CELL — Fuel can pickup (vanilla CELL prefix, frame B)","1 lumps, frames B, 15x14..15x14",,
+,"CELP — Fuel tank pickup (vanilla CELP prefix, frame B)","1 lumps, frames B, 18x21..18x21",,
+,SMFLAM0 carousel icon,"44x18, 933 bytes",SMFLAM0,
+,SMFLAM1 carousel icon,"44x18, 933 bytes",SMFLAM1,
+,SMHEAT0 carousel icon,"56x18, 1257 bytes",SMHEAT0,
+,SMHEAT1 carousel icon,"56x18, 1257 bytes",SMHEAT1,

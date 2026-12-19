@@ -1,0 +1,21 @@
+metric,value,detail
+texture_definitions_id1,1832,TEXTURE1=481 TEXTURE2=1351 distinct_names=1831
+texture_definitions_doom2,428,TEXTURE1 only
+textures_only_in_id1,1403,
+textures_only_in_doom2,0,
+textures_common,428,
+common_identical_composition,419,same dims + same patch list/offsets
+common_differing_composition,9,SW1BRN1 SW1STARG SW1STON2 SW1STONE SW2BRN1 SW2STARG SW2STON2 SW2STONE TEKWALL4
+duplicate_texture_names_id1,1,ALLBLACK(64x128/128x128)
+pnames_id1,1792,doom2=469
+patch_references_total,5657,distinct_referenced=1792
+referenced_patches_in_id1_PP,1325,
+referenced_patches_only_in_doom2_P,467,inherited from IWAD at load
+referenced_patches_in_neither,0,
+id1_PP_patches_not_in_pnames,64,DOOR13_2 DOOR6_6 MWALL4_4 MWALL4_6 PI16A0 PI17A0 PI18A0 PI21A0 PI22A0 PI24A0 PI25A0 PI27A0 ...
+textures_wider_than_256,10,GRAYLONG 1024x128/43p GRAYROT6 512x128/34p PLANET2 512x72/24p SKYA2 1024x128/4p ZZZGATE1 512x512/1p ZZZGATE2 512x512/1p ZZZGATE3 512x512/1p ZZZGATE4 512x512/1p ZZZMILL2 512x64/1p ZZZMILL4 512x64/1p
+textures_taller_than_128,48,max 1024x512
+distinct_textures_used_in_id1_maps,948,new=714 vanilla_named=234 undefined=0
+distinct_flats_used_in_id1_maps,231,supplied_by_id1=130 inherited_or_sky=101
+animated_sequences,49,"flat=18 texture=31 speeds={8: 45, 32: 3, 4: 1}"
+switch_pairs,85,"episodes={1: 38, 2: 27, 3: 20}"
