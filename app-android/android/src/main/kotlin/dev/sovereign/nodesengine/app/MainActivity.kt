@@ -228,7 +228,7 @@ class MainActivity : ComponentActivity() {
                 "Run scripts/bake-pack.sh (single pack) or " +
                 "scripts/bake-megadoom.sh (catalog) on the laptop."
         }
-        loadDemoSettings()
+        loadDemoSettings(host)
         if (fatal == null) {
             focusGranted = audioFocus?.request() == true
             host.audioSink.start()
@@ -394,7 +394,7 @@ class InputState {
     }
 }
 
-private fun MainActivity.loadDemoSettings() {
+private fun MainActivity.loadDemoSettings(host: EngineHost) {
     runBlocking {
         val prefs = dataStore.data.first()
         host.applyDemoSettings(DemoSettings(

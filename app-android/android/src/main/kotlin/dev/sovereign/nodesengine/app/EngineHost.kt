@@ -456,9 +456,8 @@ class EngineHost(
         commitSimulator(candidate)
         seam = prepared.seam
         refreshSlotLabels()
-        status = if (prepared.seam != null)
-            "Loaded seam ${prepared.seam.fromMap} -> ${prepared.seam.toMap}"
-        else "Loaded ${save.mapName}"
+        status = prepared.seam?.let { "Loaded seam ${it.fromMap} -> ${it.toMap}" }
+            ?: "Loaded ${save.mapName}"
         return status
     }
 

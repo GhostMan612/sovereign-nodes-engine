@@ -2,6 +2,9 @@
 
 Store test plans and curated reports here; raw logs and binaries remain local/ignored. Each result must specify hardware, OS, source commit, command, settings, actual output and reproducibility limits.
 
+**License:** Proprietary. Copyright (c) 2026 Toxic Creationz. All rights reserved.
+See [LICENSE](LICENSE) for scope and third-party exclusions.
+
 ## Phase 01 — M0 (pure-Kotlin Doom engine, clean-room)
 
 Glenn authorized Phase 01 on 13 Dec 2026: a pure-Kotlin, ID24-native
@@ -138,9 +141,10 @@ acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
 ## Swarm rounds R1–R6 (18–19 Dec 2026) — current state
-Six swarm rounds integrated on draft PR #11 (no CI, unmerged;
-merge blocked under the standing green-CI rule absent Glenn's
-named no-CI exception). R6 base `af0ebb7` (QA record naming R5
+Six swarm rounds integrated on draft PR #11. WO-R3 requires all four
+GitHub Actions jobs green on its final head before merge. See the
+[current decision queue](docs/phase01/swarm-r6-2026-12-19/DECISION-QUEUE.md).
+R6 base `af0ebb7` (QA record naming R5
 integration `8dfa96d`, suite 506/506); R6 integrates the R5
 flag-skipped MegaDooM lane (spec eval-injection fix + headless
 Freedoom bake proof) plus Swarm B lanes 01–08 (UD02 "Second Bell"
@@ -157,8 +161,9 @@ limiter last; device UNTESTED), GothicDM arena MAP05/host MAP24
 gate-denied as shipped, stitch E2M1–E2M4, Greenwar2 pad. BYO/SAF
 dead branch removed R4 (grep-verified; personal baked build
 straight to menu is the only path; no WAD/music/pack payload in
-git). Android compile/APK/device **UNTESTED** (no SDK on VM):
-laptop Freedoom bake → `assemblePersonalDebug` → BLU B160V +
-Moto G acceptance, then official-WAD bake. Status/decision
+git). The R6 VM had no SDK. The `android-compile` job checks the
+personal Android shell and the missing-pack guard. Device acceptance
+requires a signed personal release: BLU B160V with Freedoom1,
+then BLU with OP1 after Phase A passes, then Moto G 2025. Status/decision
 queue: `docs/phase01/swarm-r6-2026-12-19/`; QA record:
 `docs/qa/runs/2026-12-19_swarm-r6.json`.

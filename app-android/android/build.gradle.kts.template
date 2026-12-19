@@ -1,10 +1,12 @@
+import java.security.MessageDigest
+
 // M4-8 Android module build (template: rename to build.gradle.kts and
 // switch settings.gradle.kts app-android include when building with an
 // Android SDK; the VM JVM placeholder build must not see AGP).
 // See docs/phase01/ANDROID-LAPTOP-LEG.md for exact steps.
 plugins {
-    id("com.android.application") version "8.7.3"
-    id("org.jetbrains.kotlin.android") version "2.2.10"
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
 
@@ -96,7 +98,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.runtime:runtime")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.datastore:datastore-preferences:1.1.2")
 }
 
@@ -124,7 +126,7 @@ val verifyPersonalPack = tasks.register("verifyPersonalPack") {
             val objects = Regex("\\{[^{}]*\"name\"[^{}]*}").findAll(json)
                 .map { it.value }.toList()
             check(objects.isNotEmpty()) { "$label: manifest lists no files" }
-            val md = java.security.MessageDigest.getInstance("SHA-256")
+            val md = MessageDigest.getInstance("SHA-256")
             val listed = mutableSetOf<String>()
             var iwads = 0
             var firstWadRole: String? = null
@@ -233,5 +235,14 @@ val verifyPersonalPack = tasks.register("verifyPersonalPack") {
         }
     }
 }
-tasks.matching { it.name.contains("Personal") && (it.name.contains("assemble") || it.name.contains("bundle") || it.name.contains("install") || it.name.contains("package")) }
-    .configureEach { dependsOn(verifyPersonalPack) }
+// packagePersonal*Resources generates R for compilation, not a distributable.
+// Check the pack before merging assets and before every APK/AAB/install path.
+tasks.matching {
+    val name = it.name
+    name.contains("Personal") && (
+        name.startsWith("assemble") || name.startsWith("bundle") ||
+        name.startsWith("install") ||
+        (name.startsWith("merge") && name.endsWith("Assets")) ||
+        (name.startsWith("package") && !name.endsWith("Resources"))
+    )
+}.configureEach { dependsOn(verifyPersonalPack) }
