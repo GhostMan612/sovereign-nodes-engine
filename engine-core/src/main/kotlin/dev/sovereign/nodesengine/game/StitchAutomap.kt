@@ -235,6 +235,25 @@ class StitchAutomapBinding(
             )
         }
 
+        /** E2M1+E2M2+E2M3+E2M4 (Round 5 lane 05): first four-origin
+         *  cluster, three internal graft seams. Fresh [MaskState]
+         *  per cluster is the caller's bridge-break contract (see
+         *  [E2M1E2M4Cluster]); computer-map placement is UNVERIFIED
+         *  in the census, so scoping rides on pickup origin only. */
+        fun forE2M1E2M4(
+            e2m1: MapData,
+            e2m2: MapData,
+            e2m3: MapData,
+            e2m4: MapData,
+            seamLines: List<TaggedLine> = emptyList(),
+            seamApproachSectors: Map<Int, Set<String>> = emptyMap(),
+            state: MaskState = MaskState(),
+        ): StitchAutomapBinding = forOrigins(
+            listOf("E2M1" to e2m1, "E2M2" to e2m2, "E2M3" to e2m3, "E2M4" to e2m4),
+            E2M1E2M4Cluster.internalSeams.map { it.id }.toSet(),
+            seamLines, seamApproachSectors, state,
+        )
+
         /** Shared two-origin shelf-pack factory (integrator, R3:
          *  lane02 wiring + lane04 cluster must not fork). Second
          *  origin line/sector indices offset past the first. */
@@ -247,29 +266,59 @@ class StitchAutomapBinding(
             seamLines: List<TaggedLine> = emptyList(),
             seamApproachSectors: Map<Int, Set<String>> = emptyMap(),
             state: MaskState = MaskState(),
+        ): StitchAutomapBinding = forOrigins(
+            listOf(firstId to first, secondId to second),
+            setOf(internalSeamId), seamLines, seamApproachSectors, state,
+        )
+
+        /** N-origin shelf-pack factory (Round 5 lane 05, generalises
+         *  [forCluster]): origins packed in list order, each origin's
+         *  line/sector indices offset past all previous origins, so
+         *  secret ids stay namespaced by origin even where sector
+         *  indices collide. [seamLines] are the internal grafts'
+         *  connector lines; each must be tagged seam=true with one
+         *  of [internalSeamIds] at its merged-lump index -- a seam
+         *  line naming any other seam (entry/exit/foreign) is a
+         *  bake bug and is refused, never silently bound. Census
+         *  counts are bake facts asserted by the integrator, not
+         *  re-required here, so synthetic fixtures bind identically. */
+        fun forOrigins(
+            origins: List<Pair<String, MapData>>,
+            internalSeamIds: Set<String>,
+            seamLines: List<TaggedLine> = emptyList(),
+            seamApproachSectors: Map<Int, Set<String>> = emptyMap(),
+            state: MaskState = MaskState(),
         ): StitchAutomapBinding {
-            require(firstId.isNotBlank() && secondId.isNotBlank() && firstId != secondId) {
-                "cluster origins must be distinct non-blank ids"
+            require(origins.isNotEmpty()) { "cluster needs at least one origin" }
+            require(origins.all { it.first.isNotBlank() }) {
+                "cluster origin ids must be non-blank"
             }
-            require(seamLines.all { it.seam && it.origin == internalSeamId }) {
-                "seam lines must be tagged seam=true, origin=$internalSeamId"
+            require(origins.distinctBy { it.first }.size == origins.size) {
+                "cluster origins must be distinct ids"
             }
-            val lineOffset = first.linedefs.size
-            val sectorOffset = first.sectors.size
+            require(seamLines.all { it.seam && it.origin in internalSeamIds }) {
+                "seam lines must be tagged seam=true, origin in $internalSeamIds"
+            }
             val sectorOrigins = HashMap<Int, String>()
-            first.sectors.indices.forEach { sectorOrigins[it] = firstId }
-            second.sectors.indices.forEach { sectorOrigins[sectorOffset + it] = secondId }
             val secretSectors = HashMap<Int, String>()
-            first.sectors.forEachIndexed { i, s ->
-                if (s.special == 9) secretSectors[i] = "$firstId:S$i"
-            }
-            second.sectors.forEachIndexed { i, s ->
-                if (s.special == 9) secretSectors[sectorOffset + i] = "$secondId:S$i"
+            val lines = mutableListOf<TaggedLine>()
+            var lineOffset = 0
+            var sectorOffset = 0
+            for ((originId, map) in origins) {
+                map.sectors.indices.forEach {
+                    sectorOrigins[sectorOffset + it] = originId
+                }
+                map.sectors.forEachIndexed { i, s ->
+                    if (s.special == 9) {
+                        secretSectors[sectorOffset + i] = "$originId:S$i"
+                    }
+                }
+                lines += StitchMask.tagOrigin(map, originId, indexOffset = lineOffset)
+                lineOffset += map.linedefs.size
+                sectorOffset += map.sectors.size
             }
             return StitchAutomapBinding(
-                lines = StitchMask.tagOrigin(first, firstId) +
-                    StitchMask.tagOrigin(second, secondId, indexOffset = lineOffset) +
-                    seamLines,
+                lines = lines + seamLines,
                 state = state,
                 sectorOrigins = sectorOrigins,
                 secretSectors = secretSectors,

@@ -43,3 +43,35 @@ verdict (exit code matches). Extras, symlinks, duplicate/traversing paths,
 and tampered manifests fail closed.
 
 Tests: `python3 -m unittest discover -s tools/qa -v`
+
+## REVIEW-PACKET (R5 lane07, from the R4 review RSI)
+
+The R4 independent reviewer hand-derived ~10 checks (diff shape, per-lane
+patch coverage, @Test delta, BYO/payload grep, suite split, QA-validator
+result, Drive verify). The integrator now emits those derivations as a
+machine-readable packet at integration time, and the reviewer verifies
+against the packet instead of re-deriving:
+
+```
+python3 tools/qa/review_packet.py generate --repo . \
+  --base <base-sha> --head <integration-sha> [--qa-head <qa-sha>] \
+  --lanes-dir ~/workspace/swarm-r<N> \
+  --qa-json docs/qa/runs/<file>.json \
+  --suite-log core=<test.log> --suite-log tools-wad=<tools-test.log> \
+  --drive-log <drive-verify-log.json> --round swarm-r<N> \
+  --out REVIEW-PACKET.json
+python3 tools/qa/review_packet.py validate REVIEW-PACKET.json \
+  --repo . --lanes-dir ~/workspace/swarm-r<N> --strict   # reviewer gate
+```
+
+Schema: `tools/qa/review-packet.schema.json`. The validator re-derives
+every git-backed field from the repo, so a stale/hand-edited packet
+fails even with a recomputed `packet_sha256`; missing evidence sources
+are recorded `unverified` (never invented) and shrink the packet's
+`review_plan.reduction_pct` honestly. Remaining manual work is semantic
+judgment on the supplied lane-overlap matrix plus an optional suite
+re-run spot check. Metric: manual derivations vs the 10-item R4
+baseline, target >=50% fewer with zero missed claims (every baseline
+item is automated-and-reverified or explicitly listed manual).
+Counting rules are stated in-packet (`test_annotations.counting_rule`,
+`production_sources.*.counting_rule`).

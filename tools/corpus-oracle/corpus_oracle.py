@@ -326,6 +326,35 @@ def validate_manifest(m):
                     errs.append(f"{eid}: {u.get('filename')} acquisition "
                                 "needs fallback_decision (denominator "
                                 "never shrinks silently)")
+                # R5: a route-b equivalence declaration, if present,
+                # must be complete and honest: candidate pin, lump
+                # census, provenance, residual unknown, and an
+                # explicit accepted flag. accepted=true while still
+                # unresolved is a contradiction (acceptance must go
+                # through resolve-dep-equivalence into a copy).
+                eq = acq.get("equivalence")
+                if eq is not None:
+                    if not SHA.match(str(eq.get("candidate_sha256", ""))):
+                        errs.append(f"{eid}: equivalence candidate_sha256 "
+                                    "malformed")
+                    if not _is_int(eq.get("candidate_bytes")) or \
+                            eq["candidate_bytes"] <= 0:
+                        errs.append(f"{eid}: equivalence candidate_bytes "
+                                    "must be >0")
+                    if eq.get("lumps_total") != 11 or \
+                            not _is_int(eq.get("lumps_matched")) or \
+                            not 0 <= eq["lumps_matched"] <= 11:
+                        errs.append(f"{eid}: equivalence lump census "
+                                    "must be n/11 (marker + 10 map lumps)")
+                    for k in ("candidate_source", "provenance",
+                              "residual_unknown"):
+                        if not eq.get(k):
+                            errs.append(f"{eid}: equivalence {k} required "
+                                        "(no silent equivalence)")
+                    if eq.get("accepted") is not False:
+                        errs.append(f"{eid}: equivalence.accepted must be "
+                                    "false while unresolved; acceptance "
+                                    "resolves into a manifest copy")
         if unresolved:
             blocked.add(eid)
             warns.append(f"{eid}: BLOCKED unresolved dependencies "

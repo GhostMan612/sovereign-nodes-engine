@@ -3,10 +3,12 @@ package dev.sovereign.nodesengine.core
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
-/** Lane05 Round3 tests, updated Lane02 Round4: GothicDM pad (next beyond
- *  Dwango5) as data only; R4 host decision defaults to Plutonia MAP24
- *  (superseding the R3 MAP22 proposal). Arena map stays TBD and the
- *  author txt stays unhashed, so the gate remains double fail-closed.
+/** Lane05 Round3 tests, updated Lane02 Round4/Round5: GothicDM pad
+ *  (next beyond Dwango5) as data only; R4 host decision defaults to
+ *  Plutonia MAP24 (superseding the R3 MAP22 proposal); R5 arena
+ *  decision defaults to GothicDM MAP05 "Father, For I Have Sinned"
+ *  (superseding the TBD placeholder). The author txt stays unhashed
+ *  until lane03, so the gate remains fail-closed on the txt leg.
  *  No WAD/payload/txt, no BYO, no Simulator, no wall clock. */
 class ArenaPadGothicDmTest {
 
@@ -18,20 +20,25 @@ class ArenaPadGothicDmTest {
     private fun hashed(pad: PadDef = GOTHICDM_PAD) =
         pad.copy(plaque = pad.plaque.copy(txtSha256 = hash))
 
-    /** Simulates Glenn picking a map + bake-side txt capture. Test data
-     *  only; the shipped def stays TBD/null and fail-closed. */
-    private fun chosen() = hashed().copy(
-        arenaMap = "GOTHICDM_MAPXX",
-        plaque = hashed().plaque.copy(mapName = "GothicDM MAPXX"))
+    /** Simulates bake-side txt capture on the shipped R5 arena choice.
+     *  Test data only; the shipped def stays txt-null and fail-closed. */
+    private fun chosen() = hashed()
+
+    /** A future unchosen pad: the TBD guard must still deny it even
+     *  with a hashed txt. */
+    private fun tbd() = hashed().copy(
+        arenaMap = "GOTHICDM_MAP_TBD",
+        plaque = hashed().plaque.copy(mapName = "GothicDM arena (map TBD)"))
 
     @Test fun catalogueOrderIdsAndLookupFailClosed() {
-        assertEquals(listOf("dwango5-map01", "gothicdm-arena", "brit11-map01"),
+        assertEquals(listOf("dwango5-map01", "gothicdm-arena", "brit11-map01",
+                            "greenwar2-map09"),
                      ALL_ARENA_PADS.map { it.padId })
         assertEquals(ALL_ARENA_PADS.size,
                      ALL_ARENA_PADS.distinctBy { it.padId }.size)
         assertSame(GOTHICDM_PAD, arenaPadById("gothicdm-arena"))
         assertSame(DWANGO5_PAD, arenaPadById("dwango5-map01"))
-        assertNull(arenaPadById("gothicdm-map01")) // unchosen != invented
+        assertNull(arenaPadById("gothicdm-map05")) // padId unchanged by R5 arena pick
         assertNull(arenaPadById(""))
     }
 
@@ -43,48 +50,45 @@ class ArenaPadGothicDmTest {
         assertTrue(p.honourLine.contains("not id Software"))
         assertNull(p.txtSha256) // deliberate: verbatim txt hashed bake-side only
         // Author plaque preserved verbatim as data; txt itself never in git.
-        assertEquals("Various / GothicDM team", p.author)
+        assertEquals("Anthony Czerwonka (Adelusion) / GothicDM team", p.author)
+        assertEquals("GothicDM MAP05: Father, For I Have Sinned", p.mapName)
         assertEquals("GOTHICDM.WAD", p.sourceWad)
         assertEquals("PLUTONIA_MAP24", GOTHICDM_PAD.hostMap)
         assertEquals(PadPermission.PERSONAL_ONLY, GOTHICDM_PAD.permission)
         assertFalse(GOTHICDM_PAD.namedEliteAllowed)
     }
 
-    @Test fun hostDecisionDefaultsToPlutoniaMap24GateStaysClosed() {
+    @Test fun hostAndArenaDefaultsGateStaysClosedOnTxt() {
         // R4 decision: host defaults to MAP24, not the R3 MAP22 proposal.
         assertEquals("PLUTONIA_MAP24", GOTHICDM_PAD.hostMap)
         assertNotEquals("PLUTONIA_MAP22", GOTHICDM_PAD.hostMap)
-        // Host decision chooses neither the arena map nor the txt hash:
-        // both R3 fail-closed legs remain, in gate order TBD then txt.
-        assertEquals("GOTHICDM_MAP_TBD", GOTHICDM_PAD.arenaMap)
+        // R5 decision: arena defaults to MAP05, not the TBD placeholder.
+        assertEquals("GOTHICDM_MAP05", GOTHICDM_PAD.arenaMap)
+        assertFalse(GOTHICDM_PAD.arenaMap.endsWith("_TBD"))
+        assertFalse(GOTHICDM_PAD.plaque.mapName.contains("TBD"))
+        // Neither decision hashes the txt: the txt leg alone now denies
+        // every build (lane03 owns capture + hash, bake-side).
         assertNull(GOTHICDM_PAD.plaque.txtSha256)
         for (build in BuildKind.values()) {
             val (ok, why) = permissionGate(GOTHICDM_PAD, build)
-            assertFalse(ok); assertTrue(why.contains("TBD"), why)
+            assertFalse(ok); assertTrue(why.contains("txt"), why)
         }
-        assertEquals(listOf("gothicdm-arena: arena map unchosen (TBD)"),
-                     bakeGate(listOf(GOTHICDM_PAD), BuildKind.PERSONAL))
-        // Hashing the verbatim txt alone still does not open the gate
-        // while the arena map is TBD; choosing it alone does not either
-        // (see failsClosedUntilMapChosenAndTxtHashed for both legs).
-        assertFalse(permissionGate(hashed(), BuildKind.PERSONAL).first)
+        assertEquals(
+            listOf("gothicdm-arena: verbatim author txt missing/unhashed"),
+            bakeGate(listOf(GOTHICDM_PAD), BuildKind.PERSONAL))
     }
 
-    @Test fun failsClosedUntilMapChosenAndTxtHashed() {
-        // Shipped def: every build denied.
+    @Test fun failsClosedUntilTxtHashedTbdGuardRetained() {
+        // Shipped def (arena chosen R5, txt unhashed): every build denied
+        // on the txt leg.
         for (build in BuildKind.values()) {
             val (ok, why) = permissionGate(GOTHICDM_PAD, build)
-            assertFalse(ok); assertTrue(why.contains("TBD"), why)
+            assertFalse(ok); assertTrue(why.contains("txt"), why)
         }
-        // Hashing the txt alone does not open the gate while map is TBD.
-        val (okHashed, whyHashed) = permissionGate(hashed(), BuildKind.PERSONAL)
-        assertFalse(okHashed); assertTrue(whyHashed.contains("TBD"), whyHashed)
-        // Choosing the map alone does not open it while txt is unhashed.
-        val unhashed = chosen().copy(
-            plaque = chosen().plaque.copy(txtSha256 = null))
-        val (okUnhashed, whyUnhashed) =
-            permissionGate(unhashed, BuildKind.PERSONAL)
-        assertFalse(okUnhashed); assertTrue(whyUnhashed.contains("txt"), whyUnhashed)
+        // The TBD guard still denies a hypothetical unchosen pad even
+        // with a hashed txt, in gate order TBD before txt.
+        val (okTbd, whyTbd) = permissionGate(tbd(), BuildKind.PERSONAL)
+        assertFalse(okTbd); assertTrue(whyTbd.contains("TBD"), whyTbd)
         // Both satisfied: personal passes, distributable still denied
         // (PERSONAL_ONLY — diffuse authorship, no reuse permission).
         assertTrue(permissionGate(chosen(), BuildKind.PERSONAL).first)
@@ -95,9 +99,9 @@ class ArenaPadGothicDmTest {
 
     @Test fun bakeGateDeniesWholeCatalogueToday() {
         val personal = bakeGate(ALL_ARENA_PADS, BuildKind.PERSONAL)
-        assertEquals(3, personal.size) // Dwango5/GothicDM/Brit11 txt (+Gothic TBD)
+        assertEquals(4, personal.size) // Dwango5/GothicDM/Brit11/Greenwar2 txt unhashed
         assertTrue(personal.any { it.startsWith("gothicdm-arena:") })
-        assertEquals(3, bakeGate(ALL_ARENA_PADS, BuildKind.DISTRIBUTABLE).size)
+        assertEquals(4, bakeGate(ALL_ARENA_PADS, BuildKind.DISTRIBUTABLE).size)
         assertTrue(bakeGate(emptyList(), BuildKind.PERSONAL).isEmpty())
         // A chosen+hashed GothicDM clears personal bake; Dwango5 still denies.
         val mixed = bakeGate(listOf(DWANGO5_PAD, chosen()), BuildKind.PERSONAL)

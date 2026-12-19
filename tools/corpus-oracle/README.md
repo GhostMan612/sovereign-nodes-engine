@@ -70,3 +70,36 @@ source+licence required) into a manifest copy — unblocking oracle work
 only, never gating. The MAP22 unresolved dependency now carries its
 acquisition declaration inline in the manifest; the validator enforces
 routes/owner/fallback/`payload_in_git: false` on it.
+
+## R5 additions (lane04, base 0d7dac1, corpus 0/8, FULL 10823)
+
+```sh
+python3 oracle_harness.py preflight   # read-only; rc=1 until install-ready
+python3 oracle_harness.py audit-equivalence corpus-manifest.example.json \
+  freedoom2-demo3-map22 --iwad /path/freedoom2.wad \
+  --candidate /path/map22-level-v0.13.0.wad   # declaration, unblocks nothing
+python3 oracle_harness.py resolve-dep-equivalence \
+  corpus-manifest.example.json freedoom2-demo3-map22 \
+  --iwad /path/freedoom2.wad --candidate /path/map22-level-v0.13.0.wad \
+  --source "freedoom/freedoom levels/map22.wad @ v0.13.0" \
+  --licence BSD-3-Clause --accept-equivalence WHO --out MANIFEST2.json
+python3 -m unittest test_corpus_oracle.py test_corpus_oracle_r3.py \
+  test_oracle_harness_r4.py test_oracle_harness_r5.py
+```
+
+Install blocker proven precisely: `/var/lib/apt/lists` empty (no archive
+lists) so no apt candidate exists and pinned install refuses; noble +
+universe are configured. `preflight` diagnoses read-only and prints the
+integrator sequence (`apt-get update` explicit -> preflight ready ->
+install -> probe); it mutates nothing.
+
+map22fix route a is closed: the file was never published (Freedoom code
+search 0 hits). Route b is proven: `levels/map22.wad` at demo commit
+`c1ec27c9d0` (PR #1243) is blob-identical at v0.13.0 and its 11 MAP22
+lumps are byte-identical to release `freedoom2.wad`'s MAP22 section.
+The declaration (hashes + provenance + residual unknown) is inline in
+the manifest with `accepted: false` — MAP22 stays blocked, denominator
+8, until a named acceptor runs `resolve-dep-equivalence` into a copy
+(status stays `probe`, oracle still owed) or the alternate demo route
+(T1 re-record on release IWAD / Glenn 7-of-7 call) is chosen. Container
+identity with the footer file is never claimed.

@@ -8,7 +8,8 @@ import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 
 /**
- * Lane01 round-4: sovereign OGG/Vorbis audio stage (base 463fecd).
+ * Lane01 round-4 audio stage + round-5 AudioEngine wiring,
+ * FFT IMDCT and true-peak bus (base 0d7dac1).
  * Synthetic/original vectors only — every byte below is built by the
  * writers in this file from the documented Ogg (RFC 3533) and Vorbis
  * I bit layouts. No music payload, no copied codec vectors.
@@ -503,5 +504,240 @@ class SovereignOggTest {
         router.onMapStart(
             DeckAssignment("E1M1", "D_PSX01", "D_E1M1"), true, true)
         assertTrue(router.streamUsable)
+    }
+
+    // ---- round 5: FFT IMDCT -------------------------------------------
+
+    @Test fun fftImdctMatchesNaiveSumSampleWise() {
+        val fft = FftImdct()
+        for (blockSize in intArrayOf(64, 256, 2048, 8192)) {
+            val m = blockSize / 2
+            // Deterministic synthetic spectrum (LCG, no payload).
+            var state = 0x1234567 + blockSize
+            val spectrum = FloatArray(m) {
+                state = state * 1664525 + 1013904223
+                ((state ushr 8) and 0xFFFF) / 32768f - 1f
+            }
+            val out = FloatArray(blockSize)
+            fft.transform(spectrum, blockSize, out)
+            var maxErr = 0.0
+            // Stride the naive reference at the largest block size
+            // (8192x4096 cosines) — still sample-wise vs the FFT.
+            val stride = if (blockSize > 2048) 13 else 1
+            for (i in 0 until blockSize step stride) {
+                var sum = 0.0
+                for (k in 0 until m) {
+                    sum += spectrum[k] * Math.cos(
+                        2.0 * Math.PI / blockSize *
+                            (i + 0.5 + blockSize / 4.0) * (k + 0.5))
+                }
+                maxErr = maxOf(maxErr, kotlin.math.abs(sum - out[i]))
+            }
+            assertTrue(maxErr < 2e-5,
+                "blockSize $blockSize maxErr $maxErr")
+        }
+        // Zero spectrum is exactly zero; single bin is the cosine.
+        val zero = FloatArray(256)
+        fft.transform(FloatArray(128), 256, zero)
+        assertTrue(zero.all { it == 0f })
+        val single = FloatArray(128); single[3] = 0.5f
+        val out = FloatArray(256)
+        fft.transform(single, 256, out)
+        for (i in 0 until 256) {
+            val expected = 0.5 * Math.cos(
+                2.0 * Math.PI / 256 * (i + 0.5 + 64.0) * 3.5)
+            assertEquals(expected, out[i].toDouble(), 1e-6)
+        }
+    }
+
+    // ---- round 5: fail-closed deck + engine wiring ---------------------
+
+    @Test fun deckRefusesRateMismatchAndCorruptPrime() {
+        val catalog = BakedMusicCatalog(mapOf("D_PSX01" to richMonoOgg()))
+        val wrongRate = SovereignOggDeckPlayer(catalog, expectedSampleRate = 48000)
+        assertFalse(wrongRate.start("D_PSX01", loop = true))
+        assertTrue(wrongRate.lastRefusal is OggDecodeError.Unsupported)
+        assertFalse(wrongRate.playing)
+        // Router falls back to classic-full, never silence.
+        val classic = FakeClassic()
+        val router = DeckRouter(wrongRate, classic)
+        router.onMapStart(DeckAssignment("E1M1", "D_PSX01", "D_E1M1"), true, true)
+        assertFalse(router.streamUsable)
+        var frame = router.onTic(1, 0)
+        repeat(60) { frame = router.onTic(2 + it, 0) }
+        assertEquals(1.0, frame.gainB, 1e-9)
+        assertEquals(0.0, frame.gainA, 1e-9)
+
+        // Corrupt first audio packet (header type bit set) refuses
+        // at prime time, not on the first render block.
+        val corrupt = page(lace(vorbisId()), 0, 0, type = 2) +
+            page(lace(vorbisComment()) + lace(vorbisSetup()), 1, 0) +
+            page(lace(byteArrayOf(1)), 2, 0, type = 4)
+        val deck = SovereignOggDeckPlayer(
+            BakedMusicCatalog(mapOf("D_PSX01" to corrupt)),
+            expectedSampleRate = 44100)
+        assertFalse(deck.start("D_PSX01", loop = true))
+        assertTrue(deck.lastRefusal is OggDecodeError.BadPacketSequence)
+        assertFalse(deck.playing)
+    }
+
+    @Test fun engineSumsSovereignDeckOnTruePeakBus() {
+        fun engineAt(volume: Double): AudioEngine {
+            val catalog = BakedMusicCatalog(mapOf("D_PSX01" to richMonoOgg()))
+            val engine = AudioEngine(null)
+            engine.settings = AudioSettings(musicVolume = volume, sfxVolume = 0.0)
+            engine.attachStreamDeck(
+                SovereignOggDeckPlayer(catalog, expectedSampleRate = 44100),
+                streamLumpAvailable = catalog::isAvailable)
+            engine.startDeckMap(
+                DeckAssignment("E1M1", "D_PSX01", null),
+                hodgesAvailable = true, classicAvailable = false)
+            repeat(20) { engine.deckOnTic(it + 1, awakeCount = 0) }
+            return engine
+        }
+        val full = engineAt(1.0)
+        assertTrue(full.deckRouter!!.streamOnBus)
+        assertEquals(1.0, full.deckRouter!!.streamRenderGain, 1e-9)
+        val outFull = full.render(512)
+        val peak = outFull.maxOf { kotlin.math.abs(it) }
+        assertTrue(peak > 0.0002f, "Deck A silent on bus, peak $peak")
+        assertTrue(peak <= Limiter.CEILING, "peak $peak over ceiling")
+        // Mono duplicates: channels identical sample-for-sample.
+        for (f in 0 until 512) assertEquals(outFull[f * 2], outFull[f * 2 + 1], 0f)
+        // Half music volume = half Deck A amplitude (limiter is
+        // near-linear at this level; no headroom double-count).
+        val half = engineAt(0.5).render(512)
+        for (i in outFull.indices) {
+            assertEquals(outFull[i].toDouble(), half[i] * 2.0, 1e-6)
+        }
+        // Muted render is exact silence; deck stays alive.
+        full.settings = full.settings.copy(muted = true)
+        assertTrue(full.render(128).all { it == 0f })
+        assertTrue(full.deckRouter!!.streamUsable)
+    }
+
+    @Test fun engineForwardsMidTrackDecodeFailureToClassic() {
+        // Two good packets (576 overlap frames), then a corrupt
+        // packet: failure must reach the router during render.
+        val data = page(lace(vorbisId()), 0, 0, type = 2) +
+            page(lace(vorbisComment()) + lace(vorbisSetup()), 1, 0) +
+            page(lace(audioPacket(1)) + lace(audioPacket(0)) +
+                lace(byteArrayOf(1)), 2, 100000, type = 4)
+        val catalog = BakedMusicCatalog(mapOf("D_PSX01" to data))
+        val wad = (dev.sovereign.nodesengine.wad.WadParser.parse(
+            dev.sovereign.nodesengine.wad.SyntheticWad.build(
+                lumps = listOf("D_E1M1" to musLump())))
+            as dev.sovereign.nodesengine.wad.WadResult.Ok).wad
+        val engine = AudioEngine(wad)
+        engine.attachStreamDeck(
+            SovereignOggDeckPlayer(catalog, expectedSampleRate = 44100),
+            streamLumpAvailable = catalog::isAvailable)
+        engine.startDeckMap(
+            DeckAssignment("E1M1", "D_PSX01", "D_E1M1"),
+            hodgesAvailable = true, classicAvailable = true)
+        assertTrue(engine.deckRouter!!.streamUsable)
+        engine.render(700) // consumes 576, hits corrupt packet
+        assertFalse(engine.deckRouter!!.streamUsable)
+        var frame = engine.deckOnTic(1, awakeCount = 0)!!
+        repeat(60) { frame = engine.deckOnTic(2 + it, awakeCount = 0)!! }
+        assertEquals(1.0, frame.gainB, 1e-9) // classic-full fallback
+    }
+
+    @Test fun onBusGainHasNoHeadroomDoubleCount() {
+        val catalog = BakedMusicCatalog(mapOf("D_PSX01" to richMonoOgg()))
+        val deck = SovereignOggDeckPlayer(catalog, expectedSampleRate = 44100)
+        val router = DeckRouter(deck, FakeClassic())
+        router.setOutput(muted = false, paused = false, musicVolume = 0.8)
+        router.onMapStart(DeckAssignment("E1M1", "D_PSX01", null), true, false)
+        repeat(20) { router.onTic(it + 1, 0) }
+        assertTrue(router.streamOnBus)
+        assertEquals(0.8, router.streamRenderGain, 1e-9)
+        assertEquals(0.8, deck.gain, 1e-9) // not 0.8 * STREAM_HEADROOM
+    }
+
+    /** Minimal MUS: note 69 on, delay, off, end (synthetic). */
+    private fun musLump(): ByteArray {
+        val score = byteArrayOf(
+            0x40, 0x00, 0x00,
+            (0x90).toByte(), (69 or 0x80).toByte(), 110,
+            70, (0x80).toByte(), 69, 70, (0x60).toByte(),
+        )
+        val out = ByteArrayOutputStream()
+        out.write("MUS".toByteArray()); out.write(0x1A)
+        fun le16(v: Int) { out.write(v and 0xFF); out.write((v shr 8) and 0xFF) }
+        le16(score.size); le16(16); le16(1); le16(0); le16(0); le16(0)
+        out.write(score)
+        return out.toByteArray()
+    }
+
+    // ---- round 5: true-peak limiter -------------------------------------
+
+    /** Independent 16x windowed-sinc intersample peak (mono). */
+    private fun truePeak16x(x: FloatArray): Double {
+        var peak = 0.0
+        for (n in 40 until x.size - 40) {
+            for (phase in 0 until 16) {
+                val t = n + phase / 16.0
+                var sum = 0.0
+                for (k in n - 31..n + 31) {
+                    val d = t - k
+                    val sinc = if (kotlin.math.abs(d) < 1e-9) 1.0
+                        else Math.sin(Math.PI * d) / (Math.PI * d)
+                    val w = 0.42 - 0.5 * Math.cos(
+                        2.0 * Math.PI * (k - (n - 31)) / 62.0) +
+                        0.08 * Math.cos(4.0 * Math.PI * (k - (n - 31)) / 62.0)
+                    sum += x[k] * sinc * w
+                }
+                peak = maxOf(peak, kotlin.math.abs(sum))
+            }
+        }
+        return peak
+    }
+
+    @Test fun truePeakLimiterHoldsCeilingBetweenSamples() {
+        var state = 987654321
+        val signals = listOf(
+            FloatArray(4000) { (2.0 * Math.sin(2.0 * Math.PI * 0.45 * it + 0.7)).toFloat() },
+            FloatArray(4000) { (2.0 * Math.sin(2.0 * Math.PI * 0.49 * it + 1.9)).toFloat() },
+            FloatArray(4000) { if (it % 2 == 0) 2f else -2f },
+            FloatArray(4000) {
+                state = state * 1664525 + 1013904223
+                (((state ushr 8) and 0xFFFF) / 16384f - 2f)
+            },
+        )
+        for ((index, mono) in signals.withIndex()) {
+            val stereo = FloatArray(mono.size * 2)
+            for (i in mono.indices) { stereo[i * 2] = mono[i]; stereo[i * 2 + 1] = mono[i] }
+            TruePeakLimiter().process(stereo, mono.size)
+            val outMono = FloatArray(mono.size) { stereo[it * 2] }
+                .copyOfRange(200, mono.size - 200)
+            val samplePeak = outMono.maxOf { kotlin.math.abs(it) }
+            assertTrue(samplePeak <= Limiter.CEILING,
+                "signal $index sample peak $samplePeak")
+            val tp = truePeak16x(outMono)
+            assertTrue(tp <= Limiter.CEILING + 0.005,
+                "signal $index true peak $tp over -1.5 dBTP ceiling")
+        }
+        // Quiet signal passes near-identity; block size is invisible.
+        val quiet = FloatArray(4410 * 2) {
+            (0.1 * Math.sin(2.0 * Math.PI * 0.05 * (it / 2))).toFloat()
+        }
+        val whole = quiet.copyOf()
+        TruePeakLimiter().process(whole, 4410)
+        val blocked = quiet.copyOf()
+        val limiter = TruePeakLimiter()
+        var done = 0
+        while (done < 4410) {
+            val n = minOf(1260, 4410 - done)
+            val slice = blocked.copyOfRange(done * 2, (done + n) * 2)
+            limiter.process(slice, n)
+            slice.copyInto(blocked, done * 2)
+            done += n
+        }
+        assertTrue(whole.contentEquals(blocked),
+            "true-peak output depends on block size")
+        val peak = whole.copyOfRange(400, whole.size - 400)
+            .maxOf { kotlin.math.abs(it) }
+        assertEquals(0.1, peak.toDouble(), 0.005)
     }
 }

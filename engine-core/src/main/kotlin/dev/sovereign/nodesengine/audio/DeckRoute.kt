@@ -1,21 +1,27 @@
 package dev.sovereign.nodesengine.audio
 
 /**
- * Round-2 OGG route (Glenn default, 18 Dec 2026): Deck A (Aubrey
- * Hodges PSX ambience, psxtcmus OGG) plays through the platform
- * stream player FIRST — Android MediaPlayer in the app shell —
- * and a sovereign pure-Kotlin Vorbis decoder replaces it later
- * behind this same seam (spec: docs/phase01/MUSIC-DECK-OGG-ROUTE.md).
- * Deck B (classic MUS/MIDI) stays on the engine's own render bus.
+ * Round-5 OGG route (19 Dec 2026): Deck A (Aubrey Hodges PSX
+ * ambience, psxtcmus OGG) plays through the sovereign pure-Kotlin
+ * Vorbis decoder ([SovereignOggDeckPlayer], a [PullDeckPlayer])
+ * summed into the engine render bus, replacing the round-2
+ * Android MediaPlayer route (spec:
+ * docs/phase01/MUSIC-DECK-OGG-ROUTE.md). Deck B (classic
+ * MUS/MIDI) stays on the same bus. Fail-closed: a track the
+ * sovereign decoder refuses (unsupported feature, sample-rate
+ * mismatch, decode error) marks Deck A failed and the router
+ * slews to classic-full — there is no off-bus fallback player.
  *
- * Bus honesty: MediaPlayer renders on Android's mixer, NOT through
- * the engine [Limiter], so the single-bus -1.5 dBTP guarantee does
- * not cover Deck A in this route. [DeckRouter] caps Deck A gain by
- * [DeckRouter.STREAM_HEADROOM] (the -1.5 dB factor) as an
- * approximation; the sovereign decoder restores the one-bus
- * guarantee by rendering PCM into the engine sum. Cosmetic-only
- * throughout: nothing here reads/writes playsim state, saves, or
- * demos; gains derive from [MusicDeckController] integer state.
+ * Bus honesty: pull-deck PCM joins the engine sum before the
+ * true-peak limiter, so the single-bus -1.5 dBTP ceiling covers
+ * Deck A exactly as it covers Deck B and SFX. A legacy push
+ * [StreamDeckPlayer] (off-bus, e.g. a platform player in a test
+ * or future shell) is still gain-capped by
+ * [DeckRouter.STREAM_HEADROOM] as an approximation, and
+ * [DeckRouter.streamOnBus] reports which truth applies.
+ * Cosmetic-only throughout: nothing here reads/writes playsim
+ * state, saves, or demos; gains derive from
+ * [MusicDeckController] integer state.
  *
  * Payload rule: OGG bytes arrive only from the personal baked pack
  * (manifest role "music", hash-verified, git-ignored assets).
@@ -23,11 +29,10 @@ package dev.sovereign.nodesengine.audio
  */
 
 /**
- * Self-rendering ("push") deck player seam. Implementations:
- * Android MediaPlayer deck (now); sovereign Vorbis decoder deck
- * (later, via a decode-ahead ring buffer feeding the engine bus —
- * same start/stop/gain/pause contract, so [DeckRouter] and
- * [AudioEngine] do not change when it lands).
+ * Self-rendering ("push") deck player seam: the player renders
+ * itself outside the engine bus (legacy platform-player shape).
+ * The sovereign decoder implements [PullDeckPlayer] instead and
+ * is summed into the bus by [AudioEngine.render].
  *
  * All calls are host-thread, cosmetic, and must fail soft:
  * [start] returns false when the lump cannot play (missing bytes,
@@ -46,6 +51,34 @@ interface StreamDeckPlayer {
     fun setPaused(paused: Boolean)
     val playing: Boolean
     val lumpName: String?
+}
+
+/**
+ * Pull deck player seam: decoded PCM is summed into the engine
+ * render bus by [AudioEngine.render] before the true-peak
+ * limiter, restoring the one-bus -1.5 dBTP guarantee for Deck A.
+ *
+ * Contract: [renderInto] sums up to [frames] interleaved stereo
+ * frames into `out` at [gain] (the router's stream render gain —
+ * the stored [StreamDeckPlayer.setGain] scalar is NOT applied a
+ * second time) and returns frames written; a short return means
+ * end of track or failure, distinguished by [failed]. PCM is at
+ * [sampleRate]; the engine only sums a deck whose rate matches
+ * its own (the sovereign deck also refuses a mismatched track at
+ * [StreamDeckPlayer.start], so a wrong-rate bake fails closed to
+ * classic instead of playing at the wrong pitch/speed — no
+ * resampler exists in this stage, labeled UNTESTED need).
+ * [failed] is true only after a decode error, never on natural
+ * end-of-track, so the engine can forward real failures to
+ * [DeckRouter.markStreamFailed] without killing a finished
+ * play-once track's router state.
+ */
+interface PullDeckPlayer : StreamDeckPlayer {
+    /** PCM sample rate of the current track; 0 before start. */
+    val sampleRate: Int
+    /** True after a mid-track decode error (not natural end). */
+    val failed: Boolean
+    fun renderInto(out: FloatArray, frames: Int, gain: Double): Int
 }
 
 /** Classic deck sink: engine-rendered MUS/MIDI (Deck B). */
@@ -89,7 +122,7 @@ data class OggInfo(
  * packet reassembly, Vorbis identification header, granule
  * duration. This is NOT a decoder — it validates baked tracks at
  * pack load so a corrupt/mislabeled file makes Deck A unavailable
- * (classic fallback) instead of failing mid-map in MediaPlayer.
+ * (classic fallback) instead of failing mid-map in the decoder.
  * Typed errors, bounds-checked, never throws on bad data.
  */
 object OggProbe {
@@ -279,6 +312,23 @@ class DeckRouter(
 
     val streamUsable: Boolean get() = stream != null && !streamFailed
 
+    /** Pull (on-bus) deck when the stream player renders into the
+     *  engine sum; null for a legacy off-bus push player. */
+    val pullDeck: PullDeckPlayer? get() = stream as? PullDeckPlayer
+
+    /** True when Deck A PCM passes the engine true-peak limiter. */
+    val streamOnBus: Boolean get() = pullDeck != null
+
+    /**
+     * Gain [AudioEngine.render] sums pull-deck PCM at: music
+     * volume x crossfade gainA, zero while muted/paused. No
+     * [STREAM_HEADROOM] factor on-bus — the limiter enforces the
+     * ceiling on the summed bus, so pre-attenuating Deck A by
+     * -1.5 dB would double-count it.
+     */
+    val streamRenderGain: Double
+        get() = if (muted || paused) 0.0 else musicVolume * gainA
+
     fun setMode(mode: DeckMode) {
         controller.setMode(mode)
         refreshGains()
@@ -343,7 +393,7 @@ class DeckRouter(
         applyStreamGain()
     }
 
-    /** Async stream failure (MediaPlayer error): fall back to classic. */
+    /** Stream failure (decoder error): fall back to classic. */
     fun markStreamFailed() {
         if (streamFailed) return
         streamFailed = true
@@ -402,13 +452,19 @@ class DeckRouter(
     }
 
     private fun applyStreamGain() {
+        // On-bus pull deck: stored scalar mirrors streamRenderGain
+        // (render sums at that gain; no headroom double-count).
+        // Off-bus push player: -1.5 dB headroom approximation,
+        // the only ceiling available outside the limiter bus.
         val g = if (muted || paused) 0.0
-            else musicVolume * gainA * STREAM_HEADROOM
+            else musicVolume * gainA *
+                if (streamOnBus) 1.0 else STREAM_HEADROOM
         stream?.setGain(g.coerceIn(0.0, 1.0))
     }
 
     companion object {
-        /** -1.5 dB factor: Deck A ceiling approximation off-bus. */
+        /** -1.5 dB factor: Deck A ceiling approximation off-bus
+         *  only; on-bus Deck A is limited with the whole sum. */
         const val STREAM_HEADROOM = 0.8414
     }
 }

@@ -32,6 +32,8 @@ enum class MusicBankKind { SIMPLE_FM, OPL }
 data class AudioSettings(
     val musicVolume: Double = 0.8,
     val sfxVolume: Double = 0.9,
+    /** Mute: render silence but advance music/SFX (unmute must
+     *  not burst stale sounds or resume the score mid-bar). */
     val muted: Boolean = false,
     /** Pause/focus-loss: render silence, freeze music position. */
     val paused: Boolean = false,
@@ -61,15 +63,134 @@ class NullAudioSink(override val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RA
     }
 }
 
-/** Soft limiter with a hard guarantee: |out| < [CEILING] always
- *  (tanh asymptote), identity slope at zero so quiet audio is
- *  uncolored. CEILING = 10^(-1.5/20) = 0.8414 (fleet Audio D2). */
+/** Sample-peak soft limiter: |out| < [CEILING] always (tanh
+ *  asymptote), identity slope at zero so quiet audio is
+ *  uncolored. CEILING = 10^(-1.5/20) = 0.8414 (fleet Audio D2).
+ *  Sample-peak only — intersample (true) peaks can exceed it;
+ *  the engine bus therefore ends in [TruePeakLimiter], and this
+ *  object remains the ceiling constant + standalone-mixer stage. */
 object Limiter {
     const val CEILING_DBTP = -1.5
     const val CEILING = 0.8414f
     fun limit(x: Float): Float = CEILING * tanh(x / CEILING)
     fun peakDbfs(peak: Float): Double =
         if (peak <= 0f) Double.NEGATIVE_INFINITY else 20.0 * log10(peak.toDouble())
+}
+
+/**
+ * True-peak bus limiter (round 5): lookahead gain reduction so
+ * the -1.5 dBTP ceiling holds between samples, not only at
+ * them. The main path is a pure [DELAY_FRAMES]-frame delay
+ * (sample-exact when not limiting — no filter coloration); a
+ * side chain interpolates the input 8x (polyphase windowed
+ * sinc) to detect intersample peaks, and the applied gain is
+ * capped at ceiling x [MARGIN] / (largest detected peak in the
+ * lookahead window). Attack is a linear ramp that reaches any
+ * target within the lookahead, so the gain is already at or
+ * below the cap when the peak that demanded it leaves the
+ * delay line, however large the transient; release is a slow
+ * exponential toward the cap. [MARGIN] absorbs 8x-detection
+ * peak-miss, interpolation-filter droop near Nyquist, and
+ * gain-modulation sidebands (measured: loud white noise needs
+ * ~0.93, sine/alternating cases pass at 0.97; 0.90 keeps
+ * headroom across seeds at ~0.9 dB extra reduction only while
+ * limiting). Verified on synthetic worst cases in SovereignOggTest
+ * (near-Nyquist sines, alternating full-scale, loud noise)
+ * against an independent 16x interpolation peak measurement —
+ * an engineering bound, not a proof for arbitrary signals
+ * (labeled ASSUMED beyond the synthetic set).
+ *
+ * Streaming state carries across render blocks, so output does
+ * not depend on block size; latency is [DELAY_FRAMES] frames
+ * (~2.2 ms at 44.1 kHz). [reset] clears history and gain so a
+ * mute/pause cannot leak a delayed tail into resumed audio.
+ * Deterministic: same input sequence = identical floats.
+ * Clean-room: textbook windowed-sinc polyphase design, original
+ * code, no DSP library source read or copied.
+ */
+class TruePeakLimiter {
+    private val proto = DoubleArray(TAPS) { i ->
+        val x = (i - (TAPS - 1) / 2.0) / OVERSAMPLE
+        val sinc = if (abs(x) < 1e-12) 1.0 else sin(PI * x) / (PI * x)
+        // Blackman window.
+        val w = 0.42 - 0.5 * cos(2.0 * PI * i / (TAPS - 1)) +
+            0.08 * cos(4.0 * PI * i / (TAPS - 1))
+        sinc * w
+    }.also { h ->
+        val scale = OVERSAMPLE / h.sum()
+        for (i in h.indices) h[i] *= scale
+    }
+    private val inHist = Array(2) { DoubleArray(TAPS / OVERSAMPLE) }
+    private val delay = DoubleArray(DELAY_FRAMES * 2)
+    private var delayAt = 0
+    /** Detected intersample peak per recent input frame. */
+    private val peaks = DoubleArray(DELAY_FRAMES)
+    private var peaksAt = 0
+    private var gain = 1.0
+
+    fun reset() {
+        inHist.forEach { it.fill(0.0) }
+        delay.fill(0.0)
+        peaks.fill(0.0)
+        delayAt = 0
+        peaksAt = 0
+        gain = 1.0
+    }
+
+    /** Limit [frames] interleaved stereo frames in place. */
+    fun process(interleaved: FloatArray, frames: Int) {
+        val ceiling = Limiter.CEILING * MARGIN
+        // Linear attack reaching any target inside the lookahead
+        // (detection lags input by ~TAPS/OVERSAMPLE/2 frames).
+        val attackRate = 1.0 / (DELAY_FRAMES - TAPS / OVERSAMPLE / 2)
+        for (f in 0 until frames) {
+            var peak = 0.0
+            for (ch in 0..1) {
+                val hist = inHist[ch]
+                hist.copyInto(hist, 1, 0, hist.size - 1)
+                hist[0] = interleaved[f * 2 + ch].toDouble()
+                for (phase in 0 until OVERSAMPLE) {
+                    var y = 0.0
+                    var tap = phase
+                    for (k in hist.indices) {
+                        y += hist[k] * proto[tap]
+                        tap += OVERSAMPLE
+                    }
+                    val a = abs(y)
+                    if (a > peak) peak = a
+                }
+            }
+            peaks[peaksAt] = peak
+            peaksAt = (peaksAt + 1) % DELAY_FRAMES
+            var windowPeak = 0.0
+            for (p in peaks) if (p > windowPeak) windowPeak = p
+            val target = if (windowPeak <= ceiling) 1.0
+                else ceiling / windowPeak
+            gain = if (target < gain) {
+                maxOf(target, gain - attackRate)
+            } else {
+                // Slow release (~200 ms at 44.1 kHz), never above cap.
+                minOf(target, gain + (target - gain) * RELEASE_COEFF)
+            }
+            for (ch in 0..1) {
+                val slot = delayAt * 2 + ch
+                val delayed = delay[slot]
+                delay[slot] = interleaved[f * 2 + ch].toDouble()
+                interleaved[f * 2 + ch] = (delayed * gain).toFloat()
+                    .coerceIn(-Limiter.CEILING, Limiter.CEILING)
+            }
+            delayAt = (delayAt + 1) % DELAY_FRAMES
+        }
+    }
+
+    companion object {
+        const val OVERSAMPLE = 8
+        const val TAPS = 256
+        const val DELAY_FRAMES = 96
+        /** Detection-domain ceiling factor (peak-miss headroom). */
+        const val MARGIN = 0.90
+        private const val RELEASE_COEFF = 0.000113
+    }
 }
 
 /** 16-bit PCM stereo WAV encoding (verification renders, tools). */
@@ -408,8 +529,10 @@ class AudioEngine(
      *  Hodges catalog exists; see DeckRoute.kt. */
     var deckRouter: DeckRouter? = null; private set
 
-    /** Attach the stream (Hodges OGG) deck; classic sink is this
-     *  engine's MusicPlayer. Detach with null (stops both decks). */
+    /** Attach the Deck A (Hodges OGG) player — sovereign pull
+     *  deck in production, summed on-bus by [render]; classic
+     *  sink is this engine's MusicPlayer. Detach with null
+     *  (stops both decks). */
     fun attachStreamDeck(
         player: StreamDeckPlayer?,
         mode: DeckMode = DeckMode.DUAL,
@@ -656,20 +779,64 @@ class AudioEngine(
         deckRouter?.stopAll()
     }
 
-    /** Render one block: music + SFX summed, volumes, mute/pause,
-     *  limiter last. Paused/muted = silence and music frozen. */
+    /** True-peak stage ending the render bus (round 5). */
+    val truePeakLimiter = TruePeakLimiter()
+
+    /**
+     * Render one block: classic music (Deck B) + sovereign OGG
+     * Deck A (pull deck, when attached) + SFX summed on ONE bus,
+     * volumes applied, true-peak limiter last — the -1.5 dBTP
+     * ceiling covers every source. Paused = silence, music/deck
+     * frozen, limiter history cleared. Muted = exact silence but
+     * music (gain 0), pull Deck A (streamRenderGain 0) and SFX
+     * voices advance (lane08 r5 merged with lane01: mute != pause,
+     * unmute must not burst stale SFX); limiter history cleared
+     * so no delayed tail leaks into resumed audio.
+     *
+     * Fail-closed deck handling: a pull deck whose sample rate
+     * does not match the engine is never summed (the sovereign
+     * deck refuses such a track at start; this is the belt to
+     * that braces for any other pull implementation), and a
+     * mid-track decode failure forwards to
+     * [DeckRouter.markStreamFailed] so the mix slews to
+     * classic-full from the next block instead of bleeding into
+     * silence. Natural end-of-track is not a failure.
+     */
     fun render(frames: Int): FloatArray {
         applyMusicBankSelection()
         val s = settings.clamped()
-        // Deck A is off-bus (stream player): mute/pause/volume must
-        // reach it even though this render returns silence.
+        // Mute/pause/volume must reach Deck A even though this
+        // render returns silence (host phase pauses ride the same
+        // router output state).
         deckRouter?.setOutput(s.muted, s.paused, s.musicVolume)
-        if (s.muted || s.paused) return FloatArray(frames * 2)
+        if (s.paused) {
+            truePeakLimiter.reset()
+            return FloatArray(frames * 2)
+        }
         val out = FloatArray(frames * 2)
-        music.renderInto(out, frames, s.musicVolume * (deckRouter?.gainB ?: 1.0))
+        // Gain 0 still advances music position (Music.renderInto).
+        music.renderInto(out, frames,
+            if (s.muted) 0.0 else s.musicVolume * (deckRouter?.gainB ?: 1.0))
+        val router = deckRouter
+        val pull = router?.pullDeck
+        if (router != null && pull != null) {
+            if (pull.playing && pull.sampleRate != sampleRate) {
+                // Wrong-rate PCM is never summed at wrong pitch;
+                // fail closed to classic-full instead of bleed.
+                router.markStreamFailed()
+            } else {
+                pull.renderInto(out, frames, router.streamRenderGain)
+                if (pull.failed) router.markStreamFailed()
+            }
+        }
         val sfx = FloatArray(frames * 2)
         mixer.renderInto(sfx, frames)
-        for (i in out.indices) out[i] = Limiter.limit(out[i] + sfx[i] * s.sfxVolume.toFloat())
+        if (s.muted) {
+            truePeakLimiter.reset()
+            return FloatArray(frames * 2)
+        }
+        for (i in out.indices) out[i] += sfx[i] * s.sfxVolume.toFloat()
+        truePeakLimiter.process(out, frames)
         return out
     }
 

@@ -155,7 +155,7 @@ val verifyPersonalPack = tasks.register("verifyPersonalPack") {
             }
             val onDisk = packDir.listFiles()
                 ?.filter { it.isFile && (it.extension.lowercase() in
-                    setOf("wad", "sntc", "ogg")) }
+                    setOf("wad", "sntc", "ogg", "txt")) }
                 ?.map { it.name.lowercase() }?.toSet() ?: emptySet()
             check(onDisk.all { it in listed }) {
                 "$label: unlisted baked file(s): ${onDisk - listed}"
@@ -166,7 +166,7 @@ val verifyPersonalPack = tasks.register("verifyPersonalPack") {
         if (catalogFile.exists()) {
             val stale = dir.listFiles()?.filter {
                 it.isFile && (it.name == "pack-manifest.json" ||
-                    it.extension.lowercase() in setOf("wad", "sntc", "ogg"))
+                    it.extension.lowercase() in setOf("wad", "sntc", "ogg", "txt"))
             }?.map { it.name } ?: emptyList()
             check(stale.isEmpty()) {
                 "Stale single-pack file(s) beside MegaDooM catalog: " +

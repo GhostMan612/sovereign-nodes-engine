@@ -130,7 +130,9 @@ object Walk {
             }
         }
         fun markFrame(name: String) {
-            val frame = Renderer.render(sim.toMapData(), graphics, sim.camera())
+            // Render at sim tic: tic=0 froze animated decor/sky in
+            // every walk frame (same freeze Eyes had pre-r4).
+            val frame = Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
             pngs[name] = FrameExport.toPng(frame, graphics)
             frames += FrameMark(name, sim.tic, frame.sha256(), sim.stateHash())
             log.appendLine(

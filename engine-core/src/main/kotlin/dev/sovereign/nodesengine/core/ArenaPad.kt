@@ -85,8 +85,9 @@ fun permissionGate(pad: PadDef, build: BuildKind, extractsMap: Boolean = true): 
         p.honourLine.isBlank() || p.year <= 0)
         return false to "plaque incomplete"
     // Unchosen arena map (data placeholder) can never bake, even with a
-    // hashed txt: arena selection is a Glenn call, not a bake-time
-    // default (the R4 GothicDM host default MAP24 does not choose it).
+    // hashed txt: arena selection is a design call, not a bake-time
+    // default. (GothicDM arena was chosen in R5; this branch stays as the
+    // fail-closed guard for any future TBD pad.)
     if (pad.arenaMap.endsWith("_TBD") || p.mapName.contains("TBD"))
         return false to "arena map unchosen (TBD)"
     if (p.txtSha256 == null || !SHA256_RE.matches(p.txtSha256))
@@ -150,12 +151,20 @@ val DWANGO5_PAD = PadDef(
  *  Host [R4 decision, default]: Plutonia MAP24 (supersedes the R3 MAP22
  *  Impossible Mission proposal; Glenn may still override); pad geometry is
  *  ours, in an annex off an existing secret, host lump unedited. The host
- *  decision alone does not arm the pad: see the arena/TBD + txt gates
- *  below. Arena: a single GothicDM map
- *  (1997, Various, Top-100) — WHICH map is still an open Glenn call
- *  (Ops15-19 Glenn call 7), so arenaMap/mapName carry TBD and the gate
- *  above denies every bake until Glenn picks the map and the verbatim
- *  author txt is captured + hashed bake-side. Permission: diffuse 1997
+ *  decision alone does not arm the pad: see the txt gate below.
+ *  Arena [R5 decision, default; Glenn may override]: GothicDM MAP05
+ *  "Father, For I Have Sinned" by Anthony Czerwonka (Adelusion)
+ *  (1997, Top-100). Chosen on aggregate stats only (no payload read):
+ *  11 deathmatch starts — most of any named, single-author,
+ *  non-special-slot GothicDM map sampled — and 858 vertices, so the
+ *  alive-14 wave cap has the most no-in-sight spawn anchors to draw
+ *  on; MAP05 carries no vanilla slot semantics (unlike MAP07 666/667,
+ *  MAP15 secret-exit, MAP30/31/32 boss/secret slots). Runners-up:
+ *  MAP01 "Yesterday's Void" (Adelusion opener, 10 starts, 670 v) and
+ *  MAP15 "Of Ashes and Wormwood" (Dixon, 9 starts, 1,401 v, built-in
+ *  demo map, but secret-exit slot). The gate above still denies every
+ *  bake: txtSha256 stays null until lane03 captures + hashes the
+ *  verbatim author txt bake-side. Permission: diffuse 1997
  *  team authorship, no reuse permission on record -> PERSONAL_ONLY;
  *  distributable extraction denied even after txt hashing. Plaque is
  *  preserved verbatim in the pack and readable in-game; never strip
@@ -171,10 +180,10 @@ val DWANGO5_PAD = PadDef(
 val GOTHICDM_PAD = PadDef(
     padId = "gothicdm-arena",
     hostMap = "PLUTONIA_MAP24",
-    arenaMap = "GOTHICDM_MAP_TBD",
+    arenaMap = "GOTHICDM_MAP05",
     plaque = Plaque(
-        mapName = "GothicDM arena (map TBD)",
-        author = "Various / GothicDM team",
+        mapName = "GothicDM MAP05: Father, For I Have Sinned",
+        author = "Anthony Czerwonka (Adelusion) / GothicDM team",
         year = 1997,
         sourceWad = "GOTHICDM.WAD",
         honourLine = "Top-100 WAD — community secret, not id Software",
@@ -235,11 +244,69 @@ val BRIT11_PAD = PadDef(
     namedEliteAllowed = false,
 )
 
+/** Greenwar II MAP09 "Ascensio" — fourth pad, next beyond Brit11
+ *  (Legacy of Rust band, Ops25-27; one community pad per era band;
+ *  campaign order ... TNT -> Legacy of Rust). Chosen over UDMX as the
+ *  best-documented Legacy candidate: Greenwar II (2009, Team Hellbent,
+ *  36 DM maps) is documented Boom-compatible, and MAP09's layout AND
+ *  detailing are both Jason Root (Hellbent) — a single named author
+ *  for the plaque and any future permission ask (the community doc
+ *  lists Hellbent among living/active, askable authors), where UDMX
+ *  MAP01 is co-authored and its port requirement is still flagged
+ *  verify-in-txt. Data only: no community WAD payload, geometry, or
+ *  txt in this repo; nothing extracted, no BYO/import path.
+ *  Host [default chosen, Glenn may move]: Legacy of Rust MAP05
+ *  Creeping Hate secret annex (4 documented secrets; no secret exit —
+ *  those sit on MAP02/MAP10 — not a secret map MAP15/MAP16, and not
+ *  MAP06, whose calamity-blade debut must never sit behind/near a
+ *  pad; pad geometry is ours, in an annex off an existing secret,
+ *  host lump unedited). Permission: author txt unread in-lane, no
+ *  reuse permission on record -> PERSONAL_ONLY; distributable
+ *  extraction denied even after txt hashing, and a future ask to the
+ *  author is Glenn's call, not assumed granted. txtSha256 = null on
+ *  purpose: the gate fails even the personal bake until the verbatim
+ *  txt is captured + hashed from the release zip at bake time and
+ *  preserved verbatim in the pack, readable in-game; never strip
+ *  credit, never sell. Source filename unverified in-lane, so
+ *  sourceWad names the WAD, not an invented .WAD filename — bake
+ *  verifies the exact filename alongside the txt hash.
+ *  Era pool is the late-band pool priced in ERA_COSTS (chaingunner/
+ *  revenant era-legal, as on GothicDM/Brit11); Legacy's own new
+ *  monsters are excluded until director pricing lands (assumed).
+ *  Alive cap 14 (late-band arrival power, as GothicDM), hitscan
+ *  cap 4; no named elite (era-band pad rule — Master-Trials pads
+ *  only); reward sustain + era heavy-ammo at exit, host-side
+ *  post-toll, never key/weapon-debut/campaign-critical. Music bed
+ *  is the host's existing deck choice; no borrowed-track claim
+ *  (MAP09's authored track is not extracted or claimed). */
+val GREENWAR2_PAD = PadDef(
+    padId = "greenwar2-map09",
+    hostMap = "LEGACY_MAP05",
+    arenaMap = "GREENWAR2_MAP09",
+    plaque = Plaque(
+        mapName = "Greenwar II MAP09: Ascensio",
+        author = "Jason Root (Hellbent) / Team Hellbent",
+        year = 2009,
+        sourceWad = "Greenwar II",
+        honourLine = "Team Hellbent DM classic — community secret, not id Software",
+        txtSha256 = null,
+    ),
+    permission = PadPermission.PERSONAL_ONLY,
+    eraPool = listOf("zombieman", "shotgunner", "imp", "demon", "spectre",
+                     "chaingunner", "revenant"),
+    aliveCap = 14,
+    hitscanCap = 4,
+    namedEliteAllowed = false,
+)
+
 /** Every community pad declared as data, in campaign order. Bake manifest
  *  must declare a subset of this catalogue; bakeGate() over the declared
- *  pads is fail-closed (all three deny today: txt unhashed, GothicDM arena
- *  map also unchosen — the R4 MAP24 host decision does not open the gate). Duplicate padIds are a data bug. */
-val ALL_ARENA_PADS: List<PadDef> = listOf(DWANGO5_PAD, GOTHICDM_PAD, BRIT11_PAD)
+ *  pads is fail-closed (all four deny today: txt unhashed — neither the
+ *  R4 MAP24 host decision nor the R5 MAP05 arena decision opens the gate;
+ *  GothicDM MAP05 + lane03 captured txt = personal pass by design,
+ *  distributable still denied PERSONAL_ONLY). Duplicate padIds are a data bug. */
+val ALL_ARENA_PADS: List<PadDef> =
+    listOf(DWANGO5_PAD, GOTHICDM_PAD, BRIT11_PAD, GREENWAR2_PAD)
     .also { pads -> require(pads.distinctBy { it.padId }.size == pads.size) {
         "duplicate arena padId in catalogue" } }
 

@@ -101,6 +101,18 @@ object SyntheticMapWad {
             "TROOA0" to picture(32, 56, 16, 56) { x, y ->
                 if (x in 4..27 && y in 4..51) 90 else null
             },
+            // Barrel idle A/B vs explosion C/D stand-ins (lane08 r5):
+            // distinct solid colors so a wrong animation cycle is
+            // visible as the explosion color on an idle barrel.
+            "BAR1A0" to picture(24, 32, 12, 32) { _, _ -> 80 },
+            "BAR1B0" to picture(24, 32, 12, 32) { _, _ -> 81 },
+            "BAR1C0" to picture(24, 32, 12, 32) { _, _ -> 82 },
+            "BAR1D0" to picture(24, 32, 12, 32) { _, _ -> 83 },
+            // Health-bonus A-D cycle stand-ins (control: 4 frames).
+            "BON1A0" to picture(16, 16, 8, 16) { _, _ -> 92 },
+            "BON1B0" to picture(16, 16, 8, 16) { _, _ -> 93 },
+            "BON1C0" to picture(16, 16, 8, 16) { _, _ -> 94 },
+            "BON1D0" to picture(16, 16, 8, 16) { _, _ -> 95 },
             "S_END" to ByteArray(0),
         )
     }

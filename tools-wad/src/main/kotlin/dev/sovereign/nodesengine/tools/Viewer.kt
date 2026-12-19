@@ -144,7 +144,7 @@ fun viewMain(args: Array<String>) {
             val fb = if (showAutomap) {
                 FrameBuffer().also { Automap.draw(it, sim, automapState) }
             } else {
-                Renderer.render(sim.toMapData(), graphics, sim.camera())
+                Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
             }
             Hud.drawStatusBar(fb, sim, graphics)
             if (paused) Hud.drawText(fb, 140, 90, "PAUSED", Hud.YELLOW, scale = 2)

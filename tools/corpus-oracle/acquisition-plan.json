@@ -2,19 +2,20 @@
     "baseline": {
         "corpus_gated": "0/8",
         "full_deaths": 10823,
-        "repo_head": "463fecd"
+        "repo_head": "0d7dac1"
     },
-    "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated, FULL 10823 is a death/survival proxy, oracle outcomes not yet generated, MAP22 blocked on map22fix.wad.",
+    "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated, FULL 10823 is a death/survival proxy, oracle outcomes not yet generated, MAP22 blocked on map22fix.wad (route-b equivalence proven R5, acceptance pending).",
     "clean_room": "Reference ports are executed black-box as binaries only; no Doom source port is read or copied. Demos are behavioral evidence (hashes, headers, census, statdumps), never payload in git.",
     "corpus_id": "d5-vanilla-freedoom-attract-8",
     "items": [
         {
             "acceptance": [
-                "both binaries present, versions + sha256 pinned",
+                "preflight install_ready=true recorded (lists populated, universe configured, candidates == pins)",
+                "both binaries present, versions + sha256 pinned via probe",
                 "plan --execute on one unblocked entry produces a statdump in isolated HOME with SDL dummy drivers",
                 "two runs byte-identical statdump, ingested via corpus_oracle.py ingest to oracle-pending (not gated)"
             ],
-            "action": "Install crispy-doom + dsda-doom from the signed Ubuntu archive only (apt candidates verified 2026-12-19: crispy-doom 6.0-2build2, dsda-doom 0.27.5+dfsg-1build2, chocolate-doom 3.0.1+really3.0.0+git1548-1build2; none installed). Immediately pin binary path, package version, binary sha256, config sha256 in run records. Never build from or read source.",
+            "action": "Install crispy-doom + dsda-doom from the signed Ubuntu archive only (pins: crispy-doom 6.0-2build2, dsda-doom 0.27.5+dfsg-1build2, chocolate-doom 3.0.1+really3.0.0+git1548-1build2; none installed). R5 preflight proved the precise blocker: /var/lib/apt/lists empty (no archive lists) so apt-cache policy yields no candidate and install refuses candidate None != pin; noble + universe ARE configured in ubuntu.sources. Integrator sequence: apt-get update (explicit archive-mutating step, never implicit) -> oracle_harness.py preflight (must be install_ready; moved candidate = refresh pin here with candidate+date, never unpinned) -> install --execute --confirm -> probe pins. Never build from or read source.",
             "blocks": [
                 "oracle-7-unblocked",
                 "map22fix-route-c-oracle",
@@ -31,11 +32,11 @@
         },
         {
             "acceptance": [
-                "map22fix.wad source + licence + sha256 + bytes recorded in manifest dependency, or Glenn route-c/denominator decision recorded verbatim",
-                "audit-wad still passes 8/8 manifest==bytes with MAP22 footer cmdline matching",
-                "oracle plan for MAP22 unblocks only after dependency hash verifies"
+                "equivalence accepted by named integrator/Glenn into manifest copy, or alternate-demo/denominator decision recorded verbatim",
+                "audit-equivalence re-run 11/11 against pinned IWAD a8772e08 before acceptance",
+                "oracle plan for MAP22 unblocks only after acceptance; gated stays 0/8 until oracle+checkpoints"
             ],
-            "action": "Resolve the PWAD declared in freedoom2 DEMO3 (MAP22) footer CMDLINE: -iwad freedoom2.wad -file map22fix.wad -complevel 2, recorded dsda-doom 0.25.6, 2743 tics + 0x80 + 197-byte footer. Until resolved MAP22 stays blocked: plan/ingest refuse it, it cannot be verified/gated, denominator stays 8.",
+            "action": "Resolve the PWAD declared in freedoom2 DEMO3 (MAP22) footer CMDLINE: -iwad freedoom2.wad -file map22fix.wad -complevel 2, dsda-doom 0.25.6, 2743 tics + footer. R5: route a closed (file never published; Freedoom code search 0 hits), route b proven (levels/map22.wad@c1ec27c9d0 == @v0.13.0 blob a79bc815, 288102 B, sha256 67a9ce2b; 11/11 MAP22 lumps byte-identical to release IWAD section; declaration inline in manifest, accepted=false). Until acceptance or alternate demo, MAP22 stays blocked, denominator 8.",
             "blocks": [
                 "freedoom2-demo3-map22 oracle",
                 "8/8 gate"
@@ -49,9 +50,9 @@
             "priority": 1,
             "redistribution": "repo-ok",
             "resolution_routes": [
-                "a: acquire map22fix.wad lawfully from the Freedoom project, pin sha256+bytes, add as PWAD dependency after freedoom2.wad, clear unresolved_dependencies",
-                "b: prove release freedoom2.wad MAP22 already incorporates the fix by hash-comparing MAP22 map lumps against the fix PWAD (still needs the file; lump hashes only in report, no payload in git)",
-                "c: two-port oracle playback on release IWAD reaching coherent exit/survival (assumed weaker: plausibility, not environment identity; gates MAP22 only on Glenn's explicit call)"
+                "a: CLOSED unobtainable (never published; no lawful documented source; no mirror scraping)",
+                "b: accept proven lump-equivalence via oracle_harness.py resolve-dep-equivalence --accept-equivalence WHO (manifest copy, hash-only dep, status stays probe, oracle still owed)",
+                "c: alternate demo: T1 self-record replacement MAP22 demo on release IWAD alone, new entry + explicit denominator restatement; or two-port plausibility playback (Glenn call)"
             ],
             "rights": "Freedoom project material is BSD-3-Clause; acquire only from the project/official release channels, retain COPYING/CREDITS, record source URL + date + sha256. No abandonware/mirror scraping.",
             "tier": "dependency"

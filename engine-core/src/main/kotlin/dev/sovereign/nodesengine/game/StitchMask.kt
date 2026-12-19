@@ -645,6 +645,164 @@ object E1M8E1M9Plan {
         )
 }
 
+/**
+ * The E2M1+E2M2+E2M3+E2M4 cluster plan (Round 5 lane 05: next Op2
+ * cluster, Ops01-08 Op2 cluster B). Op2 is the bridge Operation
+ * E1M6->E1M7->E1M8->E2M1->E2M2->E2M3->E2M4; its first half is
+ * already planned (E1M6+E1M7 graft, E1M8 boss singleton), so this
+ * four-origin graft is the remaining Op2 stitch work. It is the
+ * first cluster with more than two origins and more than one
+ * internal seam, which is what [crossInternalSeam] exists for:
+ * internal crossings are sequential (a seam may only be crossed
+ * from an entered source origin), so reveal state can never skip
+ * an origin, while backtracking into a visited origin stays a
+ * plain [MaskState.enterOrigin] by the host.
+ *
+ * Seams (Ops01-08 seam table / plan_op1_op3.json): entry
+ * E1M8->E2M1 is the bridge airlock, virtual with the widest vista
+ * (next-world sky-landmark, maps nothing: R9) -- the same seam
+ * object [E1M8E1M9Plan.E1M8Boss] exits through, so the boss plan
+ * and this cluster cannot drift. The three internal seams are
+ * physical grafts (atlas score 81 each, blast-door, vista slit to
+ * sky/landmark silhouette only; demote to virtual chamber on gate
+ * failure, per Ops). Exit E2M4->E2M5 is a chapter break into Op3,
+ * virtual with a sky-landmark vista: E2M5 is the secret *host*,
+ * not a secret map, but the vista still shows sky only and never
+ * previews its secret route (E2M5->E2M9 stays virtual, no vista,
+ * in the Op3 plan). No secret map exists anywhere in Op2, and
+ * neither E2M9 (secret) nor E2M8 (boss) is adjacent to this
+ * cluster; [validate] passes both as hard-break guards anyway.
+ *
+ * Census grounding (aggregate counts only, Ops01-08 per-map table,
+ * no payload): E2M1 = 415 linedefs / 92 sectors / 4 secret
+ * sectors, E2M2 = 1,610 / 245 / 12, E2M3 = 953 / 128 / 6,
+ * E2M4 = 1,117 / 205 / 10; cluster 4,095 linedefs, 670 sectors,
+ * 32 secrets. With E1M6+E1M7+E1M8 (4+4+1) that is the Op2 secret
+ * denominator 41, all in-map secrets. Keys: blue card in EVERY
+ * origin (E2M1 blue+red, E2M2 blue+red+yellow, E2M3 blue,
+ * E2M4 blue+yellow), so key reset on every internal seam is
+ * load-bearing, not ritual -- carried blue would trivialise the
+ * next origin's locks three times over.
+ *
+ * Not in the available metadata, therefore NOT asserted here:
+ * flag-level census (ML_SECRET / ML_DONTDRAW / ML_MAPPED counts,
+ * secret boundary-vs-interior split), computer-area-map presence
+ * per origin ([computerMapOrigins] is null = UNVERIFIED, not
+ * "none"; R7 scoping is correct for any placement), shelf-pack
+ * extents (span constants stay 0 until a bake measures them, and
+ * [validate] passes a 0 span), and max authored tag. Secret tags
+ * must still be derived from sector specials at bake time, never
+ * from ML_SECRET, exactly as in the E1 clusters.
+ */
+object E2M1E2M4Cluster {
+    val origins = listOf("E2M1", "E2M2", "E2M3", "E2M4")
+    const val LINEDEFS = 4095 // 415 + 1610 + 953 + 1117, census
+    const val SECTORS = 670 // 92 + 245 + 128 + 205
+    const val SECRET_SECTORS = 32 // 4 + 12 + 6 + 10: Op2 share of /41
+    val linedefsByOrigin = mapOf(
+        "E2M1" to 415, "E2M2" to 1610, "E2M3" to 953, "E2M4" to 1117,
+    )
+    val sectorsByOrigin = mapOf(
+        "E2M1" to 92, "E2M2" to 245, "E2M3" to 128, "E2M4" to 205,
+    )
+    val secretSectorsByOrigin = mapOf(
+        "E2M1" to 4, "E2M2" to 12, "E2M3" to 6, "E2M4" to 10,
+    )
+    /** Shelf span UNVERIFIED (no extents in available metadata);
+     *  0 = unmeasured, the int16 span gate stays inert until bake. */
+    const val SHELF_SPAN_X = 0
+    const val SHELF_SPAN_Y = 0
+    /** Computer-map placement UNVERIFIED in available metadata:
+     *  null, not empty -- empty would assert "none present". */
+    val computerMapOrigins: Set<String>? = null
+
+    /** Same seam object the E1M8 boss singleton exits through. */
+    val entrySeam = E1M8E1M9Plan.E1M8Boss.exitSeam
+    val internalSeams = listOf(
+        ClusterSeam("E2M1", "E2M2", kind = "mainline", physical = true, vista = true),
+        ClusterSeam("E2M2", "E2M3", kind = "mainline", physical = true, vista = true),
+        ClusterSeam("E2M3", "E2M4", kind = "mainline", physical = true, vista = true),
+    )
+    /** Chapter break into Op3 (E2M5 secret host): virtual, vista
+     *  to sky-landmark only, never the secret route. */
+    val exitSeam =
+        ClusterSeam("E2M4", "E2M5", kind = "chapter", physical = false, vista = true)
+    val seams = listOf(entrySeam) + internalSeams + exitSeam
+
+    data class EntryResult(
+        val firstEntry: Boolean,
+        /** Keys reset on EVERY entry/crossing, first or repeat. */
+        val keyReset: Boolean,
+        /** True only when this entry armed the checkpoint; a repeat
+         *  entry must not clobber the snapshot already taken. */
+        val checkpointArmed: Boolean,
+    )
+
+    /**
+     * Enter the cluster via the bridge seam. The caller supplies a
+     * FRESH [MaskState]: reveal/computer-map/secret state from
+     * E1M8 (and the whole E1 half of Op2) must not carry across
+     * the bridge airlock. Idempotent on repeat entry (backtrack,
+     * death-restore): reveal state and the original checkpoint
+     * are preserved, keys still reset. Returns null for any seam
+     * that is not the legal entry (internal seams, chapter exit,
+     * a physical bridge graft).
+     */
+    fun enterCluster(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via != entrySeam) return null
+        val first = state.enterOrigin("E2M1")
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /**
+     * Cross one internal graft seam into the next origin. Legal
+     * only from an entered source origin, so origins are revealed
+     * strictly in cluster order and no crossing can skip E2M2/E2M3
+     * reveal state (R1 keeps every later origin hidden until its
+     * own crossing). Approaching the threshold is recorded here
+     * (R2 connector lines draw from the crossing on; the host may
+     * approach earlier via seam-approach sectors). Keys reset on
+     * every crossing, repeat included; the destination checkpoint
+     * arms only on first entry to that origin. Backtracking into
+     * a visited origin is not a seam crossing: the host calls
+     * [MaskState.enterOrigin] directly and no key reset fires.
+     * Returns null for a non-internal seam or an unentered source.
+     */
+    fun crossInternalSeam(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via !in internalSeams) return null
+        if (!state.entered(via.src)) return null
+        state.approachSeam(via.id)
+        val first = state.enterOrigin(via.dst)
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /** Bake gates for this cluster as planned. Empty = may bake
+     *  (span gate inert while extents are unmeasured, see above). */
+    fun validate(): List<String> = ClusterPlan.validate(
+        origins = origins, linedefs = LINEDEFS,
+        shelfSpanX = SHELF_SPAN_X, shelfSpanY = SHELF_SPAN_Y,
+        seams = seams,
+        secretMaps = setOf("E1M9", "E2M9"),
+        bossExitMaps = setOf("E1M8", "E2M8"),
+    )
+}
+
 /** Bake gates for a cluster plan. Empty result = plan may be baked. */
 object ClusterPlan {
     const val MAX_CLUSTER_LINEDEFS = 10_000 // assumed cap, pending BLOCKMAP measurement

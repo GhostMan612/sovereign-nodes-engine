@@ -164,7 +164,7 @@ class ShippedManifest(unittest.TestCase):
         errs, _, blocked = co.validate_manifest(m)
         self.assertEqual(errs, [])
         self.assertEqual(blocked, {"freedoom2-demo3-map22"})
-        self.assertEqual(m["baseline"]["repo_head"], "463fecd")
+        self.assertEqual(m["baseline"]["repo_head"], "0d7dac1")  # R5 bump
         self.assertEqual(m["baseline"]["full_deaths"], 10823)
         self.assertEqual(sum(1 for e in m["entries"]
                              if e["status"] == "gated"), 0)

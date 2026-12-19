@@ -11,6 +11,12 @@
 #          [--pads <padId,padId...>]  # ArenaPad pads in this pack;
 #          permission gate (tools-wad arenapad-gate) must pass or
 #          the bake aborts before copying any pack bytes
+#          [--pad-txt <padId>=<author.txt>]...  # verbatim author txt
+#          per declared pad, from the release zip on this machine;
+#          captured + hashed by the gate, copied verbatim into the
+#          pack as pad-<padId>.txt (role pad-txt), copy re-verified
+#          against the gate hash. A declared pad without its txt
+#          present denies the bake. Txt bytes never enter git.
 #          as music-<lump>.ogg role=music; personal only, never git
 # No BYO at runtime: pack is baked in, personal build fails closed.
 # Pack bytes are git-ignored; never commit or share the baked APK.
@@ -24,6 +30,7 @@ SKILL=2
 SEED=42
 MUSIC_DIR=
 PADS=
+PAD_TXT_SPECS=()
 OUT_DIR=
 WADS=()
 while [ $# -gt 0 ]; do
@@ -35,6 +42,7 @@ while [ $# -gt 0 ]; do
     --seed) SEED=$2; shift 2;;
     --music-dir) MUSIC_DIR=$2; shift 2;;
     --pads) PADS=$2; shift 2;;
+    --pad-txt) PAD_TXT_SPECS+=("$2"); shift 2;;
     --out) OUT_DIR=$2; shift 2;;
     --) shift; while [ $# -gt 0 ]; do WADS+=("$1"); shift; done;;
     -*) echo "unknown option: $1" >&2; exit 1;;
@@ -58,18 +66,65 @@ for w in "${WADS[@]}"; do
   [ -f "$w" ] || { echo "WAD not found: $w" >&2; exit 1; }
   case "$w" in /*) ABS+=("$w");; *) ABS+=("$ROOT/$w");; esac
 done
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 command -v java >/dev/null || { echo "java not found: bake needs JDK 21 (tools-wad walk)" >&2; exit 1; }
-# ArenaPad permission gate (Round3): declared pads must pass
-# permissionGate for the personal build or the bake aborts here,
-# before the attract walk and before any bytes reach assets/.
-# No --pads = no pads in pack = gate is a no-op pass. A pad whose
-# verbatim author txt is unhashed (e.g. dwango5-map01 today)
-# denies even the personal bake: fail-closed by design.
+# ArenaPad permission gate (Round3; txt capture Round5): declared
+# pads must pass permissionGate for the personal build WITH their
+# verbatim author txt captured + hashed present at bake, or the
+# bake aborts here, before the attract walk and before any bytes
+# reach assets/. No --pads = no pads in pack = gate is a no-op
+# pass; --pad-txt without --pads, a txt for an undeclared pad, a
+# duplicate, or a missing/unreadable/binary txt all deny.
+# The gate prints one evidence line per pad
+# (pad-txt padId=<id> file=pad-<id>.txt sha256=<hex> bytes=<n>);
+# the verbatim copy below is re-verified against that hash, so
+# the hashed txt is exactly the txt in the pack.
+PAD_TXT_IDS=()
+PAD_TXT_PATHS=()
+PAD_TXT_SHAS=()
+if [ ${#PAD_TXT_SPECS[@]} -gt 0 ] && [ -z "$PADS" ]; then
+  echo "--pad-txt requires --pads (txt for undeclared pad)" >&2; exit 1
+fi
 if [ -n "$PADS" ]; then
   PAD_ARGS=$(printf '%s' "$PADS" | tr ',' ' ')
   case "$PAD_ARGS" in *[!a-z0-9\ -]*) echo "bad --pads list: $PADS" >&2; exit 1;; esac
-  ./gradlew :tools-wad:run --args="arenapad-gate personal $PAD_ARGS" || {
+  GATE_ARGS="arenapad-gate personal"
+  for spec in "${PAD_TXT_SPECS[@]}"; do
+    case "$spec" in *=*) ;; *) echo "bad --pad-txt (want padId=path): $spec" >&2; exit 1;; esac
+    pid=${spec%%=*}; ppath=${spec#*=}
+    case "$pid" in ''|*[!a-z0-9-]*|-*) echo "bad --pad-txt padId: $pid" >&2; exit 1;; esac
+    [ -n "$ppath" ] || { echo "bad --pad-txt (empty path): $spec" >&2; exit 1; }
+    case " $PAD_ARGS " in *" $pid "*) ;; *)
+      echo "--pad-txt for undeclared pad: $pid (pads=$PADS)" >&2; exit 1;; esac
+    for seen in "${PAD_TXT_IDS[@]}"; do
+      [ "$seen" != "$pid" ] || { echo "duplicate --pad-txt for pad: $pid" >&2; exit 1; }
+    done
+    case "$ppath" in /*) ;; *) ppath="$ROOT/$ppath";; esac  # relative = repo-root, like WADs
+    spec="$pid=$ppath"
+    PAD_TXT_IDS+=("$pid"); PAD_TXT_PATHS+=("$ppath")
+    # tools-wad parses --pad-txt <spec> as two tokens; quote the spec.
+    printf -v QUOTED '%q' "$spec"
+    GATE_ARGS="$GATE_ARGS --pad-txt $QUOTED"
+  done
+  GATE_OUT=$(./gradlew :tools-wad:run --args="$GATE_ARGS $PAD_ARGS") || {
+    echo "$GATE_OUT" >&2
     echo "ArenaPad gate denied pads=$PADS; bake aborted, nothing copied" >&2; exit 1; }
+  echo "$GATE_OUT" | grep -E '^(pad-txt |arenapad-gate )' || true
+  for pid in "${PAD_TXT_IDS[@]}"; do
+    LINE=$(printf '%s\n' "$GATE_OUT" | grep -E "^pad-txt padId=$pid " || true)
+    [ -n "$LINE" ] || { echo "gate printed no txt evidence for pad: $pid" >&2; exit 1; }
+    PSHA=$(printf '%s' "$LINE" | sed -n 's/.* sha256=\([0-9a-f]\{64\}\).*/\1/p')
+    [ -n "$PSHA" ] || { echo "gate evidence missing sha256 for pad: $pid" >&2; exit 1; }
+    PAD_TXT_SHAS+=("$PSHA")
+  done
+  # Pre-verify sources against the gate hash before the walk or any
+  # copy: drift aborts with assets/ untouched. The copy below is
+  # re-verified too, closing the gate-to-copy window.
+  for i in "${!PAD_TXT_IDS[@]}"; do
+    ACTUAL=$(sha "${PAD_TXT_PATHS[$i]}")
+    [ "$ACTUAL" = "${PAD_TXT_SHAS[$i]}" ] || {
+      echo "pad txt hash drift for ${PAD_TXT_IDS[$i]}: gate=${PAD_TXT_SHAS[$i]} file=$ACTUAL; bake aborted, nothing copied" >&2; exit 1; }
+  done
 fi
 # IWAD magic gate on the first file; PWAD magic mismatch is a
 # runtime warning (old mods), not a bake failure.
@@ -91,8 +146,7 @@ grep -q "match=true" "$TMP/walk.log"
 mkdir -p "$OUT"
 # Clear any previous bake first: a stale PWAD from an older pack
 # must never ride along unlisted in the APK.
-rm -f "$OUT"/*.wad "$OUT"/*.sntc "$OUT"/music-*.ogg "$OUT/pack-manifest.json"
-sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+rm -f "$OUT"/*.wad "$OUT"/*.sntc "$OUT"/music-*.ogg "$OUT"/pad-*.txt "$OUT/pack-manifest.json"
 FILES_JSON=""
 i=0
 for w in "${ABS[@]}"; do
@@ -123,6 +177,20 @@ if [ -n "$MUSIC_DIR" ]; then
   done
   [ "$MUSIC_COUNT" -ge 1 ] || { echo "no .ogg tracks in $MUSIC_DIR" >&2; exit 1; }
 fi
+# Verbatim pad author txts: copy exactly the file the gate hashed
+# and re-verify the copy; any drift (file changed since the gate)
+# aborts the bake. Manifest role pad-txt, name pad-<padId>.txt.
+PAD_TXT_COUNT=0
+for i in "${!PAD_TXT_IDS[@]}"; do
+  NAME="pad-${PAD_TXT_IDS[$i]}.txt"
+  cp "${PAD_TXT_PATHS[$i]}" "$OUT/$NAME"
+  ACTUAL=$(sha "$OUT/$NAME")
+  [ "$ACTUAL" = "${PAD_TXT_SHAS[$i]}" ] || {
+    echo "pad txt hash drift for ${PAD_TXT_IDS[$i]}: gate=${PAD_TXT_SHAS[$i]} copy=$ACTUAL; bake aborted" >&2
+    rm -f "$OUT/$NAME"; exit 1; }
+  FILES_JSON="$FILES_JSON,"$'\n'"    {\"name\": \"$NAME\", \"role\": \"pad-txt\", \"sha256\": \"$ACTUAL\"}"
+  PAD_TXT_COUNT=$((PAD_TXT_COUNT + 1))
+done
 cp "$TMP/walk.sntc" "$OUT/attract.sntc"
 HASH=$(grep -o "replay stateSha256=[0-9a-f]*" "$TMP/walk.log" | cut -d= -f2)
 SIZE=$(wc -c < "$OUT/attract.sntc" | tr -d ' ')
@@ -141,4 +209,4 @@ $FILES_JSON,
   ]
 }
 EOF
-echo "Baked $OUT pack=$PACK map=$MAP wads=${#ABS[@]} music=$MUSIC_COUNT tics=$TICS hash=$HASH. Never commit these files."
+echo "Baked $OUT pack=$PACK map=$MAP wads=${#ABS[@]} music=$MUSIC_COUNT padTxt=$PAD_TXT_COUNT tics=$TICS hash=$HASH. Never commit these files."

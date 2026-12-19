@@ -124,15 +124,21 @@ object Renderer {
         3113 to "SVUL",
     )
 
-    // Documented animated decoration/pickup prefixes (frame A-D cycle,
-    // rotation 0): bonuses, spheres, powerups, torches, barrel, eye/
-    // skull columns. Cycled from the render tic in drawMaskedAndSprites;
-    // tic 0 = frame A, so static/golden renders are unchanged. A missing
-    // frame lump falls back to frame A (never invisible).
-    private val ANIMATED_PREFIX = setOf(
-        "BON1", "BON2", "SOUL", "MEGA", "PINV", "PSTR", "PINS", "SUIT",
-        "PMAP", "PVIS", "BAR1", "TBLU", "TGRN", "TRED", "CEYE", "FSKU",
-        "CBRA", "ELEC",
+    // Documented animated decoration/pickup prefixes -> idle frame
+    // count (rotation 0): bonuses, spheres, powerups, torches, eye/
+    // skull columns cycle A-D; the barrel idles A-B only (C/D are
+    // its explosion sequence — a uniform A-D cycle flashed explosion
+    // frames on idle barrels, lane08 r5). ELEC (techno column) is
+    // static frame A only. Cycled from the render tic in
+    // drawMaskedAndSprites; tic 0 = frame A, so static/golden
+    // renders are unchanged. A missing frame lump falls back to
+    // frame A (never invisible).
+    private val ANIMATED_FRAMES = mapOf(
+        "BON1" to 4, "BON2" to 4, "SOUL" to 4, "MEGA" to 4,
+        "PINV" to 4, "PSTR" to 4, "PINS" to 4, "SUIT" to 4,
+        "PMAP" to 4, "PVIS" to 4, "BAR1" to 2,
+        "TBLU" to 4, "TGRN" to 4, "TRED" to 4, "CEYE" to 4,
+        "FSKU" to 4, "CBRA" to 4,
     )
 
     /**
@@ -346,11 +352,19 @@ object Renderer {
                 sidedef.middleTexture != "-"
             ) sidedef.middleTexture else sidedef.upperTexture
             val closedTex = if (back == null || closed) gfx.texture(closedTexName) else null
-            val upperTex = if (back != null && !closed &&
+            // Sky-to-sky (documented): both ceilings F_SKY1 -> no
+            // upper texture, sky shows through the height step;
+            // both floors F_SKY1 -> no lower texture. Without this
+            // every outdoor step hangs a wall strip in the sky.
+            val skyUpper = back != null && front.isSkyCeiling && back.isSkyCeiling
+            val skyLower = back != null &&
+                front.floorFlat.equals("F_SKY1", ignoreCase = true) &&
+                back.floorFlat.equals("F_SKY1", ignoreCase = true)
+            val upperTex = if (back != null && !closed && !skyUpper &&
                 back.ceilingHeight < front.ceilingHeight &&
                 sidedef.upperTexture.isNotEmpty() && sidedef.upperTexture != "-"
             ) gfx.texture(sidedef.upperTexture) else null
-            val lowerTex = if (back != null && !closed &&
+            val lowerTex = if (back != null && !closed && !skyLower &&
                 back.floorHeight > front.floorHeight &&
                 sidedef.lowerTexture.isNotEmpty() && sidedef.lowerTexture != "-"
             ) gfx.texture(sidedef.lowerTexture) else null
@@ -379,9 +393,18 @@ object Renderer {
                     val frontCeilY = screenY(front.ceilingHeight.toDouble(), scale)
                     val frontFloorY = screenY(front.floorHeight.toDouble(), scale)
 
-                    // Front ceiling/floor visplanes.
-                    addVisplane(front, ceiling = true, x, clipTop, min(frontCeilY - 1, clipBottom))
-                    addVisplane(front, ceiling = false, x, max(frontFloorY, clipTop), clipBottom)
+                    // Front ceiling/floor visplanes. A suppressed
+                    // sky-to-sky strip is covered by extending the
+                    // sky plane to the opening edge, so the strip
+                    // shows sky (drawn after walls) not a hole.
+                    val ceilPlaneBottom = if (skyUpper && !closed) {
+                        max(frontCeilY, screenY(back!!.ceilingHeight.toDouble(), scale)) - 1
+                    } else frontCeilY - 1
+                    val floorPlaneTop = if (skyLower && !closed) {
+                        min(frontFloorY, screenY(back!!.floorHeight.toDouble(), scale))
+                    } else frontFloorY
+                    addVisplane(front, ceiling = true, x, clipTop, min(ceilPlaneBottom, clipBottom))
+                    addVisplane(front, ceiling = false, x, max(floorPlaneTop, clipTop), clipBottom)
 
                     if (back == null || closed) {
                         val top = max(frontCeilY, clipTop)
@@ -696,9 +719,10 @@ object Renderer {
                 // exact DEH frame), base z (flyers, lifts, drops) and
                 // full-bright. Authored/static things keep frame A.
                 // Animated decor/pickups cycle A-D from the render tic.
+                val cycle = ANIMATED_FRAMES[prefix]
                 val frame = if (thing.spriteFrame == 'A' &&
-                    prefix in ANIMATED_PREFIX && tic > 0
-                ) 'A' + (tic / 8) % 4 else thing.spriteFrame
+                    cycle != null && tic > 0
+                ) 'A' + (tic / 8) % cycle else thing.spriteFrame
                 // Missing frame lump -> frame A, never invisible.
                 val (surface, mirrored) = gfx.sprite(prefix, frame, rotation)
                     ?: gfx.sprite(prefix, 'A', rotation) ?: continue

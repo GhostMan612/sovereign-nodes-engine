@@ -22,7 +22,7 @@ class ArenaPadBrit11Test {
 
     @Test fun catalogueOrderIdsAndLookupFailClosed() {
         assertEquals("dwango5-map01", ALL_ARENA_PADS.first().padId)
-        assertEquals("brit11-map01", ALL_ARENA_PADS.last().padId)
+        assertEquals("brit11-map01", ALL_ARENA_PADS[2].padId) // R5: greenwar2-map09 appended
         assertEquals(ALL_ARENA_PADS.size,
                      ALL_ARENA_PADS.distinctBy { it.padId }.size)
         assertSame(BRIT11_PAD, arenaPadById("brit11-map01"))

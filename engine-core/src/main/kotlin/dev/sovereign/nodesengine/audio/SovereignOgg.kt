@@ -1,19 +1,22 @@
 package dev.sovereign.nodesengine.audio
 
 /**
- * Lane01 round-4 audio stage (19 Dec 2026, base 463fecd) — NOT wired into AudioEngine.
- * Proposed home: engine-core/.../audio/SovereignOgg.kt
+ * Lane01: round-4 audio stage, round-5 wired into AudioEngine
+ * (19 Dec 2026, base 0d7dac1) replacing the MediaPlayer Deck A.
  *
- * Sovereign pure-Kotlin OGG/Vorbis decoder PROTOTYPE SEAM behind the
- * existing [StreamDeckPlayer] contract (DeckRoute.kt), pull shape per
- * docs/phase01/MUSIC-DECK-OGG-ROUTE.md ("Pull decoder (preferred)").
+ * Sovereign pure-Kotlin OGG/Vorbis decoder behind the
+ * [PullDeckPlayer] contract (DeckRoute.kt), pull shape per
+ * docs/phase01/MUSIC-DECK-OGG-ROUTE.md ("Pull decoder (preferred)"):
+ * [AudioEngine.render] sums Deck A PCM into the one true-peak
+ * limiter bus. Fail-closed: any refusal or decode error slews
+ * the router to classic-full; no off-bus fallback player exists.
  *
  * Clean-room: written from the Ogg container format (RFC 3533) and the
  * Vorbis I specification's documented bit layouts only. No codec
  * source was read or copied. Test vectors are synthetic/original,
  * built byte-by-byte in SovereignOggTest; no BYO/import path, no
  * music payload, bytes arrive only from the personal baked pack via
- * [BakedMusicCatalog] exactly as the MediaPlayer deck receives them.
+ * [BakedMusicCatalog].
  *
  * WHAT THIS IS (verified by synthetic tests):
  *  - [OggDemuxer]: full page walk reusing [OggProbe] CRC/framing
@@ -31,26 +34,26 @@ package dev.sovereign.nodesengine.audio
  *    hostile/corrupt bake cannot force unbounded allocation.
  *  - Audio stage: canonical Huffman + VQ lookup expansion, floor1
  *    curve decode, residue 0/1/2 decode, inverse channel coupling,
- *    floor*residue dot product, IMDCT + Vorbis window overlap-add
- *    with granule-trimmed flush. Naive O(n^2) IMDCT (correctness
- *    first; CPU on device UNTESTED, FFT form owed before wiring).
- *  - [SovereignOggDeckPlayer]: [StreamDeckPlayer] adapter + pull
- *    `renderInto(out, frames, gain)` seam shaped like MusicPlayer's,
- *    so Deck A PCM can sum into the single engine limiter bus when
- *    the audio stage lands (restoring the one-bus -1.5 dBTP story).
+ *    floor*residue dot product, FFT IMDCT ([FftImdct], radix-2,
+ *    replacing the round-4 naive O(n^2) form; verified against
+ *    the naive cosine sum on synthetic spectra) + Vorbis window
+ *    overlap-add with granule-trimmed flush.
+ *  - [SovereignOggDeckPlayer]: [PullDeckPlayer] adapter;
+ *    [AudioEngine.render] sums its PCM into the single engine
+ *    true-peak limiter bus (one-bus -1.5 dBTP story restored).
  *
  * WHAT THIS IS NOT (honest limits, do not overclaim):
  *  - Floor0 is NOT implemented (typed [OggDecodeError.Unsupported];
  *    libvorbis-encoded tracks use floor1 — verified only on
  *    synthetic encodes in this lane, real bake headers UNTESTED).
- *  - [SovereignOggDeckPlayer.start] now ACCEPTS a valid floor1
- *    track and [SovereignOggDeckPlayer.renderInto] pulls real PCM,
- *    but nothing wires it into AudioEngine/DeckRouter yet: the
- *    MediaPlayer route remains live Deck A until the route doc's
- *    acceptance criteria pass (reference tolerance on bake tracks,
- *    gapless loop, CPU budget on BLU B160V + Moto G — UNTESTED).
+ *  - Acceptance on real bake tracks is UNTESTED in-lane
+ *    (payload rule): reference tolerance on the baked Hodges
+ *    tracks, gapless loop exactness, and CPU budget on
+ *    BLU B160V + Moto G remain device/laptop legs. A bake the
+ *    decoder refuses degrades to classic-full, never silence.
  *  - No seeking, no chained-stream support, no Opus/FLAC-in-Ogg,
- *    no resampling (deck PCM is at the track sample rate).
+ *    no resampling: a track whose sample rate differs from the
+ *    engine rate refuses at start (fail-closed to classic).
  *    Cosmetic-only: nothing here reads/writes playsim, saves, demos.
  */
 
@@ -854,6 +857,117 @@ class DecodedBlock(
 )
 
 /**
+ * FFT IMDCT (round 5, replacing the naive O(n^2) cosine sum).
+ *
+ * Computes exactly the round-4 transform
+ *   out[i] = sum_{k=0}^{N/2-1} X[k] cos(2pi/N (i+0.5+N/4)(k+0.5))
+ * for block size N (power of two), factored as one length-N
+ * complex FFT: with theta_i = 2pi(i+0.5)/N + pi/2,
+ * cos(theta_i (k+0.5)) = Re[exp(j theta_i/2) exp(j theta_i k)]
+ * and exp(j theta_i k) = j^k exp(j pi k/N) exp(j 2pi k i/N), so
+ * out[i] = Re[exp(j(pi(i+0.5)/N + pi/4)) * S[i]] where S is the
+ * unnormalized inverse DFT of B[k] = X[k] j^k exp(j pi k/N)
+ * (k < N/2, zero above). Iterative radix-2 Cooley-Tukey in
+ * double precision with per-block-size cached plans (bit
+ * reversal, roots, pre/post twiddles, scratch); an all-zero
+ * spectrum short-circuits. Verified sample-wise against the
+ * naive sum on synthetic spectra in SovereignOggTest (max error
+ * far below float PCM resolution); device CPU UNTESTED.
+ * Clean-room: derived above from the transform definition; no
+ * codec/DSP source read or copied. One instance per decoder —
+ * scratch is not shared across threads.
+ */
+internal class FftImdct {
+    private class Plan(val n: Int) {
+        val rev = IntArray(n)
+        val rootRe = DoubleArray(n / 2)
+        val rootIm = DoubleArray(n / 2)
+        val preRe = DoubleArray(n / 2)
+        val preIm = DoubleArray(n / 2)
+        val postRe = DoubleArray(n)
+        val postIm = DoubleArray(n)
+        val re = DoubleArray(n)
+        val im = DoubleArray(n)
+        init {
+            var bits = 0
+            while ((1 shl bits) < n) bits++
+            for (i in 0 until n) {
+                var r = 0
+                for (b in 0 until bits) {
+                    if (i and (1 shl b) != 0) r = r or (1 shl (bits - 1 - b))
+                }
+                rev[i] = r
+            }
+            for (k in 0 until n / 2) {
+                val a = 2.0 * Math.PI * k / n
+                rootRe[k] = Math.cos(a); rootIm[k] = Math.sin(a)
+                val pre = Math.PI * k / n
+                preRe[k] = Math.cos(pre); preIm[k] = Math.sin(pre)
+            }
+            for (i in 0 until n) {
+                val a = Math.PI * (i + 0.5) / n + Math.PI / 4.0
+                postRe[i] = Math.cos(a); postIm[i] = Math.sin(a)
+            }
+        }
+    }
+
+    private val plans = HashMap<Int, Plan>()
+
+    /** Unwindowed IMDCT of [spectrum] (size blockSize/2) into [out]. */
+    fun transform(spectrum: FloatArray, blockSize: Int, out: FloatArray) {
+        require(blockSize >= 64 && blockSize and (blockSize - 1) == 0) {
+            "blockSize $blockSize"
+        }
+        val n = blockSize
+        val m = n / 2
+        var any = false
+        for (k in 0 until m) if (spectrum[k] != 0f) { any = true; break }
+        if (!any) { out.fill(0f, 0, n); return }
+        val plan = plans.getOrPut(n) { Plan(n) }
+        val re = plan.re; val im = plan.im
+        // B[k] = X[k] * j^k * exp(j pi k/N), bit-reversed into FFT input.
+        for (k in 0 until n) {
+            val dst = plan.rev[k]
+            if (k >= m) { re[dst] = 0.0; im[dst] = 0.0; continue }
+            val x = spectrum[k].toDouble()
+            val c = plan.preRe[k]; val s = plan.preIm[k]
+            // Multiply exp(j pi k/N) by j^k (cycle 1, j, -1, -j).
+            val (br, bi) = when (k and 3) {
+                0 -> c to s
+                1 -> -s to c
+                2 -> -c to -s
+                else -> s to -c
+            }
+            re[dst] = x * br; im[dst] = x * bi
+        }
+        // Iterative radix-2 inverse DFT (positive exponent, unnormalized).
+        var len = 2
+        while (len <= n) {
+            val half = len / 2
+            val step = n / len
+            var base = 0
+            while (base < n) {
+                for (j in 0 until half) {
+                    val wr = plan.rootRe[j * step]
+                    val wi = plan.rootIm[j * step]
+                    val a = base + j
+                    val b = a + half
+                    val tr = re[b] * wr - im[b] * wi
+                    val ti = re[b] * wi + im[b] * wr
+                    re[b] = re[a] - tr; im[b] = im[a] - ti
+                    re[a] += tr; im[a] += ti
+                }
+                base += len
+            }
+            len = len shl 1
+        }
+        for (i in 0 until n) {
+            out[i] = (plan.postRe[i] * re[i] - plan.postIm[i] * im[i]).toFloat()
+        }
+    }
+}
+
+/**
  * Vorbis audio decoder: opens a stream (demux + all three headers),
  * then decodes audio packets to interleaved PCM frames.
  *
@@ -866,9 +980,7 @@ class DecodedBlock(
  *
  * Floor1 + residue 0/1/2 + inverse coupling are implemented;
  * floor0 packets return typed [OggDecodeError.Unsupported].
- * IMDCT is the naive O(n^2) form with a precomputed cosine table
- * per block size and zero-bin skipping — correctness first, device
- * CPU UNTESTED (FFT form owed before AudioEngine wiring).
+ * IMDCT is the FFT form ([FftImdct]); device CPU UNTESTED.
  */
 class SovereignVorbisDecoder private constructor(
     val headers: VorbisHeaders,
@@ -904,7 +1016,7 @@ class SovereignVorbisDecoder private constructor(
                 (0 until n).sortedBy { f.xList[it] }.toIntArray(), low, high)
         }
     }
-    private val cosTables = HashMap<Int, FloatArray>()
+    private val fftImdct = FftImdct()
     private val windowTables = HashMap<Int, FloatArray>()
 
     private var prevWindowed: Array<FloatArray>? = null
@@ -1208,25 +1320,11 @@ class SovereignVorbisDecoder private constructor(
         prevLong: Boolean, nextLong: Boolean, out: FloatArray,
     ) {
         val n = blockSize / 2
-        val table = cosTables.getOrPut(blockSize) {
-            FloatArray(n * blockSize) { idx ->
-                val k = idx / blockSize; val i = idx % blockSize
-                Math.cos(2.0 * Math.PI / blockSize *
-                    (i + 0.5 + blockSize / 4.0) * (k + 0.5)).toFloat()
-            }
-        }
-        out.fill(0f)
         // Spectrum is normalized (4/blockSize vs raw MDCT), so the
         // IMDCT itself carries unit scale (verified vs reference
-        // decode on synthetic encodes, round-4 lane).
-        val scale = 1f
-        for (k in 0 until n) {
-            val xk = spectrum[k]
-            if (xk == 0f) continue
-            val v = xk * scale
-            val base = k * blockSize
-            for (i in 0 until blockSize) out[i] += v * table[base + i]
-        }
+        // decode on synthetic encodes, round-4 lane; FFT form
+        // verified vs the naive sum, round-5 lane).
+        fftImdct.transform(spectrum, blockSize, out)
         val longWin = window(blockSize)
         val shortSize = headers.id.blockSize0
         val shortWin = window(shortSize)
@@ -1463,29 +1561,36 @@ class SovereignVorbisDecoder private constructor(
 // ---------------------------------------------------------------- deck seam
 
 /**
- * [StreamDeckPlayer] adapter (pull shape). Bytes come only from the
- * baked-pack catalog handed in at construction — same source as the
- * MediaPlayer deck, no BYO/import surface.
+ * [PullDeckPlayer] adapter: Deck A live player (round 5,
+ * replacing MediaPlayer). Bytes come only from the baked-pack
+ * catalog handed in at construction — no BYO/import surface.
  *
- * Round-4: [start] ACCEPTS a valid floor1 track (<=2 channels) and
- * [renderInto] pulls decoded PCM into the caller's interleaved
- * stereo buffer, summing at the caller's [gain] so Deck A can join
- * the single engine limiter bus when AudioEngine wiring lands
- * (not wired in this lane; MediaPlayer remains live Deck A).
- * [setGain] stores the deck scalar for the host to fold into the
- * renderInto gain — renderInto does not apply it twice.
- * PCM is at the track sample rate ([sampleRate]); no resampling.
- * A mid-track decode error stops the deck and sets [lastRefusal];
- * forwarding that to DeckRouter.markStreamFailed is host wiring.
+ * Fail-closed [start]: refuses (typed [lastRefusal], router
+ * slews to classic-full) on missing lump, unsupported feature
+ * (floor0, >2 channels, unusable codebook), sample-rate
+ * mismatch against [expectedSampleRate] (0 = accept any, for
+ * standalone/test use; production passes the engine rate — no
+ * resampler exists), or a decode error / zero-frame track found
+ * while priming the first PCM block. Priming at start means a
+ * track that cannot produce audio never reports playing.
+ * [renderInto] sums decoded PCM into the caller's interleaved
+ * stereo buffer at the caller's gain (the router's stream
+ * render gain; the stored [setGain] scalar is not applied
+ * twice). A mid-track decode error stops the deck, sets
+ * [lastRefusal] and [failed]; [AudioEngine.render] forwards
+ * that to DeckRouter.markStreamFailed. Natural end-of-track
+ * sets neither.
  */
 class SovereignOggDeckPlayer(
     private val catalog: BakedMusicCatalog,
-) : StreamDeckPlayer {
+    private val expectedSampleRate: Int = 0,
+) : PullDeckPlayer {
 
     var lastRefusal: OggDecodeError? = null; private set
     var gain: Double = 0.0; private set
     var paused: Boolean = false; private set
-    var sampleRate: Int = 0; private set
+    override var sampleRate: Int = 0; private set
+    override var failed: Boolean = false; private set
     private var decoder: SovereignVorbisDecoder? = null
     private var loop: Boolean = false
     private var pending: FloatArray = FloatArray(0)
@@ -1524,14 +1629,38 @@ class SovereignOggDeckPlayer(
                         lastRefusal = OggDecodeError.Unsupported(unsupported)
                         false
                     }
+                    expectedSampleRate > 0 &&
+                        dec.headers.id.sampleRate != expectedSampleRate -> {
+                        lastRefusal = OggDecodeError.Unsupported(
+                            "sample rate ${dec.headers.id.sampleRate} != " +
+                                "engine $expectedSampleRate (no resampler)")
+                        false
+                    }
                     else -> {
                         decoder = dec
                         this.loop = loop
                         lumpName = lump.uppercase()
                         sampleRate = dec.headers.id.sampleRate
                         lastRefusal = null
+                        failed = false
                         playing = true
-                        true
+                        // Prime: decode to first PCM now so a
+                        // corrupt/zero-frame track refuses here
+                        // (classic fallback this map) instead of
+                        // dying silently on the first render block.
+                        if (refill()) {
+                            true
+                        } else {
+                            if (lastRefusal == null) {
+                                lastRefusal =
+                                    OggDecodeError.BadPacketSequence(
+                                        "lump $lump produced no PCM frames")
+                            }
+                            val refusal = lastRefusal
+                            stop()
+                            lastRefusal = refusal
+                            false
+                        }
                     }
                 }
             }
@@ -1561,11 +1690,13 @@ class SovereignOggDeckPlayer(
     /** Refill [pending] from the decoder; false when truly done. */
     private fun refill(): Boolean {
         val dec = decoder ?: return false
+        var rewound = false
         while (true) {
             if (!dec.atEnd) {
                 when (val r = dec.decodeNextPacket()) {
                     is OggDecodeResult.Err -> {
                         lastRefusal = r.error
+                        failed = true
                         playing = false
                         return false
                     }
@@ -1587,7 +1718,10 @@ class SovereignOggDeckPlayer(
                     pendingAt = 0
                     return true
                 }
-                if (loop) {
+                if (loop && !rewound) {
+                    // One rewind per refill: a zero-frame track
+                    // must terminate, never spin the render thread.
+                    rewound = true
                     dec.rewind()
                     continue
                 }
@@ -1604,7 +1738,7 @@ class SovereignOggDeckPlayer(
      * channels. Returns frames written; 0 when paused/stopped/done.
      * Never fabricates audio: short return means end of track.
      */
-    fun renderInto(out: FloatArray, frames: Int, gain: Double): Int {
+    override fun renderInto(out: FloatArray, frames: Int, gain: Double): Int {
         if (!playing || paused || frames <= 0) return 0
         var written = 0
         while (written < frames) {

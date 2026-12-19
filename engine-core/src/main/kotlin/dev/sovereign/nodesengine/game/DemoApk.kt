@@ -32,7 +32,7 @@ object UltraDooM {
 /** Role of one baked file. List order in the manifest IS load
  *  order: the single IWAD first, then PWADs in override order
  *  (later lumps win), then the attract stream. */
-enum class PackRole { IWAD, PWAD, ATTRACT, DATA, MUSIC }
+enum class PackRole { IWAD, PWAD, ATTRACT, DATA, MUSIC, PAD_TXT }
 
 /** Baked pack manifest (pack-manifest.json in personal assets).
  *
@@ -70,6 +70,12 @@ data class PackManifest(
     /** Baked Hodges OGG tracks (role music), manifest order. */
     val musicFiles: List<PackFile> get() =
         files.filter { it.role == PackRole.MUSIC }
+    /** Verbatim community-pad author txts (role pad-txt), baked
+     *  only after the ArenaPad permission gate hashed them present
+     *  at bake; named pad-<padId>.txt, hash-verified like every
+     *  pack file. Personal pack payload, never in git. */
+    val padTxtFiles: List<PackFile> get() =
+        files.filter { it.role == PackRole.PAD_TXT }
 
     /** Fail-closed: asset set is EXACTLY the manifest set (a stale
      *  PWAD from a previous bake is an error, not a silent extra),
@@ -134,6 +140,7 @@ data class PackManifest(
                         "attract" -> PackRole.ATTRACT
                         "data" -> PackRole.DATA
                         "music" -> PackRole.MUSIC
+                        "pad-txt" -> PackRole.PAD_TXT
                         else -> return Result.Err(
                             "manifest: unknown role '$roleText' for $name")
                     }
@@ -204,6 +211,20 @@ data class PackManifest(
                     return "manifest: duplicate music lump: $lump"
                 }
             }
+            // Pad txts: verbatim author txt per declared ArenaPad,
+            // named pad-<padId>.txt so the pad is derivable without
+            // a side table; one per pad, slug ids only.
+            val padIds = HashSet<String>()
+            for (f in files.filter { it.role == PackRole.PAD_TXT }) {
+                val padId = f.name.removePrefix("pad-").removeSuffix(".txt")
+                if (!f.name.startsWith("pad-") || !f.name.endsWith(".txt") ||
+                    !padId.matches(Regex("[a-z0-9][a-z0-9-]*"))) {
+                    return "manifest: pad-txt file must be pad-<padId>.txt: ${f.name}"
+                }
+                if (!padIds.add(padId)) {
+                    return "manifest: duplicate pad-txt for pad: $padId"
+                }
+            }
             return null
         }
 
@@ -238,6 +259,10 @@ object PackLoader {
         val warnings: List<String>,
         /** Baked music lump (uppercase) -> OGG bytes, hash-verified. */
         val musicAssets: Map<String, ByteArray> = emptyMap(),
+        /** ArenaPad padId -> verbatim author txt bytes,
+         *  hash-verified; plaque display reads these, never a
+         *  runtime-imported file. */
+        val padTxtAssets: Map<String, ByteArray> = emptyMap(),
     )
 
     sealed interface Result {
@@ -308,9 +333,14 @@ object PackLoader {
                 .removePrefix("music-").removeSuffix(".ogg").uppercase()
             musicAssets[lump] = assets.getValue(f.name)
         }
+        val padTxtAssets = LinkedHashMap<String, ByteArray>()
+        for (f in manifest.padTxtFiles) {
+            val padId = f.name.removePrefix("pad-").removeSuffix(".txt")
+            padTxtAssets[padId] = assets.getValue(f.name)
+        }
         return Result.Ok(
             Loaded(manifest, merged, attract, lumpCounts, overridden,
-                warnings, musicAssets))
+                warnings, musicAssets, padTxtAssets))
     }
 }
 

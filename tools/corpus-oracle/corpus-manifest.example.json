@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "corpus_id": "d5-vanilla-freedoom-attract-8",
-  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated at repo 463fecd, FULL 10823 parked, oracle outcomes not yet generated, MAP22 blocked on unresolved map22fix.wad. Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
+  "claim_scope": "NO SYNC CLAIM: corpus 0/8 gated at repo 0d7dac1, FULL 10823 parked, oracle outcomes not yet generated, MAP22 blocked on unresolved map22fix.wad (route-b lump-equivalence proven R5, acceptance pending). Future claim form: 'vanilla v109 demo-sync on corpus d5-vanilla-freedoom-attract-8 @ <manifest sha256>' only after all gated entries pass exact checkpoint+final comparison.",
   "entries": [
     {
       "id": "freedoom1-demo1-e1m6",
@@ -412,16 +412,28 @@
         {
           "filename": "map22fix.wad",
           "role": "pwad",
-          "reason": "PWAD declared in demo footer CMDLINE; not in freedoom2.wad, hash/content unknown. Acquire lawfully from Freedoom project or prove release MAP22 incorporates the fix before oracle/gating.",
+          "reason": "PWAD declared in demo footer CMDLINE; container never published (Freedoom repo code search 'map22fix' = 0 hits, no such file in tree, checked R5 2026-12-19). Route-b lump-equivalence proven against levels/map22.wad@v0.13.0; entry stays blocked until explicit equivalence acceptance or alternate demo route.",
           "acquisition": {
             "payload_in_git": false,
             "owner": "integrator (acquisition), Glenn (route-c / denominator call)",
             "resolution_routes": [
-              "a: acquire map22fix.wad lawfully from the Freedoom project, pin via oracle_harness.py resolve-dep (source+licence+sha256+bytes, MAP22 lump required)",
-              "b: prove release freedoom2.wad MAP22 already incorporates the fix by lump-hash comparison (still needs the file; hashes only, no payload in git)",
-              "c: two-port oracle playback on release IWAD (weaker: plausibility, not environment identity; gates MAP22 only on Glenn's explicit call)"
+              "a: CLOSED as unobtainable R5: map22fix.wad was the recorder's local file, never committed/published by Freedoom (code search 0 hits); no lawful documented source exists to acquire; mirror scraping remains out",
+              "b: PROVEN, acceptance pending: levels/map22.wad at demo commit c1ec27c9d0 (PR #1243 MAP22 fixes + replacement demo) is blob-identical at v0.13.0, and its 11 MAP22 lumps are byte-identical to release freedoom2.wad MAP22 section (oracle_harness.py audit-equivalence); unblocks only via resolve-dep-equivalence --accept-equivalence WHO into a manifest copy",
+              "c: alternate demo route: T1 self-record a replacement MAP22 demo on release freedoom2.wad alone (complevel 2, footer declares no -file), superseding DEMO3 as a new corpus entry with denominator restated explicitly; or two-port oracle playback plausibility (weaker, Glenn call)",
+              "d: Glenn denominator call: exclude MAP22 with claim scope restated 7/7; default until decided: blocked, denominator 8"
             ],
-            "fallback_decision": "Glenn decides: MAP22 excluded with claim scope restated 7/7, or corpus stays blocked at denominator 8. Default: blocked, denominator 8."
+            "fallback_decision": "Glenn decides: MAP22 excluded with claim scope restated 7/7, or corpus stays blocked at denominator 8. Default: blocked, denominator 8.",
+            "equivalence": {
+              "candidate_source": "freedoom/freedoom levels/map22.wad @ v0.13.0 (official project repo)",
+              "candidate_bytes": 288102,
+              "candidate_sha256": "67a9ce2b87d9f0e5c4c3b75d90cd9fe1149678556a5b7dc4a9ce030607d1dfd9",
+              "candidate_git_blob": "a79bc8153a490d87326d796b38612650a3c1ed67",
+              "lumps_matched": 11,
+              "lumps_total": 11,
+              "provenance": "PR #1243 commit c1ec27c9d0cece97e897c31d5fdd619d3e129b3e (2023-12-19) changed levels/map22.wad (parent blob a5e0e1f4, 288092 B) and lumps/demo3_p2.lmp together; demo blob 9c7ffde3 (11183 B = manifest demo bytes) and map22 blob a79bc815 are unchanged c1ec27c -> v0.13.0; MAP22 changed only after 0.13.0 (2024-03-08 c3ffd1fb, 2025 rework 8bc7255a), consistent with upstream issue #1532 demos desynced on master; corpus IWAD pin a8772e08 is 0.13.0, unaffected",
+              "residual_unknown": "map22fix.wad container bytes unknown; theoretically it could have carried extra non-MAP22 lumps, for which there is no evidence (PR #1243 diff = levels/map22.wad + demo + README.DEMO only). Equivalence claim is map-environment identity, not container identity.",
+              "accepted": false
+            }
           }
         }
       ]
@@ -485,7 +497,7 @@
     }
   ],
   "baseline": {
-    "repo_head": "463fecd",
+    "repo_head": "0d7dac1",
     "full_deaths": 10823,
     "full_per_demo": [
       824,
@@ -498,6 +510,6 @@
       510
     ],
     "corpus_gated": "0/8",
-    "suite": "422/422 (parent-supplied R3, not re-run this lane)"
+    "suite": "453/453 (R4 integration c33d42b + QA record 0d7dac1)"
   }
 }

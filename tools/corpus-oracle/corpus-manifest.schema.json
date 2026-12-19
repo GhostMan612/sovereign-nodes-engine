@@ -482,6 +482,53 @@
                   },
                   "fallback_decision": {
                     "type": "string"
+                  },
+                  "equivalence": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "description": "R5 route-b lump-equivalence declaration. accepted must be false while unresolved; acceptance resolves into a manifest copy via resolve-dep-equivalence.",
+                    "required": [
+                      "candidate_source",
+                      "candidate_bytes",
+                      "candidate_sha256",
+                      "lumps_matched",
+                      "lumps_total",
+                      "provenance",
+                      "residual_unknown",
+                      "accepted"
+                    ],
+                    "properties": {
+                      "candidate_source": {
+                        "type": "string"
+                      },
+                      "candidate_bytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "candidate_sha256": {
+                        "$ref": "#/$defs/sha256"
+                      },
+                      "candidate_git_blob": {
+                        "type": "string"
+                      },
+                      "lumps_matched": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 11
+                      },
+                      "lumps_total": {
+                        "const": 11
+                      },
+                      "provenance": {
+                        "type": "string"
+                      },
+                      "residual_unknown": {
+                        "type": "string"
+                      },
+                      "accepted": {
+                        "const": false
+                      }
+                    }
                   }
                 }
               }

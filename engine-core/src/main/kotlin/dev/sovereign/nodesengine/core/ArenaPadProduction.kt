@@ -13,8 +13,8 @@ package dev.sovereign.nodesengine.core
  * so every production path below is a no-op and current packs/anchor are
  * unchanged. Declaring a pad here (or via bake-pack.sh --pads) arms the
  * fail-closed gate; Every catalogue pad as shipped (txtSha256 = null,
- * PERSONAL_ONLY; GothicDM host defaults to PLUTONIA_MAP24 since R4 but
- * its arena map is also TBD) denies every build until the verbatim author txt is
+ * PERSONAL_ONLY; GothicDM host PLUTONIA_MAP24 since R4, arena
+ * GOTHICDM_MAP05 since R5) denies every build until the verbatim author txt is
  * captured + hashed bake-side. Never add a pad whose payload is not in
  * the pack, and never hash/commit the txt itself.
  */
@@ -98,11 +98,11 @@ fun installArenaPads(
 }
 
 /**
- * Bake-side gate for scripts/bake-pack.sh (via tools-wad arenapad-gate):
- * permission verdict for every declared pad, regardless of runtime
- * profile/mode — an inert runtime must never smuggle unpermitted
- * payload into a distributable pack. Empty = bake may proceed.
- * Unknown pad ids are denials, never silently dropped.
+ * Catalogue-only bake verdict (no txt evidence): every catalogue pad
+ * denies today (txtSha256 = null). The production bake uses the
+ * evidence overload in ArenaPadTxt.kt — a pad passes only with its
+ * verbatim author txt captured + hashed present at bake. Unknown
+ * pad ids are denials, never silently dropped.
  */
 fun arenaPadBakeDenials(padIds: List<String>, build: BuildKind): List<String> {
     val unknown = padIds.filter { it !in ArenaPadProduction.knownPads }

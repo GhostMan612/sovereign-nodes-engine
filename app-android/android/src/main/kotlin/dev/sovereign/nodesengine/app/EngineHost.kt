@@ -3,6 +3,7 @@ package dev.sovereign.nodesengine.app
 import dev.sovereign.nodesengine.audio.AudioEngine
 import dev.sovereign.nodesengine.audio.AudioSettings
 import dev.sovereign.nodesengine.audio.BakedMusicCatalog
+import dev.sovereign.nodesengine.audio.SovereignOggDeckPlayer
 import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.audio.MusInfo
 import dev.sovereign.nodesengine.audio.MusInfoResult
@@ -138,9 +139,9 @@ class EngineHost(
     var audioSettings: AudioSettings = AudioSettings()
         set(value) {
             field = value; audio?.settings = value
-            // Deck A is off-bus: focus-loss / lifecycle pause must
-            // reach MediaPlayer immediately, not on next render
-            // (advance() does not run while the activity is paused).
+            // Focus-loss / lifecycle pause must reach Deck A
+            // immediately, not on next render (advance() does not
+            // run while the activity is paused).
             syncDeckOutput()
         }
 
@@ -159,17 +160,18 @@ class EngineHost(
         )
     }
 
-    /** Activity destroy: release MediaPlayer + stop both decks. */
+    /** Activity destroy: stop both decks. */
     fun shutdownMusic() {
         audio?.stopDecks()
         streamDeck?.stop(); streamDeck = null
         musicCatalog = null
     }
 
-    /** Round-2 dual deck: baked Hodges catalog + MediaPlayer deck.
+    /** Dual deck: baked Hodges catalog + sovereign OGG pull deck
+     *  (round 5, on-bus; replaces the MediaPlayer route).
      *  Null catalog = legacy classic-only music (no router). */
     private var musicCatalog: BakedMusicCatalog? = null
-    private var streamDeck: MediaPlayerDeck? = null
+    private var streamDeck: SovereignOggDeckPlayer? = null
 
     private var accumulatorNanos: Long = 0
     private var lastFrameNanos: Long = 0
@@ -278,8 +280,8 @@ class EngineHost(
     }
 
     private fun installWad(merged: WadFile) {
-        // Old deck belongs to the old pack/engine: never let a
-        // MediaPlayer outlive its catalog.
+        // Old deck belongs to the old pack/engine: never let it
+        // outlive its catalog.
         streamDeck?.stop(); streamDeck = null
         musicCatalog = null
         wad = merged
@@ -318,9 +320,14 @@ class EngineHost(
         val catalog = BakedMusicCatalog(loaded.musicAssets)
         if (catalog.availableLumps.isNotEmpty()) {
             musicCatalog = catalog
-            val deck = MediaPlayerDeck(
-                bytesFor = { lump -> catalog.bytes(lump) },
-                onError = { audio?.deckRouter?.markStreamFailed() },
+            // Sovereign decoder on the engine bus, fail-closed:
+            // a refused track (unsupported/rate/decode) slews to
+            // classic-full via the router; no off-bus fallback.
+            // Expected rate = engine rate (no resampler).
+            val deck = SovereignOggDeckPlayer(
+                catalog,
+                expectedSampleRate = audio?.sampleRate
+                    ?: AudioEngine.DEFAULT_SAMPLE_RATE,
             )
             streamDeck = deck
             audio?.attachStreamDeck(deck, streamLumpAvailable = catalog::isAvailable)

@@ -27,6 +27,19 @@ Subcommands:
                                   pin an acquired unresolved dependency
                                   (map22fix.wad route a) into a manifest
                                   copy; input never overwritten
+  preflight                       R5: read-only install readiness
+                                  diagnosis (apt lists/sources/
+                                  candidates/root/probe); mutates
+                                  nothing; rc=1 unless install-ready
+  audit-equivalence MANIFEST ENTRY --iwad PATH --candidate PATH
+                                  R5 route b: candidate PWAD map lumps
+                                  vs IWAD map section, hash-by-hash;
+                                  declaration only, unblocks nothing
+  resolve-dep-equivalence MANIFEST ENTRY --iwad PATH --candidate PATH
+      --source S --licence L --accept-equivalence WHO --out M2.json
+                                  R5: explicit acceptance of a proven
+                                  lump-equivalence declaration into a
+                                  manifest copy; status never promoted
 
 Exit codes: 0 ok, 1 blocked/refused, 2 usage/IO error.
 """
@@ -312,6 +325,231 @@ def resolve_dependency(manifest, entry_id, filename, file_path, source,
     return new, dep
 
 
+# -------------------------------------- R5: install preflight (read-only)
+def apt_lists_state(lists_dir="/var/lib/apt/lists"):
+    """Count real archive list files (excl. lock/partial/auxfiles).
+    Empty lists are the proven R4/R5 install blocker on this VM:
+    apt-cache policy then returns no candidate for any package, and
+    install refuses candidate None != pin. Diagnosis only."""
+    try:
+        names = [n for n in os.listdir(lists_dir)
+                 if n not in ("lock", "partial", "auxfiles")]
+    except OSError:
+        names = []
+    return {"lists_dir": lists_dir, "list_files": len(names),
+            "populated": bool(names)}
+
+
+def apt_sources_state(sources_dir="/etc/apt/sources.list.d"):
+    """Parse deb822 .sources for suites/components (read-only). The
+    oracle packages live in Ubuntu universe; preflight proves the
+    configured archive could serve them once lists are populated,
+    without running apt-get update (integrator's explicit step)."""
+    suites, components, files = set(), set(), []
+    try:
+        names = sorted(os.listdir(sources_dir))
+    except OSError:
+        names = []
+    for n in names:
+        if not n.endswith(".sources"):
+            continue
+        files.append(n)
+        try:
+            with open(os.path.join(sources_dir, n)) as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if line.startswith("Suites:"):
+                suites.update(line.split(":", 1)[1].split())
+            elif line.startswith("Components:"):
+                components.update(line.split(":", 1)[1].split())
+    return {"files": files, "suites": sorted(suites),
+            "components": sorted(components),
+            "universe_configured": "universe" in components}
+
+
+def preflight(ports=("crispy", "dsda"), runner=subprocess.run,
+              lists_dir="/var/lib/apt/lists",
+              sources_dir="/etc/apt/sources.list.d", euid=None):
+    """Read-only install-readiness report. Mutates nothing, executes
+    no reference binary, never apt-get update/install. install_ready
+    only when: root, lists populated, universe configured, and every
+    live candidate exactly equals its pin. Otherwise blockers name
+    the precise integrator step; a moved candidate means refresh the
+    pin through the acquisition plan, never install unpinned."""
+    lists = apt_lists_state(lists_dir)
+    sources = apt_sources_state(sources_dir)
+    blockers, candidates = [], {}
+    if (os.geteuid() if euid is None else euid) != 0:
+        blockers.append("not root: pinned install requires root")
+    if not lists["populated"]:
+        blockers.append(
+            "apt lists empty (%s has no archive lists): apt-cache "
+            "policy yields no candidate; integrator step: apt-get "
+            "update (explicit, archive-mutating, never implicit here)"
+            % lists_dir)
+    if not sources["universe_configured"]:
+        blockers.append("universe component not configured in "
+                        "apt sources; oracle packages unavailable")
+    for p in ports:
+        pin = PINNED_PACKAGES[p]
+        cand = None
+        if lists["populated"]:
+            try:
+                r = runner(["apt-cache", "policy", pin["package"]],
+                           capture_output=True, text=True, timeout=30)
+                cand = parse_apt_candidate(r.stdout, pin["package"])
+            except (OSError, subprocess.TimeoutExpired):
+                cand = None
+        candidates[p] = {"package": pin["package"], "candidate": cand,
+                         "pin": pin["version"],
+                         "matches_pin": cand == pin["version"]}
+        if lists["populated"] and cand != pin["version"]:
+            blockers.append(
+                f"{pin['package']}: candidate {cand!r} != pin "
+                f"{pin['version']!r}; refresh pin via acquisition "
+                "plan with recorded candidate+date, never unpinned")
+    return {"install_ready": not blockers, "blockers": blockers,
+            "apt_lists": lists, "apt_sources": sources,
+            "candidates": candidates,
+            "probe": [probe_port(p, runner=runner) for p in ports],
+            "integrator_sequence": [
+                "apt-get update  # explicit integrator step only",
+                "python3 oracle_harness.py preflight  # must be ready; "
+                "else refresh pins in acquisition-plan.json first",
+                "python3 oracle_harness.py install --execute --confirm",
+                "python3 oracle_harness.py probe  # pin binary sha256s",
+                "first oracle run on ONE unblocked entry, >=2 runs, "
+                "ingest to oracle-pending (never gated)"],
+            "note": "preflight mutates nothing; corpus stays 0/8, "
+                    "NO SYNC CLAIM"}
+
+
+# --------------------------- R5: route-b lump-equivalence (map22fix)
+MAP_LUMPS = ["THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS",
+             "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP"]
+
+
+def _lump_hashes(data, lumps):
+    return {l["name"]: {"bytes": l["size"],
+                         "sha256": co.sha256_bytes(
+                             data[l["offset"]:l["offset"] + l["size"]])}
+            for l in lumps}
+
+
+def audit_equivalence(manifest, entry_id, iwad_path, candidate_path,
+                      map_name="MAP22"):
+    """Route-b proof, declaration only: candidate PWAD's map lump set
+    vs the manifest IWAD's map section, hash-by-hash. IWAD bytes must
+    match the manifest dependency pin first. Candidate must contain
+    ONLY the map marker + the 10 standard map lumps (extra lumps =
+    unknown recording environment, refuse). Returns declaration dict;
+    unblocks nothing by itself (see resolve_dep_equivalence)."""
+    errs, _, _ = co.validate_manifest(manifest)
+    if errs:
+        raise ValueError(f"manifest invalid: {errs}")
+    entry = next((e for e in manifest["entries"] if e["id"] == entry_id),
+                 None)
+    if entry is None:
+        raise ValueError(f"no entry {entry_id!r}")
+    for p in (iwad_path, candidate_path):
+        if inside_git_tree(p):
+            raise ValueError(f"{p} inside a git tree refused; payload "
+                             "stays outside repos, hashes only in git")
+        if not os.path.isfile(p):
+            raise ValueError(f"file not found: {p}")
+    with open(iwad_path, "rb") as fh:
+        iwad = fh.read()
+    dep = entry["dependencies"][0]
+    if len(iwad) != dep["bytes"] or co.sha256_bytes(iwad) != dep["sha256"]:
+        raise ValueError("IWAD bytes/sha256 != manifest pin; fail closed")
+    with open(candidate_path, "rb") as fh:
+        cand = fh.read()
+    if cand[:4] != b"PWAD":
+        raise ValueError(f"candidate expected PWAD magic, got {cand[:4]!r}")
+    clumps, cerrs = co.parse_wad_directory(cand)
+    ilumps, ierrs = co.parse_wad_directory(iwad)
+    if cerrs or ierrs:
+        raise ValueError(f"WAD directory errors cand={cerrs} iwad={ierrs}")
+    cnames = [l["name"] for l in clumps]
+    if cnames != [map_name] + MAP_LUMPS:
+        raise ValueError(
+            f"candidate lumps {cnames} != exactly [{map_name}] + 10 map "
+            "lumps; extra/missing lumps mean unknown environment, refuse")
+    idx = [i for i, l in enumerate(ilumps) if l["name"] == map_name]
+    if len(idx) != 1:
+        raise ValueError(f"IWAD {map_name} marker found {len(idx)}x")
+    section = ilumps[idx[0]:idx[0] + 11]
+    if [l["name"] for l in section] != [map_name] + MAP_LUMPS:
+        raise ValueError(f"IWAD {map_name} section malformed")
+    ch, ih = _lump_hashes(cand, clumps), _lump_hashes(iwad, section)
+    rows = [{"lump": n, "bytes": ch[n]["bytes"],
+             "sha256": ch[n]["sha256"], "match": ch[n] == ih[n]}
+            for n in [map_name] + MAP_LUMPS]
+    return {"entry": entry_id, "map": map_name,
+            "iwad": {"filename": dep["filename"], "bytes": dep["bytes"],
+                     "sha256": dep["sha256"]},
+            "candidate": {"bytes": len(cand),
+                          "sha256": co.sha256_bytes(cand)},
+            "lumps": rows, "lumps_matched": sum(r["match"] for r in rows),
+            "lumps_total": len(rows),
+            "all_match": all(r["match"] for r in rows),
+            "claim": "lump-equivalence only: candidate map lumps are "
+                     "byte-identical to the release IWAD map section; "
+                     "this does NOT prove candidate container bytes "
+                     "equal the footer-declared file, which was never "
+                     "published. Acceptance is an explicit integrator/"
+                     "Glenn decision (resolve-dep-equivalence).",
+            "unblocks": False, "gates": False}
+
+
+def resolve_dep_equivalence(manifest, entry_id, filename, iwad_path,
+                            candidate_path, source, licence, accepted_by):
+    """Explicit acceptance of a route-b equivalence declaration.
+    Fail-closed: audit must all-match, source+licence+accepted_by
+    required, manifest copy only, status never promoted, dependency
+    pinned by candidate hash with equivalence provenance in source.
+    Playback may then use the candidate as the -file PWAD (identical
+    map environment) or the IWAD alone; oracle still owed."""
+    if not source or not licence or not accepted_by:
+        raise ValueError("source, licence and --accept-equivalence WHO "
+                         "required; equivalence is never auto-accepted")
+    decl = audit_equivalence(manifest, entry_id, iwad_path, candidate_path)
+    if not decl["all_match"]:
+        raise ValueError(f"equivalence audit {decl['lumps_matched']}/"
+                         f"{decl['lumps_total']} lumps match; refuse")
+    import copy
+    new = copy.deepcopy(manifest)
+    entry = next(e for e in new["entries"] if e["id"] == entry_id)
+    unresolved = entry.get("unresolved_dependencies", [])
+    hit = [u for u in unresolved if u.get("filename") == filename]
+    if len(hit) != 1:
+        raise ValueError(f"{filename} is not an unresolved dependency "
+                         f"of {entry_id}")
+    dep = {"role": hit[0].get("role", "pwad"), "filename": filename,
+           "bytes": decl["candidate"]["bytes"],
+           "sha256": decl["candidate"]["sha256"],
+           "redistribution": "hash-only",
+           "source": (f"{source} [route-b lump-equivalence: candidate "
+                      f"map lumps {decl['lumps_matched']}/"
+                      f"{decl['lumps_total']} byte-identical to release "
+                      f"IWAD {decl['map']} section; container identity "
+                      f"with footer file NOT claimed; accepted by "
+                      f"{accepted_by}]"),
+           "licence": licence}
+    entry["dependencies"].append(dep)
+    entry["unresolved_dependencies"] = [
+        u for u in unresolved if u.get("filename") != filename]
+    if not entry["unresolved_dependencies"]:
+        del entry["unresolved_dependencies"]
+    errs, _, _ = co.validate_manifest(new)
+    if errs:
+        raise ValueError(f"resolved manifest invalid: {errs}")
+    return new, dep, decl
+
+
+
 def _kv(pairs):
     return dict(kv.split("=", 1) for kv in pairs)
 
@@ -343,6 +581,22 @@ def main(argv=None):
     p.add_argument("--runs", type=int, default=2)
     p.add_argument("--execute", action="store_true")
     p.add_argument("--runs-out")
+    p = sub.add_parser("preflight")
+    p.add_argument("--port", action="append", choices=sorted(PINNED_PACKAGES))
+    p = sub.add_parser("audit-equivalence")
+    p.add_argument("manifest"); p.add_argument("entry_id")
+    p.add_argument("--iwad", required=True)
+    p.add_argument("--candidate", required=True)
+    p.add_argument("--map", default="MAP22")
+    p = sub.add_parser("resolve-dep-equivalence")
+    p.add_argument("manifest"); p.add_argument("entry_id")
+    p.add_argument("--filename", default="map22fix.wad")
+    p.add_argument("--iwad", required=True)
+    p.add_argument("--candidate", required=True)
+    p.add_argument("--source", required=True)
+    p.add_argument("--licence", required=True)
+    p.add_argument("--accept-equivalence", required=True)
+    p.add_argument("--out", required=True)
     p = sub.add_parser("resolve-dep")
     p.add_argument("manifest"); p.add_argument("entry_id")
     p.add_argument("--filename", default="map22fix.wad")
@@ -366,6 +620,10 @@ def main(argv=None):
                 confirm=getattr(a, "confirm", False))
             print(json.dumps(report, indent=2))
             return 0 if ok else 1
+        if a.cmd == "preflight":
+            rep = preflight(tuple(a.port or ["crispy", "dsda"]))
+            print(json.dumps(rep, indent=2))
+            return 0 if rep["install_ready"] else 1
         with open(a.manifest) as fh:
             m = json.load(fh)
         if a.cmd == "extract":
@@ -388,6 +646,25 @@ def main(argv=None):
                       "ceiling oracle-pending, NO SYNC CLAIM)")
             else:
                 print(json.dumps(records, indent=2))
+            return 0
+        if a.cmd == "audit-equivalence":
+            decl = audit_equivalence(m, a.entry_id, a.iwad, a.candidate,
+                                     a.map)
+            print(json.dumps(decl, indent=2))
+            return 0 if decl["all_match"] else 1
+        if a.cmd == "resolve-dep-equivalence":
+            if os.path.abspath(a.out) == os.path.abspath(a.manifest):
+                print("refusing to overwrite input manifest", file=sys.stderr)
+                return 2
+            new, dep, decl = resolve_dep_equivalence(
+                m, a.entry_id, a.filename, a.iwad, a.candidate,
+                a.source, a.licence, a.accept_equivalence)
+            with open(a.out, "w") as fh:
+                json.dump(new, fh, indent=2); fh.write("\n")
+            print(f"wrote {a.out}: {a.filename} equivalence-accepted "
+                  f"candidate sha256={dep['sha256']} lumps "
+                  f"{decl['lumps_matched']}/{decl['lumps_total']}; entry "
+                  "unblocked for oracle, NOT gated, NO SYNC CLAIM")
             return 0
         if a.cmd == "resolve-dep":
             if os.path.abspath(a.out) == os.path.abspath(a.manifest):

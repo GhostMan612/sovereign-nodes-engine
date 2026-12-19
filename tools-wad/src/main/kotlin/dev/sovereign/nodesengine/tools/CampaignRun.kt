@@ -94,7 +94,7 @@ fun campaignMain(args: Array<String>) {
     check("shotgun" in sim2.ownedWeapons) { "carryover shotgun not applied" }
     repeat(70) { sim2.tick(TicCmd(forward = 50)) }
 
-    val frame = Renderer.render(sim2.toMapData(), graphics, sim2.camera())
+    val frame = Renderer.render(sim2.toMapData(), graphics, sim2.camera(), tic = sim2.tic)
     Hud.drawStatusBar(frame, sim2, graphics)
     File(outDir, "e1m2-status.png").writeBytes(FrameExport.toPng(frame, graphics))
     println("e1m2 status frame sha256=${frame.sha256()} health=${sim2.health} " +
