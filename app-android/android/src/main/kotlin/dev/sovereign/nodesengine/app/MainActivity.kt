@@ -120,7 +120,9 @@ class MainActivity : ComponentActivity() {
                 android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         }
         val am = getSystemService(ActivityManager::class.java)
-        host.deviceTier = DeviceProfile.classify(
+        host.deviceTier = if (am?.isLowRamDevice == true) {
+            dev.sovereign.nodesengine.render.DeviceTier.LOW_END
+        } else DeviceProfile.classify(
             am?.memoryClass ?: 512, Runtime.getRuntime().availableProcessors())
         host.onQuit = { finish() }
         host.onSettingsChanged = { settings ->
@@ -139,16 +141,25 @@ class MainActivity : ComponentActivity() {
             // Fail-closed baked pack from assets (laptop-baked,
             // git-ignored). Failure = fatal screen, never a picker.
             try {
-                val manifest = assets.open("pack-manifest.json")
+                val manifestJson = assets.open("pack-manifest.json")
                     .readBytes().decodeToString()
-                val packAssets = mapOf(
-                    "demo.wad" to assets.open("demo.wad").readBytes(),
-                    "attract.sntc" to assets.open("attract.sntc").readBytes(),
-                )
-                if (!host.loadBakedPack(manifest, packAssets)) fatal = host.status
+                // Op1 multi-WAD: the manifest is the file list.
+                // Open exactly the listed assets (IWAD + PWADs +
+                // attract, in load order); no hardcoded demo.wad.
+                val manifest = when (val r =
+                    dev.sovereign.nodesengine.game.PackManifest.parse(manifestJson)) {
+                    is dev.sovereign.nodesengine.game.PackManifest.Result.Err ->
+                        throw IllegalStateException(r.message)
+                    is dev.sovereign.nodesengine.game.PackManifest.Result.Ok ->
+                        r.manifest
+                }
+                val packAssets = manifest.files.associate { file ->
+                    file.name to assets.open(file.name).readBytes()
+                }
+                if (!host.loadBakedPack(manifestJson, packAssets)) fatal = host.status
             } catch (e: Exception) {
                 fatal = "Baked pack missing: ${e.message}. " +
-                    "Run scripts/bake-demo-pack.sh on the laptop."
+                    "Run scripts/bake-pack.sh on the laptop."
             }
             loadDemoSettings()
         } else {
@@ -427,7 +438,11 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
                 }.getOrDefault(dev.sovereign.nodesengine.audio.MusicBankKind.SIMPLE_FM),
             )
             // M11 display settings persisted alongside skill/door.
-            host.displaySettings = DisplaySettings(
+            // Lane09: public flavor never applied the low-end profile
+            // (only personal applyDemoSettings did), so BLU-class
+            // devices started at HD960+interpolation here.
+            host.displaySettings = DeviceProfile.settingsFor(
+                host.deviceTier, DisplaySettings(
                 mode = runCatching {
                     DisplayMode.valueOf(prefs[stringPreferencesKey("displayMode")] ?: "HD960")
                 }.getOrDefault(DisplayMode.HD960),
@@ -437,7 +452,7 @@ fun EngineScreen(host: EngineHost, input: InputState, onImport: (Uri) -> String)
                 smoothing = prefs[booleanPreferencesKey("smoothing")] ?: false,
                 widescreen = prefs[booleanPreferencesKey("widescreen")] ?: true,
                 interpolation = prefs[booleanPreferencesKey("interpolation")] ?: true,
-            )
+            ))
             host.shell.config = host.shell.config.copy(
                 skill = skill,
                 door = runCatching {
@@ -485,6 +500,7 @@ class EngineSurfaceView(
     private var paletteLut: IntArray? = null
     private var paletteLutIndex = -1
     private val paint = Paint()
+    private val dstRect = Rect()
 
     init { holder.addCallback(this) }
 
@@ -497,6 +513,11 @@ class EngineSurfaceView(
                 host.advance(frameStart) { input.ticCmd() }
                 val (fb, paletteIndex) = host.renderFrame()
                 blit(fb, paletteIndex)
+                // Lane09: governor judges sim+render+blit work only.
+                // lockCanvas() blocks on the buffer queue/vsync; folding
+                // that wait into frameMs downgraded modes for waiting,
+                // not for work.
+                val workMs = (System.nanoTime() - frameStart) / 1_000_000.0
                 val canvas: Canvas? = holder.lockCanvas()
                 if (canvas != null) {
                     try {
@@ -504,14 +525,17 @@ class EngineSurfaceView(
                         host.surfaceHeight = canvas.height
                         paint.isFilterBitmap = host.displaySettings.smoothing
                         val rect = host.presentationRect(canvas.width, canvas.height, fb)
-                        canvas.drawColor(android.graphics.Color.BLACK)
-                        bitmap?.let {
-                            canvas.drawBitmap(
-                                it, null,
-                                Rect(rect.left, rect.top,
-                                    rect.left + rect.width, rect.top + rect.height),
-                                paint)
+                        // Full-screen software clear + scaled drawBitmap
+                        // is the priciest host step on BLU-class GPUs;
+                        // skip the clear when the frame covers the canvas.
+                        if (rect.left > 0 || rect.top > 0 ||
+                            rect.left + rect.width < canvas.width ||
+                            rect.top + rect.height < canvas.height) {
+                            canvas.drawColor(android.graphics.Color.BLACK)
                         }
+                        dstRect.set(rect.left, rect.top,
+                            rect.left + rect.width, rect.top + rect.height)
+                        bitmap?.let { canvas.drawBitmap(it, null, dstRect, paint) }
                     } finally {
                         holder.unlockCanvasAndPost(canvas)
                     }
@@ -519,7 +543,7 @@ class EngineSurfaceView(
                 // Frame governor: shed interpolation, then resolution,
                 // then integer scale; settle ~0.5 s on choppy devices.
                 val frameMs = (System.nanoTime() - frameStart) / 1_000_000.0
-                governor.onFrame(frameMs, host.displaySettings)?.let {
+                governor.onFrame(workMs, host.displaySettings)?.let {
                     host.displaySettings = it
                 }
                 val capMs = DeviceProfile.frameCapMs(host.deviceTier)

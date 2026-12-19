@@ -2547,6 +2547,21 @@ class Simulator(
         /** D5 round 13 persistent sound-target sectors
          *  (empty on pre-v12 saves). */
         val d5r13SoundSectors: List<Int> = emptyList(),
+        // v13 save/seam hardening (empty/default on pre-v13 saves).
+        // Trigger-edge state: prevUse was saved, these were not.
+        val prevFire: Boolean = false,
+        val heldFire: Boolean = false,
+        val prevWeaponSlot: Int = 0,
+        /** Per-thing spawn xyz raw (3 ints each). */
+        val thingSpawnRaw: List<Int> = emptyList(),
+        /** Per-thing burnSourceId, projBurnTics, projRip, projOwnerDefType (4 each). */
+        val thingProjExtra: List<Int> = emptyList(),
+        /** Per-thing ripping-projectile already-hit ids, sorted. */
+        val projHitIds: List<List<Int>> = emptyList(),
+        /** Per-mover crush, silent, pairedSector (3 each). */
+        val moverExtra: List<Int> = emptyList(),
+        /** Per-wall-scroller velocityRaw, lastSectorScrollRaw, lastSectorFloorRaw (3 each). */
+        val wallScrollerExtra: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2610,13 +2625,65 @@ class Simulator(
         things.map { it.maxAltitudeRaw },
         things.map { if (it.charging) 1 else 0 },
         soundTargetSectors.sorted(),
+        prevFire, heldFire, prevWeaponSlot,
+        things.flatMap { listOf(it.spawnXRaw, it.spawnYRaw, it.spawnZRaw) },
+        things.flatMap {
+            listOf(it.burnSourceId, it.projBurnTics,
+                if (it.projRip) 1 else 0,
+                it.projOwnerDef?.id?.editorNumber ?: -1)
+        },
+        things.map { it.projHitIds.sorted() },
+        movers.flatMap {
+            listOf(if (it.crush) 1 else 0, if (it.silent) 1 else 0, it.pairedSector)
+        },
+        wallScrollers.flatMap {
+            listOf(it.velocityRaw, it.lastSectorScrollRaw, it.lastSectorFloorRaw)
+        },
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
      *  seed/skill/profile. Returns false on shape mismatch (typed at save layer). */
     fun restore(snap: Snapshot): Boolean {
-        if (snap.sectorFloorRaw.size != sectors.size || snap.sideXOffset.size != sides.size ||
-            snap.lineSpecials.size != lineSpecials.size) return false
+        // Validate every parallel/optional shape BEFORE mutating: a
+        // crafted-but-CRC-valid save must be a typed ShapeMismatch,
+        // never a crash or a silently half-restored sim. Empty
+        // optional lists are the legacy (pre-field) default; a
+        // non-empty wrong-size list is corruption, not a default.
+        fun opt(size: Int, expected: Int) = size == 0 || size == expected
+        val nThings = snap.things.size
+        if (snap.sectorFloorRaw.size != sectors.size ||
+            snap.sectorCeilRaw.size != sectors.size ||
+            snap.sectorLight.size != sectors.size ||
+            snap.sectorFloorFlat.size != sectors.size ||
+            snap.sectorCeilFlat.size != sectors.size ||
+            snap.sideXOffset.size != sides.size ||
+            snap.sideYOffset.size != sides.size ||
+            snap.sideUpper.size != sides.size ||
+            snap.sideLower.size != sides.size ||
+            snap.sideMiddle.size != sides.size ||
+            snap.lineSpecials.size != lineSpecials.size ||
+            !opt(snap.sectorSpecial.size, sectors.size) ||
+            !opt(snap.boomScroll.size, sectors.size * 4) ||
+            !opt(snap.voodoo.size, voodooDolls.size * 2) ||
+            !opt(snap.mbf21Things.size, nThings * 8) ||
+            !opt(snap.id24Sectors.size, sectors.size * 6) ||
+            !opt(snap.sectorColormaps.size, sectors.size) ||
+            !opt(snap.id24Things.size, nThings * 2) ||
+            !opt(snap.wallScrollerOffsets.size, wallScrollers.size) ||
+            !opt(snap.sovereignThings.size, nThings * 2) ||
+            !opt(snap.d5Things.size, nThings * 4) ||
+            !opt(snap.d5r3Things.size, nThings * 4) ||
+            !opt(snap.d5r4Things.size, nThings * 4) ||
+            !opt(snap.d5r8Things.size, nThings) ||
+            !opt(snap.d5r10Things.size, nThings) ||
+            !opt(snap.d5r11Things.size, nThings) ||
+            !opt(snap.thingSpawnRaw.size, nThings * 3) ||
+            !opt(snap.thingProjExtra.size, nThings * 4) ||
+            !opt(snap.projHitIds.size, nThings) ||
+            !opt(snap.moverExtra.size, snap.movers.size * 3) ||
+            !opt(snap.wallScrollerExtra.size, wallScrollers.size * 3) ||
+            snap.movers.any { it.sector !in sectors.indices }
+        ) return false
         tic = snap.tic; rngPlaysim.restoreState(snap.rngState)
         xRaw = snap.xRaw; yRaw = snap.yRaw; zRaw = snap.zRaw
         momXRaw = snap.momXRaw; momYRaw = snap.momYRaw; momZRaw = snap.momZRaw; angle = snap.angle
@@ -2797,6 +2864,59 @@ class Simulator(
         }
         soundTargetSectors.clear()
         soundTargetSectors += snap.d5r13SoundSectors.filter { it in sectors.indices }
+        prevFire = snap.prevFire; heldFire = snap.heldFire
+        prevWeaponSlot = snap.prevWeaponSlot
+        if (snap.thingSpawnRaw.size == things.size * 3) {
+            things.forEachIndexed { i, t ->
+                t.spawnXRaw = snap.thingSpawnRaw[i * 3]
+                t.spawnYRaw = snap.thingSpawnRaw[i * 3 + 1]
+                t.spawnZRaw = snap.thingSpawnRaw[i * 3 + 2]
+            }
+        }
+        if (snap.thingProjExtra.size == things.size * 4) {
+            things.forEachIndexed { i, t ->
+                val o = i * 4
+                t.burnSourceId = snap.thingProjExtra[o]
+                t.projBurnTics = snap.thingProjExtra[o + 1]
+                t.projRip = snap.thingProjExtra[o + 2] != 0
+                val ownerType = snap.thingProjExtra[o + 3]
+                t.projOwnerDef = if (ownerType >= 0)
+                    registries.things[ThingId(ownerType)] else null
+            }
+        }
+        if (snap.projHitIds.size == things.size) {
+            things.forEachIndexed { i, t ->
+                t.projHitIds.clear(); t.projHitIds += snap.projHitIds[i]
+            }
+        }
+        if (snap.moverExtra.size == movers.size * 3) {
+            // Mover crush/silent are constructor vals: rebuild.
+            val rebuilt = movers.mapIndexed { i, m ->
+                Mover(m.sector, m.ceiling, m.targetRaw, m.speedRaw, m.waitTics,
+                    m.returnRaw, m.repeat, m.waiting, m.isDoor,
+                    crush = snap.moverExtra[i * 3] != 0,
+                    silent = snap.moverExtra[i * 3 + 1] != 0,
+                    pairedSector = snap.moverExtra[i * 3 + 2])
+            }
+            movers.clear(); movers += rebuilt
+        }
+        if (snap.wallScrollerExtra.size == wallScrollers.size * 3) {
+            wallScrollers.forEachIndexed { i, sc ->
+                sc.velocityRaw = snap.wallScrollerExtra[i * 3]
+                sc.lastSectorScrollRaw = snap.wallScrollerExtra[i * 3 + 1]
+                sc.lastSectorFloorRaw = snap.wallScrollerExtra[i * 3 + 2]
+            }
+        }
+        // Hash-section presence: any non-default section state must
+        // keep its section after load, or the hash moves with no
+        // playsim change.
+        if (weaponFrame >= 0) mbf21StatePresent = true
+        if (currentMusicLump != null || resetInventoryOnExit ||
+            bossActionsFired.isNotEmpty() ||
+            wallScrollers.any { it.offsetRaw != 0 || it.velocityRaw != 0 } ||
+            things.any { it.burnTics != 0 || it.deadTics != 0 }
+        ) id24StatePresent = true
+        if (snap.sovereignThings.any { it != 0 }) sovereignStatePresent = true
         lastPlayerSector = playerSector
         return true
     }

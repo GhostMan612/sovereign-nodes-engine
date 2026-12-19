@@ -33,6 +33,23 @@ class RendererTest {
     }
 
     @Test
+    fun `reused framebuffer is cleared and identical`() {
+        val wad = (WadParser.parse(SyntheticMapWad.room()) as WadResult.Ok).wad
+        val map = (MapLoader.load(wad, "E1M1") as MapResult.Ok).map
+        val gfx = Graphics(wad)
+        val first = Renderer.render(map, gfx, Camera(0.0, 0.0, 0.0))
+        val hash = first.sha256()
+        first.pixels.fill(0x7F) // stale garbage must not survive reuse
+        val second = Renderer.render(map, gfx, Camera(0.0, 0.0, 0.0), reuse = first)
+        assertTrue(second === first)
+        assertEquals(hash, second.sha256())
+        // Wrong-size reuse falls back to a fresh buffer.
+        val other = Renderer.render(map, gfx, Camera(0.0, 0.0, 0.0),
+            viewport = Viewport(640, 400), reuse = first)
+        assertEquals(640, other.width)
+    }
+
+    @Test
     fun `room golden frame hash`() {
         assertEquals(GOLDEN_ROOM, render(SyntheticMapWad.room()).sha256())
     }

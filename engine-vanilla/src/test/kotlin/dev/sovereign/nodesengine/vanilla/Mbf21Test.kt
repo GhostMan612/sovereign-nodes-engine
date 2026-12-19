@@ -812,7 +812,7 @@ class Mbf21Test {
         val bytes = SaveCodec.encode(SaveCodec.capture(a, shell))
         // M9 bumped SNSV to v4 (ID24 snapshot fields); v1-v3 decode
         // with defaults, covered by Id24SimTest save roundtrip.
-        assertEquals(12, bytes[4].toInt(), "SNSV v12 (D5 round 13)")
+        assertEquals(13, bytes[4].toInt(), "SNSV v13 (lane11 save-seam appended block)")
         val decoded = (SaveCodec.decode(bytes) as SaveResult.Ok).save
         val rr = registries()
         applyDeh(rr, spawnerDeh)

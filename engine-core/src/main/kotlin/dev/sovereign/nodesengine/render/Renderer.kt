@@ -140,8 +140,15 @@ object Renderer {
         map: MapData, graphics: Graphics, camera: Camera,
         skyDefs: SkyDefs? = null, tic: Int = 0,
         viewport: Viewport = Viewport.RETRO,
+        reuse: FrameBuffer? = null,
     ): FrameBuffer {
-        val fb = FrameBuffer(viewport.width, viewport.height)
+        // Lane09 perf: hosts render every presentation frame; a
+        // same-size buffer is cleared and reused instead of allocating
+        // 64-576 KB/frame into a small low-end heap. Output identical.
+        val fb = if (reuse != null && reuse.width == viewport.width &&
+            reuse.height == viewport.height
+        ) reuse.also { it.pixels.fill(0) }
+        else FrameBuffer(viewport.width, viewport.height)
         val state = State(map, graphics, camera, fb, skyDefs, tic, viewport)
         state.run()
         return fb
@@ -289,6 +296,23 @@ object Renderer {
             val ranges = clipAgainstSolid(x1, x2)
             if (ranges.isEmpty()) return
 
+            // Lane09 perf: resolve textures once per seg, not once per
+            // column (each lookup uppercases + HashMap-hits).
+            val closedTexName = if (sidedef.middleTexture.isNotEmpty() &&
+                sidedef.middleTexture != "-"
+            ) sidedef.middleTexture else sidedef.upperTexture
+            val closedTex = if (back == null || closed) gfx.texture(closedTexName) else null
+            val upperTex = if (back != null && !closed &&
+                back.ceilingHeight < front.ceilingHeight &&
+                sidedef.upperTexture.isNotEmpty() && sidedef.upperTexture != "-"
+            ) gfx.texture(sidedef.upperTexture) else null
+            val lowerTex = if (back != null && !closed &&
+                back.floorHeight > front.floorHeight &&
+                sidedef.lowerTexture.isNotEmpty() && sidedef.lowerTexture != "-"
+            ) gfx.texture(sidedef.lowerTexture) else null
+            val middleTex = if (back != null && !closed &&
+                sidedef.middleTexture.isNotEmpty() && sidedef.middleTexture != "-"
+            ) gfx.texture(sidedef.middleTexture) else null
             val scales = DoubleArray(x2 - x1 + 1)
             val topClipArr = IntArray(x2 - x1 + 1)
             val bottomClipArr = IntArray(x2 - x1 + 1)
@@ -320,17 +344,13 @@ object Renderer {
                         val bottom = min(frontFloorY - 1, clipBottom)
                         // Closed two-sided lines (doors) carry their face
                         // on the upper texture; middle is often "-".
-                        val texName = if (sidedef.middleTexture.isNotEmpty() &&
-                            sidedef.middleTexture != "-"
-                        ) sidedef.middleTexture else sidedef.upperTexture
+                        val tex = closedTex!!
                         val vTop = if (line.lowerUnpegged) {
-                            // Texture bottom anchored to floor.
-                            val tex = gfx.texture(texName)
                             (front.ceilingHeight - front.floorHeight - tex.height).toDouble()
                         } else 0.0
                         drawWallColumn(
                             x, top, bottom, frontCeilY, vTop, scale, u,
-                            gfx.texture(texName), shade, sidedef.xOffset, sidedef.yOffset,
+                            tex, shade, sidedef.xOffset, sidedef.yOffset,
                             colormapName = front.colormapName,
                         )
                         topClipArr[x - x1] = frontCeilY
@@ -347,10 +367,8 @@ object Renderer {
                         // "-" upper/lower = no texture authored for that
                         // strip (open air above a crate, etc.): draw
                         // nothing, never the missing-texture checker.
-                        if (back.ceilingHeight < front.ceilingHeight &&
-                            sidedef.upperTexture.isNotEmpty() && sidedef.upperTexture != "-"
-                        ) {
-                            val tex = gfx.texture(sidedef.upperTexture)
+                        if (upperTex != null) {
+                            val tex = upperTex
                             val vTop = if (line.upperUnpegged) {
                                 (front.ceilingHeight - back.ceilingHeight - tex.height).toDouble()
                             } else 0.0
@@ -361,10 +379,8 @@ object Renderer {
                                 colormapName = front.colormapName,
                             )
                         }
-                        if (back.floorHeight > front.floorHeight &&
-                            sidedef.lowerTexture.isNotEmpty() && sidedef.lowerTexture != "-"
-                        ) {
-                            val tex = gfx.texture(sidedef.lowerTexture)
+                        if (lowerTex != null) {
+                            val tex = lowerTex
                             // Lower texture bottom anchored to front floor
                             // unless lower-unpegged (top anchored to back floor).
                             val vTopAnchored = if (line.lowerUnpegged) 0.0
@@ -376,8 +392,8 @@ object Renderer {
                                 colormapName = front.colormapName,
                             )
                         }
-                        if (sidedef.middleTexture.isNotEmpty() && sidedef.middleTexture != "-") {
-                            val tex = gfx.texture(sidedef.middleTexture)
+                        if (middleTex != null) {
+                            val tex = middleTex
                             val topZ = min(front.ceilingHeight, back.ceilingHeight)
                             val spanTop = screenY(topZ.toDouble(), scale)
                             masked += MaskedColumn(
@@ -405,22 +421,24 @@ object Renderer {
             if (top > bottom) return
             val tint = colormapName?.let { gfx.colormapLump(it) }
             val texX = floorMod(floor(u).toInt() + xOffset, tex.width)
+            // Lane09 perf: direct array access + hoisted colormap;
+            // v formula unchanged (golden-exact).
+            val shadeMap = gfx.colormaps[shade.coerceIn(0, gfx.colormaps.size - 1)]
+            val texPx = tex.pixels; val texTr = tex.transparent
+            val fbPx = fb.pixels; val fbW = fb.width
             for (y in top..bottom) {
                 val v = vTop + (y - spanTop) / scale + yOffset
                 val texY = floorMod(floor(v).toInt(), tex.height)
-                if (!tex.isTransparent(texX, texY)) {
-                    // Boom translucent (260): dither approximation in
-                    // indexed space (labeled; no palette blending).
+                val ti = texY * tex.width + texX
+                if (!texTr[ti]) {
                     if (!translucent || (x + y) % 2 == 0) {
-                        val shaded = gfx.shade(tex.pixel(texX, texY), shade)
-                        fb[x, y] = if (tint != null) {
-                            tint[shaded].toInt() and 0xFF
+                        val shaded = shadeMap[texPx[ti].toInt() and 0xFF]
+                        fbPx[y * fbW + x] = if (tint != null) {
+                            tint[shaded.toInt() and 0xFF]
                         } else shaded
                     }
                 } else if (solid) {
-                    // ID24 interchange: transparent texels on solid
-                    // surfaces render palette index 0.
-                    fb[x, y] = 0
+                    fbPx[y * fbW + x] = 0
                 }
             }
         }
@@ -478,36 +496,43 @@ object Renderer {
                 // offset translation (labeled convention).
                 val rotRad = Math.toRadians(-plane.rotationDeg)
                 val rotCos = cos(rotRad); val rotSin = sin(rotRad)
-                for (x in plane.minX..plane.maxX) {
-                    val top = plane.top[x]; val bottom = plane.bottom[x]
-                    if (bottom < top) continue
-                    for (y in top..bottom) {
-                        val dy = y - horizon
-                        if (dy == 0.0) continue
-                        val depth = focal * (eyeZ - plane.height) / dy
-                        if (depth <= 0) continue
-                        val lateral = (x - width / 2) / focal * depth
-                        // Scroll offsets shift the sampled flat (M8-7);
-                        // ID24 offset/rotation transform on top (M9).
-                        var wx = cam.x + fwdX * depth + rightX * lateral -
-                            plane.scrollX - plane.offsetX
-                        var wy = cam.y + fwdY * depth + rightY * lateral -
-                            plane.scrollY - plane.offsetY
-                        if (plane.rotationDeg != 0.0) {
-                            val rx = wx * rotCos - wy * rotSin
-                            val ry = wx * rotSin + wy * rotCos
-                            wx = rx; wy = ry
+                // Lane09 perf: row-major (y outer) so framebuffer writes
+                // are sequential; depth/shade depend only on y. Every
+                // per-pixel expression is unchanged (golden-exact).
+                val flatPx = flat.pixels; val flatTr = flat.transparent
+                val fbPx = fb.pixels
+                val rowTop = (plane.minX..plane.maxX).minOf { plane.top[it] }
+                val rowBottom = (plane.minX..plane.maxX).maxOf { plane.bottom[it] }
+                for (y in rowTop..rowBottom) {
+                    val dy = y - horizon
+                    if (dy == 0.0) continue
+                    val depth = focal * (eyeZ - plane.height) / dy
+                    if (depth <= 0) continue
+                    val shade = shadeIndex(plane.light, depth)
+                    val shadeMap = gfx.colormaps[shade.coerceIn(0, gfx.colormaps.size - 1)]
+                    var fbIdx = y * width + plane.minX
+                    for (x in plane.minX..plane.maxX) {
+                        if (y in plane.top[x]..plane.bottom[x]) {
+                            val lateral = (x - width / 2) / focal * depth
+                            var wx = cam.x + fwdX * depth + rightX * lateral -
+                                plane.scrollX - plane.offsetX
+                            var wy = cam.y + fwdY * depth + rightY * lateral -
+                                plane.scrollY - plane.offsetY
+                            if (plane.rotationDeg != 0.0) {
+                                val rx = wx * rotCos - wy * rotSin
+                                val ry = wx * rotSin + wy * rotCos
+                                wx = rx; wy = ry
+                            }
+                            val texX = floorMod(floor(wx).toInt(), flat.width)
+                            val texY = floorMod(floor(wy).toInt(), flat.height)
+                            val ti = texY * flat.width + texX
+                            val shaded = if (flatTr[ti]) 0.toByte()
+                                else shadeMap[flatPx[ti].toInt() and 0xFF]
+                            fbPx[fbIdx] = if (tint != null) {
+                                tint[shaded.toInt() and 0xFF]
+                            } else shaded
                         }
-                        val shade = shadeIndex(plane.light, depth)
-                        // ID24 interchange: tile at whole surface
-                        // dimensions 1:1, transparent texel = palette 0.
-                        val texX = floorMod(floor(wx).toInt(), flat.width)
-                        val texY = floorMod(floor(wy).toInt(), flat.height)
-                        val shaded = if (flat.isTransparent(texX, texY)) 0
-                            else gfx.shade(flat.pixel(texX, texY), shade)
-                        fb[x, y] = if (tint != null) {
-                            tint[shaded].toInt() and 0xFF
-                        } else shaded
+                        fbIdx++
                     }
                 }
             }

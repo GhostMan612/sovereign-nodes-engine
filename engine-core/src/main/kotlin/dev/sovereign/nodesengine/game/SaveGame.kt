@@ -15,8 +15,9 @@ import java.io.File
 import java.util.zip.CRC32
 
 /**
- * M4-5 save/load. Own versioned format "SNSV" v4 (M9 ID24 snapshot
- * fields; v1-v3 saves still decode with defaults) (original to this
+ * M4-5 save/load. Own versioned format "SNSV" v13 (v13 trigger-edge/
+ * spawn/projectile/mover/scroller fields; v1-v12 saves still decode
+ * with defaults) (original to this
  * engine): header (profile, mode, campaign position, map, skill, seed),
  * full playsim snapshot, director decisions, extension blobs keyed by
  * registry namespace, CRC32 trailer. Corruption is a typed error,
@@ -54,7 +55,8 @@ data class SaveGame(
     val extensionBlobs: Map<String, ByteArray> = emptyMap(),
 ) {
     override fun equals(other: Any?): Boolean =
-        other is SaveGame && profile == other.profile && mapName == other.mapName &&
+        other is SaveGame && profile == other.profile && config == other.config &&
+            mapName == other.mapName &&
             skill == other.skill && seed == other.seed && position == other.position &&
             snapshot == other.snapshot &&
             extensionBlobs.keys == other.extensionBlobs.keys &&
@@ -64,7 +66,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 12
+    const val VERSION = 13
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
     private const val MAX_COUNT = 1_000_000
     private const val MAX_BLOB = 16 * 1024 * 1024
@@ -123,9 +125,19 @@ object SaveCodec {
             if (chapterIndex !in dev.sovereign.nodesengine.core.Campaign.chapters.indices) {
                 return SaveResult.Err(SaveError.BadValue("chapterIndex", chapterIndex.toString()))
             }
+            val chapter = dev.sovereign.nodesengine.core.Campaign.chapters[chapterIndex]
+            if (mapIndex !in 0 until chapter.mapCount) {
+                return SaveResult.Err(SaveError.BadValue("mapIndex", mapIndex.toString()))
+            }
+            if (configSkill !in 1..5) {
+                return SaveResult.Err(SaveError.BadValue("configSkill", configSkill.toString()))
+            }
             val branchName = r.str("branch")
             val branch = dev.sovereign.nodesengine.core.Campaign.secretBranches
                 .firstOrNull { it.masterLevel == branchName }
+            if (branchName.isNotEmpty() && branch == null) {
+                return SaveResult.Err(SaveError.BadValue("branch", branchName))
+            }
             val discovered = r.strSet("discovered")
             val completed = r.strSet("completed")
             val ngPlus = r.bool("newGamePlus")
@@ -135,14 +147,21 @@ object SaveCodec {
                 ngPlus, trophies,
             )
             val mapName = r.str("mapName"); val skill = r.i32("skill"); val seed = r.i32("seed")
+            if (skill !in 1..5) {
+                return SaveResult.Err(SaveError.BadValue("skill", skill.toString()))
+            }
             val snapshot = decodeSnapshot(r, version)
             val blobCount = r.count("extensionBlobs")
             val blobs = LinkedHashMap<String, ByteArray>()
             repeat(blobCount) {
                 val key = r.str("blobKey")
+                if (key in blobs) throw DecodeFail(SaveError.BadValue("blobKey", key))
                 val size = r.i32("blobSize")
                 if (size < 0 || size > MAX_BLOB) throw DecodeFail(SaveError.BadValue("blobSize", size.toString()))
                 blobs[key] = r.bytes(size, "blob:$key")
+            }
+            if (!r.exhausted()) {
+                return SaveResult.Err(SaveError.BadValue("trailing", r.remaining().toString()))
             }
             SaveResult.Ok(
                 SaveGame(
@@ -176,6 +195,18 @@ object SaveCodec {
     fun apply(save: SaveGame, sim: Simulator): SaveError? {
         if (!save.mapName.equals(sim.map.name, ignoreCase = true)) {
             return SaveError.MapMismatch(save.mapName, sim.map.name)
+        }
+        // Exactness needs the same construction parameters: profile
+        // gates feature sections, skill>=5 changes reaction/fast/
+        // respawn, seed feeds director/genealogy planning.
+        if (save.profile != sim.profile) {
+            return SaveError.BadValue("profile", "${save.profile} != ${sim.profile}")
+        }
+        if (save.skill != sim.skill) {
+            return SaveError.BadValue("skill", "${save.skill} != ${sim.skill}")
+        }
+        if (save.seed != sim.seed) {
+            return SaveError.BadValue("seed", "${save.seed} != ${sim.seed}")
         }
         if (!sim.restore(save.snapshot)) return SaveError.ShapeMismatch
         return null
@@ -256,6 +287,12 @@ object SaveCodec {
         w.intList(s.d5r11Things)
         // v12 D5 round 13 fields (sound-target sectors).
         w.intList(s.d5r13SoundSectors)
+        // v13 save/seam hardening fields.
+        w.bool(s.prevFire); w.bool(s.heldFire); w.i32(s.prevWeaponSlot)
+        w.intList(s.thingSpawnRaw); w.intList(s.thingProjExtra)
+        w.i32(s.projHitIds.size)
+        for (ids in s.projHitIds) w.intList(ids.sorted())
+        w.intList(s.moverExtra); w.intList(s.wallScrollerExtra)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -389,6 +426,21 @@ object SaveCodec {
         if (version >= 12) {
             d5r13SoundSectors = r.intList("d5r13SoundSectors")
         }
+        var prevFire = false; var heldFire = false; var prevWeaponSlot = 0
+        var thingSpawnRaw = emptyList<Int>()
+        var thingProjExtra = emptyList<Int>()
+        var projHitIds = emptyList<List<Int>>()
+        var moverExtra = emptyList<Int>()
+        var wallScrollerExtra = emptyList<Int>()
+        if (version >= 13) {
+            prevFire = r.bool("prevFire"); heldFire = r.bool("heldFire")
+            prevWeaponSlot = r.i32("prevWeaponSlot")
+            thingSpawnRaw = r.intList("thingSpawnRaw")
+            thingProjExtra = r.intList("thingProjExtra")
+            projHitIds = List(r.count("projHitIds")) { r.intList("projHitIds") }
+            moverExtra = r.intList("moverExtra")
+            wallScrollerExtra = r.intList("wallScrollerExtra")
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -403,7 +455,9 @@ object SaveCodec {
             currentMusicLump, currentMusicLoop, resetInventoryOnExit,
             bossActionsFired, wallScrollerOffsets, sovereignThings, d5Things,
             d5r3Things, d5r4Things, d5r8Things, d5r10Things, d5r11Things,
-            d5r13SoundSectors,
+            d5r13SoundSectors, prevFire, heldFire, prevWeaponSlot,
+            thingSpawnRaw, thingProjExtra, projHitIds, moverExtra,
+            wallScrollerExtra,
         )
     }
 
@@ -434,6 +488,8 @@ object SaveCodec {
     }
 
     private class Reader(private val bytes: ByteArray, private var pos: Int) {
+        fun exhausted(): Boolean = pos == bytes.size
+        fun remaining(): Int = bytes.size - pos
         fun bytes(count: Int, field: String): ByteArray {
             if (count < 0 || pos + count > bytes.size) throw DecodeFail(SaveError.Truncated(field))
             val out = bytes.copyOfRange(pos, pos + count); pos += count; return out
@@ -463,7 +519,10 @@ object SaveCodec {
 
 /** Slot storage: atomic tmp+rename, quicksave = slot -1. Host supplies dir. */
 class SaveSlots(private val dir: File) {
-    fun fileFor(slot: Int): File = File(dir, if (slot < 0) "quicksave.snsv" else "save$slot.snsv")
+    fun fileFor(slot: Int): File {
+        require(slot >= -1) { "invalid save slot $slot (only -1 is quicksave)" }
+        return File(dir, if (slot < 0) "quicksave.snsv" else "save$slot.snsv")
+    }
 
     fun write(slot: Int, save: SaveGame): SaveError? = try {
         dir.mkdirs()

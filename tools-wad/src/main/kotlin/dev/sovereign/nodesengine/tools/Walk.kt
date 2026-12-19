@@ -69,11 +69,21 @@ object Walk {
         SovereignContent.registerInto(it)
     }
 
-    fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null, eyes: EyesRecorder? = null): Outcome {
-        val wad = when (val r = WadParser.parse(wadBytes)) {
-            is WadResult.Err -> return Outcome.Err("WAD parse error: ${r.error}")
-            is WadResult.Ok -> r.wad
+    fun walk(wadBytes: ByteArray, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null, eyes: EyesRecorder? = null): Outcome =
+        walk(listOf(wadBytes), mapName, script, seed, audio, eyes)
+
+    /** Multi-WAD walk (Op1): IWAD + PWADs merged in list order,
+     *  later lumps win — the same merge the baked pack runs. */
+    fun walk(wadBytesList: List<ByteArray>, mapName: String, script: String, seed: Int = 42, audio: AudioEngine? = null, eyes: EyesRecorder? = null): Outcome {
+        val parsed = ArrayList<dev.sovereign.nodesengine.wad.WadFile>()
+        for (bytes in wadBytesList) {
+            when (val r = WadParser.parse(bytes)) {
+                is WadResult.Err -> return Outcome.Err("WAD parse error: ${r.error}")
+                is WadResult.Ok -> parsed += r.wad
+            }
         }
+        if (parsed.isEmpty()) return Outcome.Err("WAD parse error: no files")
+        val wad = WadParser.merge(parsed)
         val map = when (val r = MapLoader.load(wad, mapName)) {
             is MapResult.Err -> return Outcome.Err("map load error: ${r.error}")
             is MapResult.Ok -> r.map
@@ -289,15 +299,23 @@ object Walk {
     private fun Simulator.ThingState.yUnitsForAim(): Double = yRaw / 65536.0
 
     /** Replay a recorded stream; returns final state hash or error. */
-    fun replay(wadBytes: ByteArray, mapName: String, streamBytes: ByteArray): String {
+    fun replay(wadBytes: ByteArray, mapName: String, streamBytes: ByteArray): String =
+        replay(listOf(wadBytes), mapName, streamBytes)
+
+    fun replay(wadBytesList: List<ByteArray>, mapName: String, streamBytes: ByteArray): String {
         val decoded = when (val r = TicStream.decode(streamBytes)) {
             is TicStream.Result.Err -> return "ERROR: ${r.message}"
             is TicStream.Result.Ok -> r
         }
-        val wad = when (val r = WadParser.parse(wadBytes)) {
-            is WadResult.Err -> return "ERROR: ${r.error}"
-            is WadResult.Ok -> r.wad
+        val parsed = ArrayList<dev.sovereign.nodesengine.wad.WadFile>()
+        for (bytes in wadBytesList) {
+            when (val r = WadParser.parse(bytes)) {
+                is WadResult.Err -> return "ERROR: ${r.error}"
+                is WadResult.Ok -> parsed += r.wad
+            }
         }
+        if (parsed.isEmpty()) return "ERROR: no WAD files"
+        val wad = WadParser.merge(parsed)
         val map = when (val r = MapLoader.load(wad, mapName)) {
             is MapResult.Err -> return "ERROR: ${r.error}"
             is MapResult.Ok -> r.map
@@ -310,16 +328,17 @@ object Walk {
 
 fun walkMain(args: Array<String>) {
     if (args.size < 5) {
-        println("usage: tools-wad walk <file.wad> <map> <script.txt> <outdir> [--eyes-every N] [--eyes-out dir]")
+        println("usage: tools-wad walk <iwad.wad>[+<pwad.wad>...] <map> <script.txt> <outdir> [--eyes-every N] [--eyes-out dir]")
         return
     }
-    val wadBytes = File(args[1]).readBytes()
+    // Multi-WAD: '+'-joined paths in load order (IWAD first).
+    val wadBytesList = args[1].split('+').map { File(it).readBytes() }
     val script = File(args[3]).readText()
     val outDir = File(args[4]).apply { mkdirs() }
     val eyesEvery = args.toList().windowed(2).firstOrNull { it[0] == "--eyes-every" }
         ?.get(1)?.toIntOrNull() ?: 0
     val eyes = if (eyesEvery > 0) EyesRecorder(eyesEvery) else null
-    when (val outcome = Walk.walk(wadBytes, args[2], script, eyes = eyes)) {
+    when (val outcome = Walk.walk(wadBytesList, args[2], script, eyes = eyes)) {
         is Walk.Outcome.Err -> println("ERROR: ${outcome.message}")
         is Walk.Outcome.Ok -> {
             val result = outcome.result
@@ -327,7 +346,7 @@ fun walkMain(args: Array<String>) {
             File(outDir, "state.log").writeText(result.log)
             val stream = TicStream.encode(42, result.cmds, result.skill)
             File(outDir, "walk.sntc").writeBytes(stream)
-            val replayHash = Walk.replay(wadBytes, args[2], stream)
+            val replayHash = Walk.replay(wadBytesList, args[2], stream)
             if (eyes != null) {
                 val eyesDir = File(args.toList().windowed(2).firstOrNull { it[0] == "--eyes-out" }
                     ?.get(1) ?: File(outDir, "eyes").path)

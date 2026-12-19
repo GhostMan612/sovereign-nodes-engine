@@ -420,7 +420,7 @@ class Id24SimTest {
         val shell = GameStateMachine(FrontDoorConfig())
         val save = SaveCodec.capture(original, shell)
         val bytes = SaveCodec.encode(save)
-        assertEquals(12, bytes[4].toInt()) // SNSV v12 (D5 round 13)
+        assertEquals(13, bytes[4].toInt()) // SNSV v13 (lane11 save-seam appended block)
         val decoded = (SaveCodec.decode(bytes) as SaveResult.Ok).save
         val restored = sim(fixture)
         assertEquals(null, SaveCodec.apply(decoded, restored))

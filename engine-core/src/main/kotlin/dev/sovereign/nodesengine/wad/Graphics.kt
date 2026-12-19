@@ -90,11 +90,52 @@ class Graphics(val wad: WadFile) {
         return map
     }
 
-    private val patchNames: List<String> = run {
-        val data = wad.lump("PNAMES")?.data ?: return@run emptyList()
-        if (data.size < 4) return@run emptyList()
+    private fun parsePnames(data: ByteArray?): List<String> {
+        if (data == null || data.size < 4) return emptyList()
         val count = leInt(data, 0).coerceIn(0, (data.size - 4) / 8)
-        (0 until count).map { name8(data, 4 + it * 8) }
+        return (0 until count).map { name8(data, 4 + it * 8) }
+    }
+
+    /**
+     * Multi-WAD texture definitions (Op1 pack merge): scan the merged
+     * directory in order; every TEXTURE1/TEXTURE2 lump registers its
+     * definitions, later definitions of the same name win, and each
+     * definition keeps the PNAMES list in effect at its position
+     * (patch indices are relative to that file's PNAMES — a PWAD
+     * TEXTURE1 must not orphan the IWAD's textures or renumber its
+     * patches). Before this, lump("TEXTURE1") was last-file-only, so
+     * any PWAD with its own TEXTURE1 checkerboarded every IWAD wall.
+     */
+    private class TextureDef(
+        val data: ByteArray, val offset: Int, val patchNames: List<String>,
+    )
+
+    private val textureDefs: Map<String, TextureDef> = run {
+        val defs = LinkedHashMap<String, TextureDef>()
+        // A TEXTURE lump preceding its own PNAMES resolves against
+        // the first PNAMES in the merged directory.
+        var currentPnames = parsePnames(
+            wad.lumps.firstOrNull { it.name == "PNAMES" }?.data)
+        for (lump in wad.lumps) {
+            when (lump.name) {
+                "PNAMES" -> currentPnames = parsePnames(lump.data)
+                "TEXTURE1", "TEXTURE2" -> {
+                    val data = lump.data
+                    if (data.size < 4) continue
+                    val count = leInt(data, 0)
+                    if (count < 0 || 4 + count * 4 > data.size) continue
+                    for (i in 0 until count) {
+                        val offset = leInt(data, 4 + i * 4)
+                        if (offset < 0 || offset + 22 > data.size) continue
+                        val name = name8(data, offset)
+                        if (name.isNotEmpty()) {
+                            defs[name] = TextureDef(data, offset, currentPnames)
+                        }
+                    }
+                }
+            }
+        }
+        defs
     }
 
     private val textureCache = HashMap<String, Surface>()
@@ -127,9 +168,15 @@ class Graphics(val wad: WadFile) {
     }
 
     private fun flatOrNull(name: String): Surface? {
-        val lump = wad.lumps.lastOrNull {
+        // Last definition wins across namespaces too: a PWAD flat
+        // outside F_START/F_END still overrides an IWAD namespaced
+        // flat when it appears later in the merged directory.
+        val namespaced = wad.lumps.lastOrNull {
             it.name.equals(name, ignoreCase = true) && it.namespace == "flats"
-        } ?: wad.lump(name)?.takeIf { it.data.size == 4096 } ?: return null
+        }
+        val global = wad.lump(name)?.takeIf { it.data.size == 4096 }
+        val lump = listOfNotNull(namespaced, global)
+            .maxByOrNull { it.directoryIndex } ?: return null
         if (lump.data.size == 4096) {
             return Surface(name, 64, 64, lump.data.copyOf(4096), BooleanArray(4096))
         }
@@ -146,36 +193,30 @@ class Graphics(val wad: WadFile) {
     }
 
     private fun decodeTexture(name: String): Surface? {
-        for (lumpName in listOf("TEXTURE1", "TEXTURE2")) {
-            val data = wad.lump(lumpName)?.data ?: continue
-            if (data.size < 4) continue
-            val count = leInt(data, 0)
-            if (count < 0 || 4 + count * 4 > data.size) continue
-            for (i in 0 until count) {
-                val offset = leInt(data, 4 + i * 4)
-                if (offset < 0 || offset + 22 > data.size) continue
-                if (!name8(data, offset).equals(name, ignoreCase = true)) continue
-                val width = i16(data, offset + 12)
-                val height = i16(data, offset + 14)
-                val patchCount = i16(data, offset + 20)
-                if (width <= 0 || height <= 0 || width > 4096 || height > 4096) return null
-                val pixels = ByteArray(width * height)
-                val transparent = BooleanArray(width * height) { true }
-                var p = offset + 22
-                repeat(patchCount.coerceAtLeast(0)) {
-                    if (p + 10 > data.size) return@repeat
-                    val originX = i16(data, p)
-                    val originY = i16(data, p + 2)
-                    val patchIndex = i16(data, p + 4)
-                    p += 10
-                    val patchName = patchNames.getOrNull(patchIndex) ?: return@repeat
-                    val patch = picture(patchName) ?: return@repeat
-                    blit(patch, pixels, transparent, width, height, originX, originY)
-                }
-                return Surface(name, width, height, pixels, transparent)
-            }
+        val def = textureDefs[name] ?: return null
+        val data = def.data
+        val offset = def.offset
+        val width = i16(data, offset + 12)
+        val height = i16(data, offset + 14)
+        val patchCount = i16(data, offset + 20)
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) return null
+        val pixels = ByteArray(width * height)
+        val transparent = BooleanArray(width * height) { true }
+        var p = offset + 22
+        repeat(patchCount.coerceAtLeast(0)) {
+            if (p + 10 > data.size) return@repeat
+            val originX = i16(data, p)
+            val originY = i16(data, p + 2)
+            val patchIndex = i16(data, p + 4)
+            p += 10
+            // Patch index resolves in the PNAMES of the file that
+            // defined this texture; the patch lump itself is
+            // last-definition-wins in the merged directory.
+            val patchName = def.patchNames.getOrNull(patchIndex) ?: return@repeat
+            val patch = picture(patchName) ?: return@repeat
+            blit(patch, pixels, transparent, width, height, originX, originY)
         }
-        return null
+        return Surface(name, width, height, pixels, transparent)
     }
 
     private fun blit(
@@ -248,7 +289,10 @@ class Graphics(val wad: WadFile) {
     fun sprite(prefix: String, frame: Char, rotation: Int): Pair<Surface, Boolean>? {
         val wantFrame = frame.uppercaseChar()
         var fallback: Pair<Surface, Boolean>? = null
-        for (lump in wad.lumps) {
+        // Last definition wins: scan the merged directory backwards
+        // so a PWAD sprite overrides the IWAD sprite of the same
+        // name (forward scan returned the IWAD one).
+        for (lump in wad.lumps.asReversed()) {
             val n = lump.name
             if (n.length < 6 || !n.startsWith(prefix.uppercase())) continue
             val f1 = n[4]; val r1 = n[5].digitToIntOrNull() ?: continue

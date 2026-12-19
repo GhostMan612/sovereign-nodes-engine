@@ -1,12 +1,13 @@
 {
-  "pack": "ultradoom-demo",
+  "pack": "ultradoom-op1",
   "map": "E1M1",
   "skill": 2,
   "seed": 42,
   "attractTics": 0,
   "attractFinalHash": "filled-by-bake-script",
   "files": [
-    {"name": "demo.wad", "sha256": "filled-by-bake-script"},
-    {"name": "attract.sntc", "sha256": "filled-by-bake-script"}
+    {"name": "00-iwad.wad", "role": "iwad", "sha256": "filled-by-bake-script"},
+    {"name": "01-pwad.wad", "role": "pwad", "sha256": "filled-by-bake-script"},
+    {"name": "attract.sntc", "role": "attract", "sha256": "filled-by-bake-script"}
   ]
 }

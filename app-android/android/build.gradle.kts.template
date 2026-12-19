@@ -81,31 +81,71 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.2")
 }
 
-// WO-D1 fail-closed bake gate: personal build refuses to assemble
-// without a complete, hash-exact baked pack in src/personal/assets.
+// WO-D1 + Op1 fail-closed bake gate: personal build refuses to
+// assemble without a complete, hash-exact baked pack (IWAD +
+// PWADs + attract, manifest v2 roles) in src/personal/assets.
 val verifyPersonalPack = tasks.register("verifyPersonalPack") {
     doLast {
         val dir = file("src/personal/assets")
         val manifestFile = File(dir, "pack-manifest.json")
         check(manifestFile.exists()) {
-            "Baked pack missing: run scripts/bake-demo-pack.sh <wad> first"
+            "Baked pack missing: run scripts/bake-pack.sh <iwad> [pwad...] first"
         }
         val json = manifestFile.readText()
-        val entries = Regex(
-            "\\{\\s*\"name\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"sha256\"\\s*:\\s*\"([0-9a-fA-F]{64})\"\\s*}",
-        ).findAll(json).toList()
-        check(entries.isNotEmpty()) { "pack-manifest.json lists no files" }
+        // File objects in any field order, optional "role" (v2).
+        val objects = Regex("\\{[^{}]*\"name\"[^{}]*}").findAll(json)
+            .map { it.value }.toList()
+        check(objects.isNotEmpty()) { "pack-manifest.json lists no files" }
+        fun field(obj: String, key: String): String? = Regex(
+            "\"$key\"\\s*:\\s*\"([^\"]*)\"").find(obj)?.groupValues?.get(1)
         val md = java.security.MessageDigest.getInstance("SHA-256")
-        for (e in entries) {
-            val f = File(dir, e.groupValues[1])
+        val listed = mutableSetOf<String>()
+        var iwads = 0
+        var firstWadRole: String? = null
+        for (obj in objects) {
+            val name = field(obj, "name")
+                ?: error("pack-manifest.json: file without name: $obj")
+            val sha = field(obj, "sha256")
+                ?: error("pack-manifest.json: file without sha256: $obj")
+            check(sha.matches(Regex("[0-9a-fA-F]{64}"))) {
+                "pack-manifest.json: bad sha256 for $name"
+            }
+            check(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) &&
+                ".." !in name) { "pack-manifest.json: bad file name: $name" }
+            check(listed.add(name.lowercase())) {
+                "pack-manifest.json: duplicate file: $name"
+            }
+            val role = field(obj, "role")?.lowercase()
+                ?: when {
+                    name.endsWith(".sntc", true) -> "attract"
+                    name.endsWith(".wad", true) ->
+                        if (firstWadRole == null) "iwad" else "pwad"
+                    else -> "data"
+                }
+            if (role == "iwad" || role == "pwad") {
+                if (firstWadRole == null) firstWadRole = role
+                if (role == "iwad") iwads++
+            }
+            val f = File(dir, name)
             check(f.exists()) { "Baked file missing: ${f.name}" }
             val actual = md.digest(f.readBytes())
                 .joinToString("") { "%02x".format(it) }
-            check(actual.equals(e.groupValues[2], ignoreCase = true)) {
+            check(actual.equals(sha, ignoreCase = true)) {
                 "Baked file hash mismatch: ${f.name}"
             }
         }
-        println("verifyPersonalPack: ${entries.size} files hash-exact")
+        check(iwads == 1 && firstWadRole == "iwad") {
+            "pack-manifest.json: need exactly 1 iwad, first in load order"
+        }
+        // No stale pack files riding along unlisted in the APK.
+        val onDisk = dir.listFiles()
+            ?.filter { it.isFile && (it.extension.lowercase() in
+                setOf("wad", "sntc")) }
+            ?.map { it.name.lowercase() }?.toSet() ?: emptySet()
+        check(onDisk.all { it in listed }) {
+            "Unlisted baked file(s) in assets: ${onDisk - listed}"
+        }
+        println("verifyPersonalPack: ${objects.size} files hash-exact")
     }
 }
 tasks.matching { it.name.contains("Personal") && (it.name.contains("assemble") || it.name.contains("bundle") || it.name.contains("install") || it.name.contains("package")) }

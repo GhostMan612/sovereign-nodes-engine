@@ -120,6 +120,10 @@ object DemoCodec {
         if (header.consolePlayer !in 0..3) {
             return DemoResult.Err("bad console player ${header.consolePlayer}")
         }
+        if (!header.playersPresent.getOrElse(header.consolePlayer) { false }) {
+            return DemoResult.Err(
+                "console player ${header.consolePlayer} not present in demo")
+        }
         val perTic = 4 * header.playerCount
         val tics = mutableListOf<List<DemoCmd>>()
         var pos = headerSize
@@ -189,7 +193,14 @@ object DemoCodec {
         out[8] = header.consolePlayer.toByte()
         for (i in 0..3) out[9 + i] = if (header.playersPresent.getOrElse(i) { i == 0 }) 1 else 0
         cmds.forEachIndexed { i, raw ->
-            val cmd = raw.clamped()
+            // Preserve the full demo i8 move range: clamping to the
+            // live-input range would replay crafted/other-port demos
+            // differently from the bytes that were recorded.
+            val cmd = raw.copy(
+                forward = raw.forward.coerceIn(-128, 127),
+                side = raw.side.coerceIn(-128, 127),
+                buttons = raw.buttons and 0xFF,
+                turnByte = raw.turnByte?.coerceIn(-128, 127))
             val o = 13 + i * 4
             out[o] = cmd.forward.toByte()
             out[o + 1] = cmd.side.toByte()
@@ -204,6 +215,23 @@ object DemoCodec {
         }
         out[out.lastIndex] = QUIT.toByte()
         return out
+    }
+
+    /** Encode a decoded single-player demo preserving special
+     *  events (pause/save) that encode(TicCmd) cannot represent.
+     *  Returns null for multiplayer demos (out of vanilla scope). */
+    fun encodeDemo(demo: VanillaDemo): ByteArray? {
+        if (demo.header.playerCount != 1) return null
+        val bytes = encode(demo.header, demo.tics.map { it[0].cmd })
+        demo.tics.forEachIndexed { i, tic ->
+            val event = tic[0].event ?: return@forEachIndexed
+            bytes[13 + i * 4 + 3] = when (event) {
+                DemoEvent.Pause -> (0x80 or 0x01).toByte()
+                is DemoEvent.Save -> (0x80 or 0x02 or ((event.slot and 0x07) shl 2)).toByte()
+                is DemoEvent.Special -> event.buttons.toByte()
+            }
+        }
+        return bytes
     }
 
     /** Hundredths of a degree -> nearest demo angleturn byte. */

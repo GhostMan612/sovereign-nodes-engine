@@ -187,6 +187,12 @@ class DisplayTest {
         val low = DeviceProfile.settingsFor(DeviceTier.LOW_END, DisplaySettings())
         assertEquals(DisplayMode.RETRO, low.mode)
         assertFalse(low.interpolation); assertFalse(low.integerScale)
+        // Lane09: RETRO must be a true 320x200 on widescreen panels.
+        assertFalse(low.widescreen)
+        assertEquals(Viewport.RETRO, low.viewportFor(1600, 720,
+            dev.sovereign.nodesengine.core.EngineProfile.SOVEREIGN_EXTENDED,
+            dev.sovereign.nodesengine.core.CampaignMode.CONTINUOUS))
+        assertEquals(16L, DeviceProfile.frameCapMs(DeviceTier.STANDARD))
         assertTrue(low.aspectCorrection)
         // Explicit user choice beats the auto profile.
         val user = DisplaySettings(mode = DisplayMode.HD640, userOverride = true)
@@ -209,7 +215,18 @@ class DisplayTest {
         assertFalse(settings.interpolation)
         assertEquals(DisplayMode.RETRO, settings.mode)
         assertFalse(settings.integerScale)
-        assertTrue(changes in 3..5, "changes $changes")
+        // interp -> widescreen -> HD640 -> RETRO -> integerScale
+        assertTrue(changes in 4..6, "changes $changes")
+        assertFalse(settings.widescreen)
+        // EMA resets after a downgrade: one slow burst sheds exactly
+        // one step, then fast frames at the cheaper mode hold it.
+        val burst = FrameGovernor()
+        var burstSettings = DisplaySettings()
+        repeat(13) { burst.onFrame(45.0, burstSettings)?.let { burstSettings = it } }
+        assertFalse(burstSettings.interpolation)
+        assertEquals(DisplayMode.HD960, burstSettings.mode)
+        repeat(200) { burst.onFrame(10.0, burstSettings)?.let { burstSettings = it } }
+        assertEquals(DisplayMode.HD960, burstSettings.mode)
         // Fast frames never downgrade.
         val fast = FrameGovernor()
         repeat(200) { assertNull(fast.onFrame(10.0, DisplaySettings())) }

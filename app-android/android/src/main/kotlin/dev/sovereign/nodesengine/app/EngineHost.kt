@@ -31,6 +31,7 @@ import dev.sovereign.nodesengine.game.ImportResult
 import dev.sovereign.nodesengine.game.ImportWizard
 import dev.sovereign.nodesengine.game.AttractPlayback
 import dev.sovereign.nodesengine.game.DemoSettings
+import dev.sovereign.nodesengine.game.PackLoader
 import dev.sovereign.nodesengine.game.PackManifest
 import dev.sovereign.nodesengine.game.ShellEvent
 import dev.sovereign.nodesengine.game.UltraDooM
@@ -112,6 +113,24 @@ class EngineHost(
     var genealogyState: GenealogyState? = null
     /** Previous-tic camera for render interpolation (cosmetic). */
     private var prevCamera: Camera? = null
+    // Lane09 perf: toMapData() rebuilds things/linedefs/sidedefs/
+    // sectors lists (thousands of objects on big maps) and was called
+    // every presentation frame; world state only changes on a tic.
+    private var cachedMapData: dev.sovereign.nodesengine.wad.MapData? = null
+    private var cachedMapSim: Simulator? = null
+    private var cachedMapTic: Int = -1
+    private fun mapDataFor(simulator: Simulator): dev.sovereign.nodesengine.wad.MapData {
+        val cached = cachedMapData
+        if (cached != null && cachedMapSim === simulator &&
+            cachedMapTic == simulator.tic) return cached
+        val fresh = simulator.toMapData()
+        cachedMapData = fresh; cachedMapSim = simulator
+        cachedMapTic = simulator.tic
+        return fresh
+    }
+    /** Reused presentation buffers (single render thread). */
+    private var frameReuse: FrameBuffer? = null
+    private val overlayReuse = FrameBuffer()
     /** Surface size reported by the shell for viewport selection. */
     @Volatile var surfaceWidth: Int = 0
     @Volatile var surfaceHeight: Int = 0
@@ -137,55 +156,74 @@ class EngineHost(
                 shell.demoLoop = r.id24.demoLoop
                 shell.umapInfo = r.id24.umapInfo
             }
-            // M7/M8/M9: DEHACKED + ID24HACKED lump auto-apply at
-            // ID24 compat (gated inside applyTo; strict never here).
-            for (lumpName in listOf("DEHACKED", "ID24HACKED")) {
-                wad?.lump(lumpName)?.let { lump ->
-                    val parsed = DehackedParser.parse(lump.data)
-                    if (parsed is DehResult.Ok) {
-                        parsed.patch.applyTo(
-                            r, shell.config.profile, CompatLevel.ID24)
-                    }
+            // M7/M8/M9: DEHACKED + ID24HACKED auto-apply at ID24
+            // compat (gated inside applyTo; strict never here).
+            // Multi-WAD: apply EVERY such lump in merged directory
+            // order, so a PWAD patch layers over an earlier one
+            // instead of lump() silently dropping all but the last.
+            for (lump in wad?.lumps.orEmpty()) {
+                if (lump.name != "DEHACKED" && lump.name != "ID24HACKED") continue
+                val parsed = DehackedParser.parse(lump.data)
+                if (parsed is DehResult.Ok) {
+                    parsed.patch.applyTo(
+                        r, shell.config.profile, CompatLevel.ID24)
                 }
             }
         }
         return r
     }
 
-    /** Load IWAD (+ optional PWADs merged later-wins by parser order). */
-    fun loadWad(bytes: ByteArray): Boolean {
-        return when (val result = WadParser.parse(bytes)) {
-            is WadResult.Ok -> {
-                wad = result.wad
-                graphics = Graphics(result.wad)
-                audio = AudioEngine(result.wad, audioSettings)
-                status = "WAD loaded: ${result.wad.lumps.size} lumps"
-                true
-            }
-            is WadResult.Err -> {
-                status = "WAD error: ${result.error}"
-                false
+    /** Load a single WAD (public flavor / SAF import path). */
+    fun loadWad(bytes: ByteArray): Boolean = loadWads(listOf(bytes))
+
+    /** Load IWAD + PWADs in order, merged later-lumps-win. This is
+     *  the Op1 runtime: one merged [WadFile] feeds map, graphics,
+     *  audio, DEHACKED/ID24 and music exactly like a single WAD. */
+    fun loadWads(wadBytes: List<ByteArray>): Boolean {
+        if (wadBytes.isEmpty()) { status = "WAD error: no files"; return false }
+        val parsed = ArrayList<WadFile>()
+        for (bytes in wadBytes) {
+            when (val result = WadParser.parse(bytes)) {
+                is WadResult.Ok -> parsed += result.wad
+                is WadResult.Err -> {
+                    status = "WAD error: ${result.error}"
+                    return false
+                }
             }
         }
+        installWad(WadParser.merge(parsed))
+        status = "WAD loaded: ${wad?.lumps?.size} lumps from ${parsed.size} file(s)"
+        return true
     }
 
-    /** WO-D1 fail-closed baked pack: manifest + hashes verified
-     *  before any content loads; failure is fatal, never SAF. */
+    private fun installWad(merged: WadFile) {
+        wad = merged
+        graphics = Graphics(merged)
+        audio = AudioEngine(merged, audioSettings)
+        sim = null
+        lastRegistries = null
+    }
+
+    /** WO-D1 + Op1 fail-closed baked pack: manifest roles/order +
+     *  hashes verified, every WAD parsed and merged, start map
+     *  proven loadable — all before any content is installed.
+     *  Failure is fatal, never SAF/a picker. Asset names come from
+     *  the manifest; nothing here hardcodes demo.wad. */
     fun loadBakedPack(manifestJson: String, assets: Map<String, ByteArray>): Boolean {
-        val manifest = when (val r = PackManifest.parse(manifestJson)) {
-            is PackManifest.Result.Err -> { status = "Pack error: ${r.message}"; return false }
-            is PackManifest.Result.Ok -> r.manifest
+        val loaded = when (val r = PackLoader.load(manifestJson, assets)) {
+            is PackLoader.Result.Err -> {
+                status = "Pack error: ${r.message}"; return false
+            }
+            is PackLoader.Result.Ok -> r.loaded
         }
-        manifest.verify(assets)?.let { status = "Pack error: $it"; return false }
-        val wadBytes = assets["demo.wad"]
-            ?: run { status = "Pack error: no demo.wad"; return false }
-        attractBytes = assets["attract.sntc"]
-            ?: run { status = "Pack error: no attract.sntc"; return false }
-        if (!loadWad(wadBytes)) return false
-        packManifest = manifest
-        shell.config = shell.config.copy(skill = manifest.skill)
+        installWad(loaded.wad)
+        attractBytes = loaded.attractBytes
+        packManifest = loaded.manifest
+        shell.config = shell.config.copy(skill = loaded.manifest.skill)
         refreshSlotLabels()
-        status = "UltraDooM ${UltraDooM.VERSION}"
+        status = "UltraDooM ${UltraDooM.VERSION} pack ${loaded.manifest.pack}: " +
+            loaded.lumpCounts.joinToString("+") { "${it.first}=${it.second}" } +
+            " lumps, ${loaded.overriddenLumps} overridden"
         return true
     }
 
@@ -407,10 +445,14 @@ class EngineHost(
         val simulator = sim
         val vp = viewport()
         fun screen(draw: (FrameBuffer) -> Unit): FrameBuffer {
-            val overlay = FrameBuffer()
+            val overlay = overlayReuse.also { it.pixels.fill(0) }
             draw(overlay)
             if (vp == Viewport.RETRO) return overlay
-            val dst = FrameBuffer(vp.width, vp.height)
+            val dst = (frameReuse?.takeIf {
+                it.width == vp.width && it.height == vp.height
+            } ?: FrameBuffer(vp.width, vp.height)).also {
+                it.pixels.fill(0); frameReuse = it
+            }
             val rect = Presentation.layout(
                 vp.width, vp.height, 320, 200,
                 displaySettings.copy(integerScale = false, aspectCorrection = false))
@@ -423,9 +465,10 @@ class EngineHost(
             GamePhase.ATTRACT -> if (simulator == null || gfx == null) {
                 screen { Screens.drawTitle(it, gfx) }
             } else {
-                Renderer.render(simulator.toMapData(), gfx, simulator.camera(),
+                Renderer.render(mapDataFor(simulator), gfx, simulator.camera(),
                     skyDefs = lastRegistries?.id24?.skyDefs,
-                    tic = simulator.tic, viewport = vp).also { frame ->
+                    tic = simulator.tic, viewport = vp, reuse = frameReuse)
+                    .also { frame -> frameReuse = frame;
                     Hud.drawStatusBarAnchored(frame, simulator, gfx)
                     Hud.drawText(frame, 8, 8, "DEMO", Hud.YELLOW, scale = 2)
                 }
@@ -470,7 +513,10 @@ class EngineHost(
                 if (simulator == null || gfx == null) {
                     screen { Screens.drawTitle(it, gfx) }
                 } else if (shell.phase == GamePhase.AUTOMAP) {
-                    FrameBuffer(vp.width, vp.height).also { frame ->
+                    (frameReuse?.takeIf {
+                        it.width == vp.width && it.height == vp.height
+                    } ?: FrameBuffer(vp.width, vp.height)).also { frame ->
+                        frame.pixels.fill(0); frameReuse = frame
                         Automap.drawScaled(frame, simulator, automap)
                         Hud.drawStatusBarAnchored(frame, simulator, gfx)
                     }
@@ -487,11 +533,12 @@ class EngineHost(
                             CameraInterpolation.alpha(accumulatorNanos, ticNanos))
                     } else simulator.camera()
                     Renderer.render(
-                        simulator.toMapData(), gfx, camera,
+                        mapDataFor(simulator), gfx, camera,
                         skyDefs = lastRegistries?.id24?.skyDefs,
                         tic = simulator.tic,
                         viewport = vp,
-                    ).also { frame ->
+                        reuse = frameReuse,
+                    ).also { frame -> frameReuse = frame
                         // SBARDEF HUD when the WAD provides one (M9),
                         // anchored into modern viewports (M11).
                         val sbarDef = lastRegistries?.id24?.sbarDef

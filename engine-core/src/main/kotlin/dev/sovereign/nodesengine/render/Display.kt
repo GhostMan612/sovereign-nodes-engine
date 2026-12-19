@@ -217,11 +217,17 @@ object CameraInterpolation {
 object OverlayScaler {
     /** Scale whole [src] into [dst] rect (letterboxed by caller). */
     fun scaleInto(src: FrameBuffer, dst: FrameBuffer, rect: PresentationRect) {
+        // Lane09 perf: source-x LUT + direct row writes; mapping is
+        // byte-identical to the per-pixel division form.
+        if (rect.width <= 0 || rect.height <= 0) return
+        val sxLut = IntArray(rect.width) { dx -> dx * src.width / rect.width }
+        val sp = src.pixels; val dp = dst.pixels
         for (dy in 0 until rect.height) {
             val sy = dy * src.height / rect.height
+            val srcRow = sy * src.width
+            var dstIdx = (rect.top + dy) * dst.width + rect.left
             for (dx in 0 until rect.width) {
-                val sx = dx * src.width / rect.width
-                dst[rect.left + dx, rect.top + dy] = src[sx, sy]
+                dp[dstIdx++] = sp[srcRow + sxLut[dx]]
             }
         }
     }
@@ -240,23 +246,27 @@ object OverlayScaler {
         val scale = dst.height.toDouble() / src.height
         val barH = ((src.height - barY) * scale).roundToInt()
         val barW = (src.width * scale).roundToInt()
+        if (barH <= 0 || barW <= 0) return
         val left = (dst.width - barW) / 2
         val top = dst.height - barH
+        val sxLut = IntArray(barW) { dx -> dx * src.width / barW }
+        val sp = src.pixels; val dp = dst.pixels
         for (dy in 0 until barH) {
             val sy = barY + dy * (src.height - barY) / barH
-            for (dx in 0 until barW) {
-                val sx = dx * src.width / barW
-                dst[left + dx, top + dy] = src[sx, sy]
-            }
+            val srcRow = sy * src.width
+            var dstIdx = (top + dy) * dst.width + left
+            for (dx in 0 until barW) dp[dstIdx++] = sp[srcRow + sxLut[dx]]
         }
         // Message line (top strip) anchored top-left at same scale.
         val msgH = (16 * scale).roundToInt()
         for (dy in 0 until msgH) {
             val sy = dy * 16 / msgH
+            val srcRow = sy * src.width
+            var dstIdx = dy * dst.width + left
             for (dx in 0 until barW) {
-                val sx = dx * src.width / barW
-                val px = src[sx, sy]
-                if (px != 0) dst[left + dx, dy] = px
+                val px = sp[srcRow + sxLut[dx]]
+                if (px.toInt() != 0) dp[dstIdx] = px
+                dstIdx++
             }
         }
     }
@@ -285,15 +295,20 @@ object DeviceProfile {
     fun settingsFor(tier: DeviceTier, requested: DisplaySettings): DisplaySettings =
         if (tier == DeviceTier.LOW_END && !requested.userOverride) {
             requested.copy(
+                // widescreen=false: Hor+ widening made "RETRO" 444x200
+                // on a 2.22-aspect panel (+39% pixels) and defeated
+                // every vp==RETRO fast path in the host.
                 mode = DisplayMode.RETRO, interpolation = false,
-                integerScale = false, smoothing = false,
+                integerScale = false, smoothing = false, widescreen = false,
             )
         } else requested
 
     /** Presentation cap: low-end renders at tic rate (35 Hz) —
      *  interpolation is off there anyway, extra frames only heat. */
     fun frameCapMs(tier: DeviceTier): Long =
-        if (tier == DeviceTier.LOW_END) 28L else 8L
+        // STANDARD was 8 ms (~125 fps of full software renders for a
+        // 35 Hz sim); 16 ms caps presentation at ~60 Hz.
+        if (tier == DeviceTier.LOW_END) 28L else 16L
 }
 
 /** Frame governor: EMA of frame time; downgrade one mode step when
@@ -314,10 +329,15 @@ class FrameGovernor(
         if (emaMs <= budgetMs) { strikes = 0; return null }
         if (++strikes < strikesToDowngrade) return null
         strikes = 0
+        // Re-measure at the new settings: without this the stale EMA
+        // cascades another downgrade 12 frames later even if the
+        // cheaper mode is already inside budget.
+        emaMs = 0.0
         return when {
             current.interpolation -> current.copy(interpolation = false)
+            current.widescreen -> current.copy(widescreen = false)
             current.mode != DisplayMode.RETRO ->
-                current.copy(mode = FrameBudget.downgrade(current.mode, emaMs, budgetMs))
+                current.copy(mode = FrameBudget.downgrade(current.mode, budgetMs + 1, budgetMs))
             current.integerScale -> current.copy(integerScale = false)
             else -> null // already floor: RETRO, no interp, fill scale
         }
