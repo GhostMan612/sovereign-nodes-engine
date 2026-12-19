@@ -284,6 +284,11 @@ class CombatTest {
             intArrayOf(0, 0, 0, 2001, 7), // shotgun (power)
             intArrayOf(0, 0, 0, 2048, 7), // bullets
             intArrayOf(256, 0, 180, 3004, 7), // placed zombie = anchor
+            // Lane B6 budget cap (placed*2/3) makes a 1-zombie map's
+            // budget 6 < cheapest monster: director dust by design.
+            // Ambush imps give the fixture real-map placed scale
+            // (310) without waking; budget then fields a key wave.
+            *Array(12) { i -> intArrayOf(320, -110 + i * 20, 180, 3001, 7 or 0x08) },
         )
         val strict = sim(wad, profile = EngineProfile.VANILLA_STRICT)
         repeat(10) { strict.tick(TicCmd.EMPTY) }

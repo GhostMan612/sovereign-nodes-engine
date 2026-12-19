@@ -112,6 +112,21 @@ object Renderer {
         43 to "TRE1", 44 to "TBLU", 45 to "TGRN", 46 to "TRED", 47 to "SMIT",
         54 to "TRE2", 55 to "SMBT", 56 to "SMGT", 57 to "SMRT",
         5 to "BKEY", 6 to "YKEY", 13 to "RKEY", 38 to "RSKU",
+        // Vanilla corpses / gore / lamps / hanging decor (lane B5
+        // Freedoom eyes audit: these 38 editor numbers had no prefix,
+        // so 2,000 placed things across freedoom1+2's 68 maps drew
+        // nothing). Prefixes per documented thing-type table.
+        // Types 23/87/89 stay absent on purpose (invisible/no sprite).
+        10 to "PLAY", 12 to "PLAY", 15 to "PLAY",
+        18 to "POSS", 19 to "SPOS", 20 to "TROO", 21 to "SARG",
+        22 to "HEAD", 24 to "POL5", 25 to "POL1", 26 to "POL6",
+        27 to "POL4", 28 to "POL2", 29 to "POL3",
+        49 to "GOR1", 50 to "GOR2", 51 to "GOR3", 52 to "GOR4",
+        53 to "GOR5", 59 to "GOR2", 60 to "GOR4", 61 to "GOR3",
+        62 to "GOR5", 63 to "GOR1", 70 to "FCAN",
+        73 to "HDB1", 74 to "HDB2", 75 to "HDB3", 76 to "HDB4",
+        77 to "HDB5", 78 to "HDB6", 79 to "POB1", 80 to "POB2",
+        81 to "BRS1", 85 to "TLMP", 86 to "TLP2", 2028 to "COLU",
         // ID24 / Legacy of Rust (documented sprite prefixes, M9).
         36864 to "GHUL", 36865 to "BSHE", 36866 to "CSPI",
         36867 to "PPOS", 36868 to "VASS",
@@ -139,6 +154,30 @@ object Renderer {
         "PMAP" to 4, "PVIS" to 4, "BAR1" to 2,
         "TBLU" to 4, "TGRN" to 4, "TRED" to 4, "CEYE" to 4,
         "FSKU" to 4, "CBRA" to 4,
+        // Lane B5 decor + lane02 SVUL, ported R6 from the retired
+        // ANIMATED_PREFIX set: per-prefix counts derived from
+        // Freedoom lump presence (POL6/POL3/COL5/keys/armor AB,
+        // GOR1/FCAN ABC, TLMP/TLP2 ABCD; SVUL authored A-D).
+        // Blanket 4 would give A B A A cadence on AB sequences.
+        "POL6" to 2, "POL3" to 2, "GOR1" to 3, "FCAN" to 3,
+        "TLMP" to 4, "TLP2" to 4, "COL5" to 2,
+        "BKEY" to 2, "YKEY" to 2, "RKEY" to 2,
+        "RSKU" to 2, "YSKU" to 2, "BSKU" to 2,
+        "ARM1" to 2, "ARM2" to 2, "SVUL" to 4,
+    )
+
+    // Corpse/gib editor numbers draw a fixed death frame, not frame
+    // A (lane B5). Only for default frame-A prefix-less things.
+    private val STATIC_FRAME = mapOf(
+        10 to 'W', 12 to 'W', 15 to 'N', 18 to 'L', 19 to 'L',
+        20 to 'M', 21 to 'N', 22 to 'L',
+    )
+
+    // Documented ceiling-hung decor (lane B5): sprite top anchors
+    // to the sector ceiling; sim places everything at floor z.
+    private val CEILING_HUNG = setOf(
+        49, 50, 51, 52, 53, 59, 60, 61, 62, 63,
+        73, 74, 75, 76, 77, 78,
     )
 
     /**
@@ -720,15 +759,24 @@ object Renderer {
                 // full-bright. Authored/static things keep frame A.
                 // Animated decor/pickups cycle A-D from the render tic.
                 val cycle = ANIMATED_FRAMES[prefix]
-                val frame = if (thing.spriteFrame == 'A' &&
-                    cycle != null && tic > 0
-                ) 'A' + (tic / 8) % cycle else thing.spriteFrame
+                val frame = when {
+                    thing.spriteFrame == 'A' && thing.spritePrefix == null &&
+                        STATIC_FRAME.containsKey(thing.type) ->
+                        STATIC_FRAME.getValue(thing.type)
+                    thing.spriteFrame == 'A' && cycle != null && tic > 0 ->
+                        'A' + (tic / 8) % cycle
+                    else -> thing.spriteFrame
+                }
                 // Missing frame lump -> frame A, never invisible.
                 val (surface, mirrored) = gfx.sprite(prefix, frame, rotation)
                     ?: gfx.sprite(prefix, 'A', rotation) ?: continue
                 val sector = map.sectorAt(thing.x, thing.y)
-                val floorZ = thing.spriteZ
-                    ?: (sector?.floorHeight ?: 0).toDouble()
+                // Ceiling-hung decor (lane B5): top anchors to ceiling.
+                val floorZ = if (thing.type in CEILING_HUNG && sector != null) {
+                    (sector.ceilingHeight - surface.topOffset).toDouble()
+                } else {
+                    thing.spriteZ ?: (sector?.floorHeight ?: 0).toDouble()
+                }
                 val light = sector?.lightLevel ?: 255
                 val bright = thing.fullBright
                 drawables += Drawable(depth) {

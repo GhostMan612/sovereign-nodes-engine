@@ -35,11 +35,19 @@ android {
     // R2 (BLU cold load): baked pack assets stored uncompressed so
     // assets.open().readBytes() skips inflate on the main thread.
     // DSL untested on VM (no SDK); if AGP rejects, fallback is
-    // aaptOptions { noCompress += listOf("wad", "sntc") }.
+    // aaptOptions { noCompress += listOf("wad", "sntc", "ogg") }.
     androidResources {
         noCompress += listOf("wad", "sntc")
     }
     packaging {
+        resources {
+            // Transitive AAR metadata duplicates (Compose/DataStore)
+            // otherwise fail or bloat the APK depending on AGP mood.
+            excludes += setOf(
+                "META-INF/*.version", "META-INF/*.kotlin_module",
+                "META-INF/DEPENDENCIES", "META-INF/LICENSE*",
+                "META-INF/NOTICE*", "META-INF/INDEX.LIST")
+        }
         jniLibs {
             // No native libraries ship; keep legacy packaging off so
             // any future .so is stored uncompressed + 16 KB aligned.
@@ -51,7 +59,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true; buildConfig = true }
+    // BuildConfig is unused anywhere in the shell/engine; do not
+    // generate it (smaller R8 graph, one less stale-config trap).
+    buildFeatures { compose = true; buildConfig = false }
     // Sole variant (Glenn locked 15 Dec 2026): personal baked build
     // only, no BYO/import/SAF ever. The former public flavor is
     // removed; "personal" stays as the variant name so the
@@ -144,7 +154,18 @@ val verifyPersonalPack = tasks.register("verifyPersonalPack") {
                 }
                 val f = File(packDir, name)
                 check(f.exists()) { "$label: baked file missing: ${f.name}" }
-                val actual = md.digest(f.readBytes())
+                // Stream the hash: readBytes() put a whole WAD/OGG
+                // in the 1-2 GB Gradle daemon heap per file.
+                md.reset()
+                f.inputStream().use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        md.update(buf, 0, n)
+                    }
+                }
+                val actual = md.digest()
                     .joinToString("") { "%02x".format(it) }
                 check(actual.equals(sha, ignoreCase = true)) {
                     "$label: baked file hash mismatch: ${f.name}"

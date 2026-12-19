@@ -13,6 +13,7 @@ import dev.sovereign.nodesengine.sim.Simulator
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.CRC32
@@ -165,9 +166,16 @@ object SaveCodec {
             val snapshot = decodeSnapshot(r, version)
             val blobCount = r.count("extensionBlobs")
             val blobs = LinkedHashMap<String, ByteArray>()
+            var prevBlobKey: String? = null
             repeat(blobCount) {
                 val key = r.str("blobKey")
-                if (key in blobs) throw DecodeFail(SaveError.BadValue("blobKey", key))
+                // Canonical form only: encoder sorts blob keys, so
+                // an unsorted/duplicate blob section would not
+                // re-encode byte-identically.
+                if (prevBlobKey != null && key <= prevBlobKey!!) {
+                    throw DecodeFail(SaveError.BadValue("blobKey", key))
+                }
+                prevBlobKey = key
                 val size = r.i32("blobSize")
                 if (size < 0 || size > MAX_BLOB) throw DecodeFail(SaveError.BadValue("blobSize", size.toString()))
                 blobs[key] = r.bytes(size, "blob:$key")
@@ -182,7 +190,11 @@ object SaveCodec {
             SaveResult.Ok(
                 SaveGame(
                     profile,
-                    FrontDoorConfig(door, flavor, profile, settings, configSkill),
+                    // Legacy saves recorded shell skill, which could
+                    // drift from sim skill; capture() now normalizes
+                    // to sim truth, so decode does the same instead
+                    // of committing a shell/sim skill split on load.
+                    FrontDoorConfig(door, flavor, profile, settings, skill),
                     position, mapName, skill, seed, snapshot, blobs,
                 ),
             )
@@ -210,11 +222,28 @@ object SaveCodec {
     ): SaveGame {
         val blobs = LinkedHashMap(extensionBlobs)
         if (sim.profile != EngineProfile.VANILLA_STRICT) {
-            seam?.snapshotState()
+            val encoded = seam?.snapshotState()
                 ?.let { SeamCheckpointCodec.encodeState(it) }
-                ?.let { blobs[SEAM_BLOB_KEY] = it }
+            if (encoded != null) {
+                blobs[SEAM_BLOB_KEY] = encoded
+            } else if (seam != null) {
+                // Terminal seam: no boundary left to resume; a
+                // caller-supplied seam blob must not resurrect one.
+                blobs.remove(SEAM_BLOB_KEY)
+            } else if (blobs.containsKey(SEAM_BLOB_KEY) &&
+                seamError(sim.profile, sim.settings.mode,
+                    sim.map.name, blobs) != null
+            ) {
+                // A caller-supplied seam blob that decode would
+                // reject must not make the just-captured save
+                // unloadable; drop it like a terminal seam.
+                blobs.remove(SEAM_BLOB_KEY)
+            }
         } else {
-            blobs.remove(SEAM_BLOB_KEY)
+            // Strict saves carry no extension blobs (encode strips
+            // them); strip at capture too so the in-memory save
+            // matches the bytes that will be written.
+            blobs.clear()
         }
         return SaveGame(
             profile = sim.profile,
@@ -384,12 +413,26 @@ object SaveCodec {
         val health = r.i32("health"); val armor = r.i32("armor"); val armorType = r.i32("armorType")
         val backpack = r.bool("backpack")
         val ammoAll = AmmoType.entries.associateWith { r.i32("ammo") }
+        // NONE is not a real ammo pool; a nonzero value would be
+        // silently dropped here and re-encode as 0.
+        if ((ammoAll[AmmoType.NONE] ?: 0) != 0) {
+            throw DecodeFail(SaveError.BadValue(
+                "ammoNONE", ammoAll[AmmoType.NONE].toString()))
+        }
         val ammo = ammoAll.filterKeys { it != AmmoType.NONE }
         val weapons = r.strSet("weapons"); val currentWeapon = r.str("currentWeapon")
         val weaponCooldown = r.i32("weaponCooldown"); val weaponRaise = r.i32("weaponRaise")
         val keys = r.strSet("keys").map { enum<KeyColor>(it, "keys") }.toSet()
         val powerups = LinkedHashMap<String, Int>()
-        repeat(r.count("powerups")) { powerups[r.str("powerup")] = r.i32("powerupTics") }
+        var prevPowerup: String? = null
+        repeat(r.count("powerups")) {
+            val key = r.str("powerup")
+            if (prevPowerup != null && key <= prevPowerup!!) {
+                throw DecodeFail(SaveError.BadValue("powerup", key))
+            }
+            prevPowerup = key
+            powerups[key] = r.i32("powerupTics")
+        }
         val kills = r.i32("kills"); val items = r.i32("items"); val secrets = r.i32("secrets")
         val dead = r.bool("dead"); val complete = r.bool("complete"); val secretExit = r.bool("secretExit")
         val floorRaw = r.intList("sectorFloor"); val ceilRaw = r.intList("sectorCeil")
@@ -426,8 +469,8 @@ object SaveCodec {
             )
         }
         val triggersFired = r.strSet("triggersFired")
-        val secretsFound = r.intList("secretsFound").toSet()
-        val explored = r.intList("explored").toSet()
+        val secretsFound = r.sortedIntList("secretsFound").toSet()
+        val explored = r.sortedIntList("explored").toSet()
         val nextThingId = r.i32("nextThingId")
         val deadTics = r.i32("deadTics"); val prevUse = r.bool("prevUse")
         val noiseSector = r.i32("noiseSector"); val noiseTic = r.i32("noiseTic")
@@ -441,8 +484,15 @@ object SaveCodec {
             boomScroll = r.intList("boomScroll")
             voodoo = r.intList("voodoo")
             val stairs = LinkedHashMap<Int, Int>()
+            var prevStairsLine: Int? = null
             repeat(r.count("stairsDirection")) {
-                stairs[r.i32("stairsLine")] = r.i32("stairsDir")
+                val line = r.i32("stairsLine")
+                if (prevStairsLine != null && line <= prevStairsLine!!) {
+                    throw DecodeFail(SaveError.BadValue(
+                        "stairsLine", line.toString()))
+                }
+                prevStairsLine = line
+                stairs[line] = r.i32("stairsDir")
             }
             stairsDirection = stairs
         }
@@ -473,7 +523,7 @@ object SaveCodec {
             currentMusicLump = r.str("currentMusic").ifEmpty { null }
             currentMusicLoop = r.bool("currentMusicLoop")
             resetInventoryOnExit = r.bool("resetInventoryOnExit")
-            bossActionsFired = r.intList("bossActionsFired")
+            bossActionsFired = r.sortedIntList("bossActionsFired")
             wallScrollerOffsets = r.intList("wallScrollerOffsets")
         }
         if (version >= 5) {
@@ -505,7 +555,7 @@ object SaveCodec {
         }
         var d5r13SoundSectors = emptyList<Int>()
         if (version >= 12) {
-            d5r13SoundSectors = r.intList("d5r13SoundSectors")
+            d5r13SoundSectors = r.sortedIntList("d5r13SoundSectors")
         }
         var prevFire = false; var heldFire = false; var prevWeaponSlot = 0
         var thingSpawnRaw = emptyList<Int>()
@@ -518,7 +568,7 @@ object SaveCodec {
             prevWeaponSlot = r.i32("prevWeaponSlot")
             thingSpawnRaw = r.intList("thingSpawnRaw")
             thingProjExtra = r.intList("thingProjExtra")
-            projHitIds = List(r.count("projHitIds")) { r.intList("projHitIds") }
+            projHitIds = List(r.count("projHitIds")) { r.sortedIntList("projHitIds") }
             moverExtra = r.intList("moverExtra")
             wallScrollerExtra = r.intList("wallScrollerExtra")
         }
@@ -580,7 +630,14 @@ object SaveCodec {
             val out = bytes.copyOfRange(pos, pos + count); pos += count; return out
         }
         fun u8(field: String): Int = bytes(1, field)[0].toInt() and 0xFF
-        fun bool(field: String): Boolean = u8(field) != 0
+        fun bool(field: String): Boolean = when (val v = u8(field)) {
+            0 -> false
+            1 -> true
+            // Canonical form only (seam codec already rejects
+            // non-canonical booleans): any other byte would
+            // re-encode differently from the bytes that were read.
+            else -> throw DecodeFail(SaveError.BadValue(field, v.toString()))
+        }
         fun i32(field: String): Int {
             val b = bytes(4, field)
             return (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8) or
@@ -594,9 +651,45 @@ object SaveCodec {
         fun str(field: String): String {
             val size = i32(field)
             if (size < 0 || size > MAX_BLOB) throw DecodeFail(SaveError.BadValue(field, size.toString()))
-            return String(bytes(size, field), Charsets.UTF_8)
+            // Strict UTF-8: malformed bytes must fail closed, not
+            // silently become U+FFFD and re-encode differently.
+            return try {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes(size, field)))
+                    .toString()
+            } catch (e: java.nio.charset.CharacterCodingException) {
+                throw DecodeFail(SaveError.BadValue(field, "invalid UTF-8"))
+            }
         }
-        fun strSet(field: String): Set<String> = List(count(field)) { str(field) }.toSet()
+        fun strSet(field: String): Set<String> {
+            // Canonical form only: encoder sorts sets, so an
+            // unsorted or duplicate entry is corruption, not a
+            // set to silently deduplicate.
+            val out = LinkedHashSet<String>()
+            var prev: String? = null
+            repeat(count(field)) {
+                val v = str(field)
+                if (prev != null && v <= prev!!) {
+                    throw DecodeFail(SaveError.BadValue(field, v))
+                }
+                prev = v
+                out += v
+            }
+            return out
+        }
+        /** Strictly increasing int list (encoder sorts sets). */
+        fun sortedIntList(field: String): List<Int> {
+            val out = intList(field)
+            for (i in 1 until out.size) {
+                if (out[i] <= out[i - 1]) {
+                    throw DecodeFail(SaveError.BadValue(
+                        field, out[i].toString()))
+                }
+            }
+            return out
+        }
         fun strList(field: String): List<String> = List(count(field)) { str(field) }
         fun intList(field: String): List<Int> = List(count(field)) { i32(field) }
     }

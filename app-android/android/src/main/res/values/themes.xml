@@ -2,7 +2,8 @@
 <resources>
     <style name="Theme.UltraDooM" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:windowSplashScreenBackground">#000000</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <!-- Splash attrs are API 31+: see values-v31/themes.xml.
+             Keeping them out of base values avoids unknown-attr
+             risk on API 26-30 resource loading. -->
     </style>
 </resources>

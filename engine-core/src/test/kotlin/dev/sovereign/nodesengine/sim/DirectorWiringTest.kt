@@ -248,15 +248,22 @@ class DirectorWiringTest {
 
     @Test fun brutalButFairBudgetFormula() {
         val placed = listOf(25, 25, 40, 10) // sum 100
-        // Weak player: floor placed/8 still pressures.
-        assertEquals(12, DirectorFairness.budgetPoints(
+        // Lane B6: weak player floor halved (placed/16), deficit 5.
+        assertEquals(6, DirectorFairness.budgetPoints(
             PlayerPowerScore(30), placed, null))
-        // Deficit-driven: (55-25) x1.25.
-        assertEquals(37, DirectorFairness.budgetPoints(
+        // Deficit-driven: 55-25, no x1.25 multiplier.
+        assertEquals(30, DirectorFairness.budgetPoints(
             PlayerPowerScore(55), placed, null))
-        // Huge carried arsenal: capped at 2*placed+100.
-        assertEquals(300, DirectorFairness.budgetPoints(
+        // Huge carried arsenal: capped at placed*2/3.
+        assertEquals(66, DirectorFairness.budgetPoints(
             PlayerPowerScore(10_000), placed, null))
+        // Skill + NG+ scaling (was skill/NG-blind).
+        assertEquals(15, DirectorFairness.budgetPoints(
+            PlayerPowerScore(55), placed, null, skill = 1))
+        assertEquals(34, DirectorFairness.budgetPoints(
+            PlayerPowerScore(55), placed, null, skill = 5))
+        assertEquals(34, DirectorFairness.budgetPoints(
+            PlayerPowerScore(55), placed, null, ngPlusTier = 1))
         // Authored wins verbatim; no placed monsters = no auto budget.
         assertEquals(777, DirectorFairness.budgetPoints(
             PlayerPowerScore(55), placed, 777))

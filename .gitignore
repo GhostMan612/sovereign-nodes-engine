@@ -38,3 +38,6 @@ app-android/src/personal/assets/*
 !app-android/src/personal/assets/pack-manifest.template.json
 .bake-megadoom-staging.*/
 .bake-tmp.*/
+
+# Headless tools-wad compile cache (scripts/tools-wad-headless.sh)
+.tools-wad-headless/

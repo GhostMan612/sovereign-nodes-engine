@@ -106,3 +106,59 @@ plus MBF sky transfer 271/272, DEHACKED/BEX parser applied into
 registries, MUSINFO with music-changer things, voodoo doll
 basics, SNSV save v2. Approximations labeled in code and
 `docs/phase01/M7-VERIFICATION.md`.
+
+## Phase 01 — M8 (MBF21 + DEHEXTRA)
+M8 adds MBF21/DEHEXTRA behind profile+compat gating (strict/Boom
+hashes structurally untouched): DEH frame machine and codepointers,
+extended thing/state ranges. Verification:
+`docs/phase01/M8-VERIFICATION.md`.
+
+## Phase 01 — M9 (ID24 completion)
+M9 completes ID24 (UMAPINFO/GAMECONF/SBARDEF/SKYDEFS/DEMOLOOP/
+ID24HACKED shapes) with verified editor numbers 36864-36917.
+Verification: `docs/phase01/M9-VERIFICATION.md`.
+
+## Phase 01 — M10 (Sovereign content)
+M10 adds Glenn's original Sovereign roster/director content and the
+concordance-shaped node-ingestion contract (synthetic data only;
+sealed living counted, never named). Verification:
+`docs/phase01/M10-VERIFICATION.md`.
+
+## Phase 01 — M11 (Android hardening + modern display)
+M11 parameterizes the renderer (Hor+ widescreen; RETRO 320x200 /
+HD640 / HD960 / NATIVE display modes, VANILLA_STRICT always retro)
+and hardens the Android shell. Code-complete, NOT compiled on the
+VM (no Android SDK). Verification:
+`docs/phase01/M11-VERIFICATION.md`.
+
+## Phase 01 — M12 (v1.0 gate, Lane A)
+M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
+(Glenn's calls: license/CI/signing) and Lane C (laptop/device
+acceptance) are not decided or claimed; no v1.0 tag. Verification:
+`docs/phase01/M12-VERIFICATION.md`.
+
+## Swarm rounds R1–R6 (18–19 Dec 2026) — current state
+Six swarm rounds integrated on draft PR #11 (no CI, unmerged;
+merge blocked under the standing green-CI rule absent Glenn's
+named no-CI exception). R6 base `af0ebb7` (QA record naming R5
+integration `8dfa96d`, suite 506/506); R6 integrates the R5
+flag-skipped MegaDooM lane (spec eval-injection fix + headless
+Freedoom bake proof) plus Swarm B lanes 01–08 (UD02 "Second Bell"
+source, SVUL expansion/music spec, ID24 Legacy alias 3007–3014,
+save/replay fuzz hardening, renderer decor eyes fix, Director
+balance retune, Android static-audit fixes minus the deleted
+MediaPlayerDeck, docs truth refresh); Swarm B lane09 hardened
+the swarm harness to v0.4.1 (51/51) on its own track. JVM suite
+**537/537** (517 core/vanilla/ext + 20 tools-wad), E1M1 anchor
+`5eefbb22…` replay match, D5 FULL **10823 parked**, corpus
+**0/8 — demo-sync NOT claimed**. R5: sovereign OGG Deck A on-bus
+replaced MediaPlayerDeck (fail-closed to classic, true-peak
+limiter last; device UNTESTED), GothicDM arena MAP05/host MAP24
+gate-denied as shipped, stitch E2M1–E2M4, Greenwar2 pad. BYO/SAF
+dead branch removed R4 (grep-verified; personal baked build
+straight to menu is the only path; no WAD/music/pack payload in
+git). Android compile/APK/device **UNTESTED** (no SDK on VM):
+laptop Freedoom bake → `assemblePersonalDebug` → BLU B160V +
+Moto G acceptance, then official-WAD bake. Status/decision
+queue: `docs/phase01/swarm-r6-2026-12-19/`; QA record:
+`docs/qa/runs/2026-12-19_swarm-r6.json`.

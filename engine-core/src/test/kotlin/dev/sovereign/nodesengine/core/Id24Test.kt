@@ -316,4 +316,21 @@ class Id24Test {
         } else chars.size
         return String(chars, 0, cut)
     }
+
+    @Test fun legacyEditorAliasCanonical() {
+        // Glenn Legacy build 3007-3014 -> canonical 36864-36871.
+        for (i in 0..7) {
+            assertEquals(36864 + i, Id24Things.canonical(3007 + i))
+            assertTrue(Id24Things.isId24Thing(3007 + i))
+            assertEquals(Id24Things.TABLE[i].name,
+                Id24Things.entry(Id24Things.canonical(3007 + i))!!.name)
+        }
+        // Canonical and unrelated numbers pass through (u16-normalized).
+        assertEquals(36864, Id24Things.canonical(36864))
+        assertEquals(36864, Id24Things.canonical(-28672)) // signed THINGS
+        assertEquals(3006, Id24Things.canonical(3006))
+        assertEquals(3015, Id24Things.canonical(3015))
+        assertFalse(Id24Things.isId24Thing(3015))
+        assertFalse(Id24Things.isId24Thing(3006))
+    }
 }

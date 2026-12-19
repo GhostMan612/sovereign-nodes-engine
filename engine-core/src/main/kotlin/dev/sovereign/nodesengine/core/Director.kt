@@ -69,7 +69,10 @@ class PrototypeDirector(
         // Hell Escalates: ID24 pool (directorFromChapter 10) may field
         // from Plutonia (chapter 8) in Continuous; otherwise chapter gate.
         val eligible = roster.filter { def ->
-            def.monster && def.killable && def.directorCost in 1..budget.points &&
+            // Bosses are the named-elite slot, never random wave filler
+            // (lane B6 sim: 16/7000 current runs fielded a wave boss).
+            def.monster && def.killable && CombatRole.BOSS !in def.roles &&
+                def.directorCost in 1..budget.points &&
                 (def.directorFromChapter <= chapterIndex ||
                     (hellEscalates && def.directorFromChapter == 10 && chapterIndex >= 8))
         }
@@ -80,16 +83,19 @@ class PrototypeDirector(
             return ((state.toLong() and 0xFFFFFFFFL) % bound).toInt()
         }
         fun weight(def: ThingDefinition): Int {
-            var w = 10
-            when (dominantAmmo) {
+            // Inverse-cost composition (lane B6): uniform type picks made
+            // 1.2-monster trickle waves; 480/(cost+20) fields fodder-led
+            // waves (~5/wave at tranche 200) with heavies as punctuation.
+            var w = maxOf(3, 480 / (def.directorCost + 20))
+            val counter = when (dominantAmmo) {
                 AmmoType.CELLS ->
-                    if (CombatRole.RUSHER in def.roles || CombatRole.SKIRMISHER in def.roles) w += 10
-                AmmoType.ROCKETS ->
-                    if (CombatRole.RUSHER in def.roles) w += 10
+                    CombatRole.RUSHER in def.roles || CombatRole.SKIRMISHER in def.roles
+                AmmoType.ROCKETS -> CombatRole.RUSHER in def.roles
                 AmmoType.SHELLS ->
-                    if (CombatRole.GUNNER in def.roles || CombatRole.ARTILLERY in def.roles) w += 10
-                else -> Unit
+                    CombatRole.GUNNER in def.roles || CombatRole.ARTILLERY in def.roles
+                else -> false
             }
+            if (counter) w = w * 3 / 2
             return w
         }
         val decisions = mutableListOf<DirectorDecision>()
@@ -105,11 +111,21 @@ class PrototypeDirector(
                 roll -= weight(def)
                 if (roll < 0) { chosen = def; break }
             }
-            val anchor = anchors[next(anchors.size)]
-            // Roughly one in four director spawns is promoted elite when
-            // the budget can pay the promotion surcharge (half cost).
-            val surcharge = chosen.directorCost / 2
-            val elite = if (next(4) == 0 && remaining >= chosen.directorCost + surcharge) {
+            var anchor = anchors[next(anchors.size)]
+            // Spread a wave across anchors instead of stacking one closet.
+            if (anchors.size > 1) {
+                val used = decisions.map { it.anchor }.toSet()
+                var tries = 0
+                while (anchor in used && used.size < anchors.size && tries < anchors.size) {
+                    anchor = anchors[(anchors.indexOf(anchor) + 1) % anchors.size]
+                    tries++
+                }
+            }
+            // One in five promoted, surcharge 3/4 cost (lane B6: HP x1.5
+            // plus graft was underpriced at cost/2; Bulwark frontal is
+            // ~3x effective HP). decisionCost in DirectorZones mirrors.
+            val surcharge = chosen.directorCost * 3 / 4
+            val elite = if (next(5) == 0 && remaining >= chosen.directorCost + surcharge) {
                 ELITE_GRAFTS[next(ELITE_GRAFTS.size)]
             } else null
             remaining -= chosen.directorCost + if (elite != null) surcharge else 0

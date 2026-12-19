@@ -179,11 +179,38 @@ object DemoCodec {
         )
     }
 
-    /** Encode a single-player demo (version 109 header + quit byte). */
+    /** Encode a single-player demo (version 109 header + quit byte).
+     *  Fails fast on anything the byte format cannot represent
+     *  exactly instead of silently truncating/dropping it: a
+     *  multiplayer header (tics would decode at half count),
+     *  header fields over one byte, a weapon slot over 8, or a
+     *  forward byte of -128 (0x80 is the quit byte at a tic
+     *  boundary, so such a tic can never exist in a demo). */
     fun encode(header: DemoHeader, cmds: List<TicCmd>): ByteArray {
+        require(header.playerCount == 1) {
+            "demo encode is single-player; header has " +
+                "${header.playerCount} players (use encodeDemo, " +
+                "which refuses multiplayer)"
+        }
+        require(header.skill in 1..5) { "demo skill ${header.skill}" }
+        require(header.episode in 0..255 && header.map in 0..255 &&
+            header.deathmatch in 0..255 && header.consolePlayer in 0..255) {
+            "demo header field over one byte: $header"
+        }
+        require(header.version == null || header.version in 100..120) {
+            "demo version ${header.version}"
+        }
+        for (cmd in cmds) {
+            require(cmd.forward != -128) {
+                "forward -128 is the demo quit byte, unencodable"
+            }
+            require(cmd.weaponSlot in 0..8) {
+                "weapon slot ${cmd.weaponSlot} over demo maximum 8"
+            }
+        }
         val out = ByteArray(13 + cmds.size * 4 + 1)
         out[0] = (header.version ?: VERSION_19).toByte()
-        out[1] = (header.skill - 1).coerceIn(0, 4).toByte()
+        out[1] = (header.skill - 1).toByte()
         out[2] = header.episode.toByte()
         out[3] = header.map.toByte()
         out[4] = header.deathmatch.toByte()

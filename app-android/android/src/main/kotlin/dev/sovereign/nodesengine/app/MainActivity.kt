@@ -79,12 +79,25 @@ import kotlin.math.abs
  * SDK there). Laptop/device leg: docs/phase01/ANDROID-LAPTOP-LEG.md.
  */
 
+private val SYSTEM_KEYS = setOf(
+    KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+    KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+    KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+    KeyEvent.KEYCODE_HEADSETHOOK,
+)
+
 private val android.content.Context.dataStore by preferencesDataStore(name = "settings")
 
 class MainActivity : ComponentActivity() {
     private lateinit var host: EngineHost
     private val input = InputState()
     private var audioFocus: AudioFocusHandler? = null
+    @Volatile private var focusGranted: Boolean = false
+    // Serialized settings writer: a fresh IO scope per change let
+    // rapid volume edits land out of order (older write wins).
+    private val settingsScope = CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() +
+            Dispatchers.IO.limitedParallelism(1))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,16 +127,18 @@ class MainActivity : ComponentActivity() {
             am?.memoryClass ?: 512, Runtime.getRuntime().availableProcessors())
         host.onQuit = { finish() }
         host.onSettingsChanged = { settings ->
-            CoroutineScope(Dispatchers.IO).launch {
+            settingsScope.launch {
                 saveDemoSettings(this@MainActivity, settings)
             }
         }
         // M5: audio focus loss pauses audio (not sim); gain resumes.
         audioFocus = AudioFocusHandler(this) { gained ->
+            focusGranted = gained
             host.audioSettings = host.audioSettings.copy(paused = !gained)
         }
-        audioFocus?.request()
-        host.audioSink.start()
+        // Audio sink + focus start only after the baked pack loads
+        // (below): a fatal pack screen must not hold audio focus or
+        // run the writer thread behind an error message.
         var fatal: String? = null
         // Fail-closed baked content from assets (laptop-baked,
         // git-ignored). Failure = fatal screen, never a picker.
@@ -214,6 +229,20 @@ class MainActivity : ComponentActivity() {
                 "scripts/bake-megadoom.sh (catalog) on the laptop."
         }
         loadDemoSettings()
+        if (fatal == null) {
+            focusGranted = audioFocus?.request() == true
+            host.audioSink.start()
+        }
+        // Predictive back (targetSdk 35) bypasses KEYCODE_BACK;
+        // route system back into the same shell BACK action.
+        onBackPressedDispatcher.addCallback(this,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (::host.isInitialized) {
+                        host.onMenuAction(MenuAction.BACK)
+                    }
+                }
+            })
         setContent {
             if (fatal != null) {
                 Box(Modifier.fillMaxSize().background(Color.Black)
@@ -238,24 +267,33 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (::host.isInitialized) {
             host.paused = false
-            audioFocus?.request()
-            host.audioSettings = host.audioSettings.copy(paused = false)
+            // Only unpause audio if focus is actually (re)granted;
+            // the old code unpaused even when another app held it.
+            focusGranted = audioFocus?.request() == true
+            host.audioSettings =
+                host.audioSettings.copy(paused = !focusGranted)
         }
     }
 
     override fun onDestroy() {
         if (::host.isInitialized) { host.shutdownMusic(); host.audioSink.stop() }
         audioFocus?.abandon()
+        settingsScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         super.onDestroy()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (input.onKey(keyCode, true, host)) return true
+        // Volume/media keys belong to the system: InputState
+        // swallows every key, which muted the volume rocker and
+        // fired ANY_KEY menu actions on volume presses.
+        if (keyCode in SYSTEM_KEYS) return super.onKeyDown(keyCode, event)
+        if (::host.isInitialized && input.onKey(keyCode, true, host)) return true
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (input.onKey(keyCode, false, host)) return true
+        if (keyCode in SYSTEM_KEYS) return super.onKeyUp(keyCode, event)
+        if (::host.isInitialized && input.onKey(keyCode, false, host)) return true
         return super.onKeyUp(keyCode, event)
     }
 
@@ -285,7 +323,10 @@ class InputState {
     @Volatile var weaponSlot: Int = 0
     private val keys = mutableSetOf<Int>()
 
-    fun ticCmd(): TicCmd {
+    // Synchronized on `this`: touch/key write on main, ticCmd
+    // consumes on the render thread (stick/lookPad/PadButton are
+    // plain non-volatile core objects).
+    fun ticCmd(): TicCmd = synchronized(this) {
         // Gesture pads feed the same normalized stream.
         if (stick.active) {
             forward = stick.forwardUnits()
@@ -299,7 +340,7 @@ class InputState {
         val cmd = TicCmd(forward, side, turn, buttons)
         turn = 0 // look delta consumed per tic
         weaponSlot = 0
-        return cmd
+        cmd
     }
 
     fun onKey(keyCode: Int, down: Boolean, host: EngineHost): Boolean {
@@ -381,8 +422,16 @@ suspend fun saveDemoSettings(context: android.content.Context, s: DemoSettings) 
 @Composable
 fun DemoScreen(host: EngineHost, input: InputState) {
     var phase by remember { mutableStateOf(host.shell.phase) }
+    // displaySettings is a plain var written by the render-thread
+    // governor, not snapshot state: poll it into state or the
+    // tier/mode readout below never updates after first compose.
+    var mode by remember { mutableStateOf(host.displaySettings.mode) }
     LaunchedEffect(host) {
-        while (true) { phase = host.shell.phase; delay(100) }
+        while (true) {
+            phase = host.shell.phase
+            mode = host.displaySettings.mode
+            delay(250)
+        }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -406,7 +455,7 @@ fun DemoScreen(host: EngineHost, input: InputState) {
         // can be verified on device. Small, translucent,
         // overlay-only; governor mode changes show on recompose.
         Text(
-            "tier=${host.deviceTier} mode=${host.displaySettings.mode}",
+            "tier=${host.deviceTier} mode=$mode",
             color = Color.White.copy(alpha = 0.55f),
             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                 .background(Color.Black.copy(alpha = 0.35f))
@@ -430,16 +479,27 @@ class EngineSurfaceView(
     private var argb = IntArray(0)
     private var paletteLut: IntArray? = null
     private var paletteLutIndex = -1
+    private var paletteLutSource: Palette? = null
     private val paint = Paint()
     private val dstRect = Rect()
 
     init { holder.addCallback(this) }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        // surfaceCreated can re-fire after a destroy whose join
+        // timed out; never run two render threads against one host.
+        if (thread?.isAlive == true) { running = true; return }
         running = true
         thread = thread(name = "engine-render") {
             val governor = FrameGovernor()
             while (running) {
+                if (host.paused) {
+                    // Paused/backgrounded with a live surface: do not
+                    // keep rendering+blitting at full rate (battery/
+                    // thermal). Resume redraws on the next loop.
+                    Thread.sleep(50)
+                    continue
+                }
                 val frameStart = System.nanoTime()
                 host.advance(frameStart) { input.ticCmd() }
                 val (fb, paletteIndex) = host.renderFrame()
@@ -448,7 +508,7 @@ class EngineSurfaceView(
                 // lockCanvas() blocks on the buffer queue/vsync; folding
                 // that wait into frameMs downgraded modes for waiting,
                 // not for work.
-                val workMs = (System.nanoTime() - frameStart) / 1_000_000.0
+                var workMs = (System.nanoTime() - frameStart) / 1_000_000.0
                 val canvas: Canvas? = holder.lockCanvas()
                 if (canvas != null) {
                     try {
@@ -466,7 +526,14 @@ class EngineSurfaceView(
                         }
                         dstRect.set(rect.left, rect.top,
                             rect.left + rect.width, rect.top + rect.height)
+                        // The scaled drawBitmap is the priciest host
+                        // step on BLU-class hardware and was excluded
+                        // from the governor, so it could never shed
+                        // load for presentation cost. Time it (but
+                        // still exclude the lockCanvas vsync wait).
+                        val drawStart = System.nanoTime()
                         bitmap?.let { canvas.drawBitmap(it, null, dstRect, paint) }
+                        workMs += (System.nanoTime() - drawStart) / 1_000_000.0
                     } finally {
                         holder.unlockCanvasAndPost(canvas)
                     }
@@ -494,8 +561,12 @@ class EngineSurfaceView(
         val palette: Palette? = palettes?.getOrNull(paletteIndex) ?: palettes?.firstOrNull()
         // Precomputed 256-entry ARGB LUT per palette shift: no
         // per-pixel Color.rgb() calls on low-end CPUs.
-        if (paletteLut == null || paletteLutIndex != paletteIndex) {
+        // Key by palette identity too: a MegaDooM pack switch can
+        // land on the same shift index with different colors.
+        if (paletteLut == null || paletteLutIndex != paletteIndex ||
+            paletteLutSource !== palette) {
             paletteLutIndex = paletteIndex
+            paletteLutSource = palette
             paletteLut = IntArray(256) { index ->
                 if (palette == null) {
                     (0xFF shl 24) or (index shl 16) or (index shl 8) or index
@@ -534,7 +605,10 @@ class GesturePadView(
     private var stickPointer = -1
     private var lookPointer = -1
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+        synchronized(input) { onTouchEventLocked(event) }
+
+    private fun onTouchEventLocked(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
@@ -587,11 +661,14 @@ fun TouchOverlay(input: InputState, host: EngineHost) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            PressButton("FIRE", input.fireButton)
-            PressButton("USE", input.useButton)
+            PressButton("FIRE", input.fireButton, input)
+            PressButton("USE", input.useButton, input)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OverlayChip("WEAPON") { input.weaponSlot = (input.weaponSlot % 9) + 1 }
+                OverlayChip("WEAPON") { input.weaponSlot = (input.weaponSlot % 7) + 1 }
                 OverlayChip("MAP") { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }
+                // Touch-only users had no way to pause/save/quit
+                // mid-game: menu taps are disabled while PLAYING.
+                OverlayChip("PAUSE") { host.onMenuAction(MenuAction.PAUSE) }
             }
         }
         Text(
@@ -604,7 +681,7 @@ fun TouchOverlay(input: InputState, host: EngineHost) {
 @Composable
 fun OverlayChip(label: String, onTap: () -> Unit) {
     Box(
-        Modifier.size(width = 72.dp, height = 40.dp)
+        Modifier.size(width = 72.dp, height = 48.dp)
             .background(Color.Black.copy(alpha = 0.35f))
             .pointerInput(label) { detectTapGestures { onTap() } },
         contentAlignment = Alignment.Center,
@@ -612,15 +689,15 @@ fun OverlayChip(label: String, onTap: () -> Unit) {
 }
 
 @Composable
-fun PressButton(label: String, button: PadButton) {
+fun PressButton(label: String, button: PadButton, input: InputState) {
     Box(
         Modifier.size(width = 84.dp, height = 52.dp)
             .background(Color.Black.copy(alpha = 0.35f))
             .pointerInput(button) {
                 detectTapGestures(onPress = {
-                    button.onDown()
+                    synchronized(input) { button.onDown() }
                     tryAwaitRelease()
-                    button.onUp()
+                    synchronized(input) { button.onUp() }
                 })
             },
         contentAlignment = Alignment.Center,

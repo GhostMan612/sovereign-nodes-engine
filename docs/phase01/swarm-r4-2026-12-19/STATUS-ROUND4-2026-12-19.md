@@ -1,41 +1,45 @@
-# UltraDooM / Sovereign Nodes Engine — Status (Round 4, lanes in-flight)
+# UltraDooM / Sovereign Nodes Engine — Status (Round 4, integrated)
 
-Date: 2026-12-19 (CST). Lane 11 (docs), Round 4. Supersedes the
-Round-3 status (`../swarm-r3-2026-12-19/STATUS-ROUND3-2026-12-19.md`,
-base `db570da` — its §5 integrator outcome is the record for R3).
-Suggested repo home: `docs/phase01/swarm-r4-2026-12-19/`; integrator
-places it. Clean-room Route B: no Doom source consulted, no
-WAD/music/pack payload in any deliverable, no BYO/import/SAF.
+Date: 2026-12-19 (CST). Lane 11 (docs), Round 4; brought to
+integrated truth post-R4 (swarm-b lane08): head `0d7dac1`, the QA
+record commit naming R4 integration `c33d42b`, suite 453/453.
+Supersedes the Round-3 status
+(`../swarm-r3-2026-12-19/STATUS-ROUND3-2026-12-19.md`, base
+`db570da` — its §5 integrator outcome is the record for R3).
+Clean-room Route B: no Doom source consulted, no WAD/music/pack
+payload in any deliverable, no BYO/import/SAF.
 
 Labels: **VERIFIED** = read/run directly this lane · **ASSUMED** =
-parent/R3-record supplied, not re-run here · **UNTESTED** = not
-claimed · **IN-FLIGHT** = Round-4 lane work not yet integrated or
-known to this lane; no result is claimed for it.
+parent/R4-record supplied, not re-run here · **UNTESTED** = not
+claimed. R4 lane results below are the integrator/QA record (§5,
+`docs/qa/runs/2026-12-19_swarm-r4.json`), not re-run by this docs
+lane.
 
-## 1. Headline state at Round-4 base
+## 1. Headline state at Round-4 head (`0d7dac1`)
 
 | Item | State | Label / evidence |
 |---|---|---|
-| PR | **#11 draft, unmerged**, head **`463fecd`** (swarm-r3 integration, 41 files) | VERIFIED — `git log`/`show --stat` on read-only clone this lane |
+| PR | **#11 draft, unmerged**, head **`0d7dac1`** (QA record naming R4 integration `c33d42b`, 61 files; base `463fecd`) | VERIFIED — `git log`/`show --stat` on read-only clone this lane |
 | CI | **None** — merge blocked under standing green-CI rule; no-CI exception not granted for #11 | ASSUMED — memory/R3 record; verify live before any merge claim |
-| JVM suite | **422/422** at `463fecd` (408 core+vanilla+ext + 14 tools-wad, 0 skipped; base 342 + 80) | ASSUMED — R3 QA JSON + status §5 read this lane; this docs lane re-ran nothing |
-| E1M1 anchor | tic 1244, HP 100, kills 5/17, hash `5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8`, replay match | ASSUMED — R3 QA JSON read this lane |
+| JVM suite | **453/453** at `c33d42b` (438 core/vanilla/ext + 15 tools-wad, 0 skipped; base 422 + 31). Python: qa tools 20/20, corpus-oracle 36/36, megadoom catalog 7/7 | ASSUMED — R4 QA JSON + §5 read this lane; this docs lane re-ran nothing |
+| E1M1 anchor | tic 1244, HP 100, kills 5/17, hash `5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8`, replay match, unchanged through R4 | ASSUMED — R4 QA JSON read this lane |
 | D5 FULL | **10823 parked**; lever family exhausted, 0 strict survivors | ASSUMED — parent-supplied + R3 record; resumes only on Glenn's word or new corpus |
-| Corpus | **0/8 — demo-sync NOT claimed.** MAP22 footer-bearing, blocked on `map22fix.wad`; oracle port not executed; corpus-oracle Python 26/26, manifest gated 0/8 | ASSUMED — R3 QA JSON read this lane; oracle execution UNTESTED |
-| ArenaPad | Production caller wired R3, fail-closed, `declaredPads` empty; Dwango5 txt unhashed (gate rc1), GothicDM arena map was TBD (gate rc1) | VERIFIED — `ArenaPadProduction.kt` header + R3 status §5 read; host transit/checkpoint UNTESTED |
-| GothicDM host | **Glenn default applied R4: host = MAP24** (not MAP22). Still gate-denied until author txt captured + hashed bake-side and pad declared | Decision recorded here; wiring IN-FLIGHT / not claimed |
-| StitchMask | Automap wiring E1M4+E1M5 and E1M6+E1M7 (shared `forCluster` factory) landed R3 | ASSUMED — R3 status §5; device readability UNTESTED |
-| Music | Boss host feed read-only + sovereign OGG seam landed R3; Deck A/MediaPlayer-first stands | ASSUMED — R3 record; Android/device UNTESTED |
-| MegaDooM | Baked-pack catalog core contract landed R3, "LOAD WAD" renamed MEGADOOM; EngineHost catalog screen + multi-pack bake still owed | ASSUMED — R3 status §5 |
-| BYO branch | Pre-existing public-flavor BYO/SAF import path still present at `463fecd`, untouched by R3. **Glenn default applied R4: remove the branch** (not flavor-split-and-keep) | ASSUMED — R3 QA `decisions_new`; removal IN-FLIGHT / not claimed done |
-| Harness | v0.4 candidate copied to canonical `~/workspace/swarm-harness` R3 (manifest sha256 OK, 32/32) | ASSUMED — R3 status §5; real-swarm run is R4's trial, IN-FLIGHT |
+| Corpus | **0/8 — demo-sync NOT claimed.** MAP22 footer-bearing, blocked on `map22fix.wad`; R4 oracle harness landed, no oracle binary installed/executed; corpus-oracle Python 36/36, manifest entries=8 gated=0 | ASSUMED — R4 QA JSON read this lane; oracle execution UNTESTED |
+| ArenaPad | Production caller wired R3, fail-closed, `declaredPads` empty; catalogue 3 pads (Dwango5, GothicDM, Brit11), all gate-denied — author txts unhashed | ASSUMED — R4 QA JSON + §5; host transit/checkpoint UNTESTED |
+| GothicDM host | **Host = MAP24 landed R4** (Glenn default; not MAP22), **double fail-closed**: arena still TBD + txt unhashed — hashing the txt alone does not open the gate | ASSUMED — R4 QA `gothicdm_gate` read this lane |
+| StitchMask | Automap wiring E1M4–E1M7 landed R3; E1M8/E1M9 singletons landed R4 | ASSUMED — R4 §5; device readability UNTESTED |
+| Music | Boss host feed + OGG seam R3; sovereign OGG floor/residue/IMDCT stage landed R4; Deck A/MediaPlayer-first stands | ASSUMED — R4 §5; Android/device UNTESTED, full decode not claimed |
+| MegaDooM | Catalog core R3; EngineHost catalog screen + multi-pack bake landed R4 (catalog authoritative when present, no picker surface) | ASSUMED — R4 §5; device UNTESTED |
+| BYO branch | **Removed R4** (Glenn default, not flavor-split-and-keep), grep-verified: no SAF/picker/import surface in production sources; `NoByoSafTest` guards it; unconditional personal boot | ASSUMED — R4 QA `byo_branch` read this lane |
+| Harness | v0.4 canonical since R3 (manifest sha256 OK, 32/32); R4 ran 11 lanes to integration — live-emit trial result not separately claimed in R4 QA | ASSUMED — R3 §5 + R4 QA; harness metrics UNTESTED here |
 | Android compile/APK/device | **UNTESTED — no SDK on VM, not claimed.** Laptop Freedoom bake → `assemblePersonalDebug` → BLU B160V + Moto G acceptance, then official-WAD bake | UNTESTED |
 | Payload hygiene | Personal baked pack only, straight to menu, **no BYO/import/SAF** (Glenn, 15 Dec); no WAD/music/pack in git | ASSUMED — integrator greps diff per checklist |
-| Round-4 lanes | **IN-FLIGHT.** Results, suite delta, and lane roster are not known to this lane and are not claimed here; integrator fills §5 | IN-FLIGHT |
+| Round-4 lanes | **All 11 integrated, none skipped** (roster + conflicts in §5); QA filed `docs/qa/runs/2026-12-19_swarm-r4.json`, status pass, no flag tripped | ASSUMED — R4 QA JSON read this lane |
+| UD01 | Generator/validator/audit/walk source landed R4 at `docs/ultradoom-first-level/`, no WAD in git; regenerated-BSP divergence + Glenn playtest owed before any bake | ASSUMED — R4 QA `decisions_new` |
 
 Milestones M0–M12 built on PR #11. Master plan draft PR #13
 (ASSUMED, memory — verify live). UD01 "Cold Open" built, Glenn
-playtest owed. Any earlier on-device load predates `463fecd` and is
+playtest owed. Any earlier on-device load predates `0d7dac1` and is
 **not** device proof for this head.
 
 ## 2. Locked decisions (do not re-litigate)
@@ -65,7 +69,7 @@ which remain Glenn's calls.
 ## 3. Gaps / honest limits (round-4 view)
 
 1. **Device leg is still the binding constraint.** Nothing Android
-   is proven at `463fecd`: compile, APK, BLU smooth/RETRO governor,
+   is proven at `0d7dac1`: compile, APK, BLU smooth/RETRO governor,
    Op1 pack load, MediaPlayer loop/focus, SNSV save/kill/load, seam
    ride, ArenaPad transit, automap readability. JVM green is not
    device proof. First laptop compile errors are data; record
@@ -74,16 +78,17 @@ which remain Glenn's calls.
    MAP22 demo blocked on `map22fix.wad`. Demo-sync unclaimed until
    oracle-gated > 0; denominator never silently shrinks (an excluded
    MAP22 means the claim reads 7/7, never 8/8).
-3. **ArenaPad pads still ship nothing:** `declaredPads` empty,
-   Dwango5 + GothicDM (now MAP24-hosted) both gate-denied until
-   verbatim author txts are captured + hashed bake-side. Fail-closed
-   is correct behaviour, not a bug to route around.
-4. **BYO branch removal is decided, not done** (as of this lane):
-   until the removing lane integrates, the public-flavor import path
-   exists at head. Integrator verifies removal by grep, and that no
-   personal-build path depended on it.
-5. **MegaDooM surface incomplete:** catalog core only; EngineHost
-   catalog screen + multi-pack bake owed.
+3. **ArenaPad pads still ship nothing:** `declaredPads` empty;
+   Dwango5, GothicDM (MAP24 host, arena TBD — double fail-closed)
+   and Brit11 all gate-denied until verbatim author txts are
+   captured + hashed bake-side (and GothicDM arena picked).
+   Fail-closed is correct behaviour, not a bug to route around.
+4. **BYO branch removal is done** (R4, grep-verified,
+   `NoByoSafTest`); remaining risk is only regression — any new
+   SAF/picker/import surface is a defect, not a feature.
+5. **MegaDooM surface landed R4** (catalog screen + multi-pack
+   bake) but is device-untested; catalog boot authority proven
+   only on JVM.
 6. **Save compat:** SNSV v14 landed R2; v1..v11 fixture decode still
    untested (v12 fixture exists). compatLevel+settings scope adopted
    as a choose-best default (see queue Q22), not yet proven on device.
@@ -91,13 +96,14 @@ which remain Glenn's calls.
    tuning, trial-door flavour ×3 + health floor, Dwango5 wave count
    at Op9 arrival, SVUL frame B/rotations/palette, Mephisto bake
    proof (0 exit lines — never invent exit).
-8. **Harness v0.4** unproven in a real swarm until R4 runs on it.
+8. **Harness v0.4**: R4 integrated 11 lanes, but no live-emit
+   harness metric is recorded in R4 QA — trial verdict unclaimed.
 9. **Glenn playtest owed:** UD01 pistol-start skill 4.
 10. License undecided (MPL-2.0 recommended, not applied), CI none,
     release signing undecided, splash © holder unconfirmed. PR #11
     therefore stays draft/unmerged.
 
-## 4. Round-4 integration checklist (for the integrator)
+## 4. Round-4 integration checklist (completed — record)
 
 - [x] Record base SHA actually integrated onto (expect `463fecd`).
 - [x] Full JVM suite green; report count delta vs 422, name any test edits.
@@ -119,8 +125,8 @@ which remain Glenn's calls.
 - [x] Decision queue updated: rulings applied, new calls appended,
       none silently dropped; choose-best defaults that shipped are
       marked shipped, not re-asked.
-- [x] §5 below filled with actual lane results — replace every
-      IN-FLIGHT marker, claim nothing a lane did not prove.
+- [x] §5 below filled with actual lane results — every
+      pre-integration marker replaced, nothing claimed unproven.
 - [x] Rollback = revert the round-4 integration commit (one commit).
 - [x] **Hard-stop rule:** if any exec trips an execution-risk flag,
       stop that action cleanly — no retry, no route-around, no same

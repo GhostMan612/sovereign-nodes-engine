@@ -4,6 +4,7 @@ import dev.sovereign.nodesengine.core.AmmoType
 import dev.sovereign.nodesengine.core.BoomGeneralized
 import dev.sovereign.nodesengine.core.BoomSectorSpecial
 import dev.sovereign.nodesengine.core.CompatLevel
+import dev.sovereign.nodesengine.core.Id24Things
 import dev.sovereign.nodesengine.core.boomFeaturesActive
 import dev.sovereign.nodesengine.core.AttackKind
 import dev.sovereign.nodesengine.core.CampaignSettings
@@ -345,6 +346,7 @@ class Simulator(
         var eliteGraft: String? = null
         /** Second graft (NG+2 named elites); null otherwise. */
         var eliteGraft2: String? = null
+        var eliteSummons: Int = 0 // Summoner graft lifetime cap (lane B6)
         fun hasGraft(graft: String): Boolean =
             eliteGraft == graft || eliteGraft2 == graft
         var splitDone: Boolean = false
@@ -495,16 +497,17 @@ class Simulator(
                 boomStatePresent = true
                 continue
             }
-            if (id24Active && thing.type in 36864..36917) id24StatePresent = true
+            val thingType = if (id24Active) Id24Things.canonical(thing.type) else thing.type
+            if (id24Active && thingType in 36864..36917) id24StatePresent = true
             if (sovereignActive && thing.type in 3101..3109) sovereignStatePresent = true
             if (thing.flags and 0x10 != 0) continue // not in single player
             val skillBit = when (skill) { 1, 2 -> 0x01; 3 -> 0x02; else -> 0x04 }
             if (!(thing.flags and skillBit != 0 || thing.flags and 0x07 == 0)) continue
-            val def = registries.things[ThingId(thing.type)]
-            val radius = def?.radius ?: solidRadius(thing.type)
+            val def = registries.things[ThingId(thingType)]
+            val radius = def?.radius ?: solidRadius(thingType)
             val state = ThingState(
                 nextThingId++, thing.x shl 16, thing.y shl 16, thing.angle,
-                thing.type, thing.flags, radius,
+                thingType, thing.flags, radius,
                 solid = def?.solid == true || def?.monster == true || (def == null && radius > 0),
                 definition = def,
             )
@@ -2775,6 +2778,42 @@ class Simulator(
         fun opt(size: Int, expected: Int) = size == 0 || size == expected
         val parsedZoneState = if (snap.zoneDirectorState.isEmpty()) null
             else parseZoneDirectorState(snap.zoneDirectorState) ?: return false
+        // Replay the recorded zone inputs BEFORE mutating: a
+        // crafted budget/seed/input set that parses but fails
+        // director validation must be a clean false with the
+        // target untouched, not a half-restored sim.
+        val preparedZoneDirector = parsedZoneState?.let {
+            prepareZoneDirector(it) ?: return false
+        }
+        // Identity/shape invariants a real snapshot always holds;
+        // silently repairing them (dropping key kinds, clamping
+        // phase to IDLE, filtering sound sectors, duplicate thing
+        // ids sharing target/projHit lookups) would restore a
+        // different game than the bytes describe.
+        val thingIds = snap.things.map { it.id }
+        if (thingIds.size != thingIds.toSet().size ||
+            snap.nextThingId < 0 ||
+            (thingIds.isNotEmpty() && snap.nextThingId <= thingIds.max()) ||
+            snap.things.any { it.phase !in ThingPhase.entries.indices } ||
+            // Out-of-range radius defeats the melee-range early-out
+            // in moveMonsterToward (negative, or radius+24 overflow
+            // at Int.MAX_VALUE) and divides by distUnits == 0.
+            // Legit radii are <=128 map units; cap generously.
+            snap.things.any { it.radius !in 0..8192 } ||
+            snap.keyKinds.any { entry ->
+                val parts = entry.split(":")
+                parts.size != 2 ||
+                    KeyColor.entries.none { it.name == parts[0] } ||
+                    KeyKind.entries.none { it.name == parts[1] }
+            } ||
+            snap.d5r13SoundSectors.any { it !in sectors.indices } ||
+            snap.stairsDirection.keys.any { it !in lineSpecials.indices } ||
+            (snap.moverExtra.size == snap.movers.size * 3 &&
+                snap.movers.indices.any { i ->
+                    val paired = snap.moverExtra[i * 3 + 2]
+                    paired != -1 && paired !in sectors.indices
+                })
+        ) return false
         val nThings = snap.things.size
         if (snap.sectorFloorRaw.size != sectors.size ||
             snap.sectorCeilRaw.size != sectors.size ||
@@ -3044,7 +3083,8 @@ class Simulator(
         if (snap.sovereignThings.any { it != 0 }) sovereignStatePresent = true
         lastPlayerSector = playerSector
         if (parsedZoneState != null) {
-            if (!restoreZoneDirectorState(parsedZoneState)) return false
+            restoreZoneDirectorState(
+                parsedZoneState, preparedZoneDirector!!)
         } else {
             // Pre-v14 / inert save: any armed director from this fresh
             // sim is discarded; zones re-arm dormant on next trigger
@@ -3697,8 +3737,12 @@ class Simulator(
             }
             }
         }
-        // Summoner elite graft: periodic Lost Soul (capped, deterministic).
-        if (thing.hasGraft("Summoner") && tic % 175 == 0 && thing.targetId == -2) {
+        // Summoner elite graft: periodic Lost Soul, lifetime-capped
+        // (was uncapped: ~12 free Lost Souls/min off-ledger).
+        if (thing.hasGraft("Summoner") && tic % 175 == 0 && thing.targetId == -2 &&
+            thing.eliteSummons < 4
+        ) {
+            thing.eliteSummons++
             spawnMonster(3006, thing.xRaw, thing.yRaw, elite = null, split = true)
         }
         // M6 active sound: deterministic stagger (~every 8s per
@@ -4119,7 +4163,9 @@ class Simulator(
             chaseStats.holdAfterSum += thing.moveCount
             if (!moved && desired >= 0) thing.angleDegrees = desired * 45
         } else {
-            if (distUnits <= (thing.radius + 24)) return false
+            if (distUnits <= 0 || distUnits <= (thing.radius + 24)) {
+                return false
+            }
             // Legacy continuous scaling for extension content.
             var speedRaw = def.speed * 22937 // ~0.35 * 65536
             if (thing.hasGraft("Frenzied")) speedRaw = speedRaw * 3 / 2
@@ -5799,6 +5845,7 @@ class Simulator(
             derivedZoneSeed(chapter), namedEliteName = eliteName,
             ngPlusTier = ngTier,
             hellEscalates = settings.hellEscalates,
+            placedCost = placedMonsterCosts.sum(), skill = skill,
         )
 
     private fun derivedZoneSeed(chapter: Int = chapterIndex): Long =
@@ -5824,7 +5871,8 @@ class Simulator(
         val power = DirectorMath.powerScore(
             health, armor, ownedWeapons.size, ammo, backpack)
         zoneBudgetPoints = DirectorFairness.budgetPoints(
-            power, placedMonsterCosts, overlay.totalBudgetPoints)
+            power, placedMonsterCosts, overlay.totalBudgetPoints,
+            skill = skill, ngPlusTier = overlay.ngPlusTier)
         zoneSeedUsed = overlay.seed ?: derivedZoneSeed()
         zoneDominantAmmo = ammo.entries
             .filter { it.key != AmmoType.NONE }
@@ -6246,11 +6294,15 @@ class Simulator(
     }
 
     /** Rebuild reducer by replaying recorded inputs (events
-     *  discarded: things/pending come from the snapshot itself). */
-    private fun restoreZoneDirectorState(parsed: ParsedZoneState): Boolean {
-        if (!directorActive) return false
+     *  discarded: things/pending come from the snapshot itself).
+     *  Pure: called during restore validation, before any sim
+     *  state mutates, so a validation failure is a clean false. */
+    private fun prepareZoneDirector(
+        parsed: ParsedZoneState,
+    ): DormantZoneDirector? {
+        if (!directorActive) return null
         val overlay = parsed.overlay
-        if (overlay.fingerprint() != parsed.fingerprint) return false
+        if (overlay.fingerprint() != parsed.fingerprint) return null
         val config = ZoneDirectorConfig(
             profile = profile, mode = settings.mode, seed = parsed.seed,
             chapterIndex = parsed.chapter,
@@ -6262,8 +6314,19 @@ class Simulator(
             globalMaxConcurrent = overlay.globalMaxConcurrent,
             directorVersion = overlay.directorVersion,
         )
-        val (director, _) = DormantZoneDirector.replay(config, parsed.inputs)
-        if (!director.enabled) return false
+        val director = try {
+            DormantZoneDirector.replay(config, parsed.inputs).first
+        } catch (e: Exception) {
+            return null
+        }
+        return director.takeIf { it.enabled }
+    }
+
+    private fun restoreZoneDirectorState(
+        parsed: ParsedZoneState,
+        director: DormantZoneDirector,
+    ) {
+        val overlay = parsed.overlay
         zoneDirector = director
         zoneArmed = true; zoneLegacyMode = false
         zoneOverlayUsed = overlay
@@ -6286,7 +6349,6 @@ class Simulator(
         directorExitCarry = parsed.exitCarry
         zoneExitFed = parsed.exitFed
         for (thing in things) thing.eliteGraft2 = parsed.graft2[thing.id]
-        return true
     }
 
     private fun solidRadius(type: Int): Int {

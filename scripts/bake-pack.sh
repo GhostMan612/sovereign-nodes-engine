@@ -20,6 +20,10 @@
 #          as music-<lump>.ogg role=music; personal only, never git
 # No BYO at runtime: pack is baked in, personal build fails closed.
 # Pack bytes are git-ignored; never commit or share the baked APK.
+# tools-wad runner: SNE_TOOLS_WAD_RUNNER=gradle (default, laptop)
+# or =headless (scripts/tools-wad-headless.sh: local JDK+kotlinc,
+# no Gradle download/network). Either way argv is built as an
+# array here; the gradle path %q-quotes each arg into --args.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -67,7 +71,21 @@ for w in "${WADS[@]}"; do
   case "$w" in /*) ABS+=("$w");; *) ABS+=("$ROOT/$w");; esac
 done
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-command -v java >/dev/null || { echo "java not found: bake needs JDK 21 (tools-wad walk)" >&2; exit 1; }
+TOOLS_WAD_RUNNER=${SNE_TOOLS_WAD_RUNNER:-gradle}
+case "$TOOLS_WAD_RUNNER" in gradle|headless) ;; *)
+  echo "SNE_TOOLS_WAD_RUNNER must be gradle|headless: $TOOLS_WAD_RUNNER" >&2; exit 1;; esac
+run_tools_wad() {
+  if [ "$TOOLS_WAD_RUNNER" = headless ]; then
+    scripts/tools-wad-headless.sh "$@"
+  else
+    local joined="" arg quoted
+    for arg in "$@"; do printf -v quoted '%q' "$arg"; joined="$joined $quoted"; done
+    ./gradlew :tools-wad:run --args="${joined# }"
+  fi
+}
+if [ "$TOOLS_WAD_RUNNER" = gradle ]; then
+  command -v java >/dev/null || { echo "java not found: bake needs JDK 21 (tools-wad walk), or SNE_TOOLS_WAD_RUNNER=headless" >&2; exit 1; }
+fi
 # ArenaPad permission gate (Round3; txt capture Round5): declared
 # pads must pass permissionGate for the personal build WITH their
 # verbatim author txt captured + hashed present at bake, or the
@@ -88,7 +106,7 @@ fi
 if [ -n "$PADS" ]; then
   PAD_ARGS=$(printf '%s' "$PADS" | tr ',' ' ')
   case "$PAD_ARGS" in *[!a-z0-9\ -]*) echo "bad --pads list: $PADS" >&2; exit 1;; esac
-  GATE_ARGS="arenapad-gate personal"
+  GATE_ARR=(arenapad-gate personal)
   for spec in "${PAD_TXT_SPECS[@]}"; do
     case "$spec" in *=*) ;; *) echo "bad --pad-txt (want padId=path): $spec" >&2; exit 1;; esac
     pid=${spec%%=*}; ppath=${spec#*=}
@@ -102,11 +120,10 @@ if [ -n "$PADS" ]; then
     case "$ppath" in /*) ;; *) ppath="$ROOT/$ppath";; esac  # relative = repo-root, like WADs
     spec="$pid=$ppath"
     PAD_TXT_IDS+=("$pid"); PAD_TXT_PATHS+=("$ppath")
-    # tools-wad parses --pad-txt <spec> as two tokens; quote the spec.
-    printf -v QUOTED '%q' "$spec"
-    GATE_ARGS="$GATE_ARGS --pad-txt $QUOTED"
+    GATE_ARR+=(--pad-txt "$spec")
   done
-  GATE_OUT=$(./gradlew :tools-wad:run --args="$GATE_ARGS $PAD_ARGS") || {
+  read -ra PAD_ID_ARR <<< "$PAD_ARGS"
+  GATE_OUT=$(run_tools_wad "${GATE_ARR[@]}" "${PAD_ID_ARR[@]}") || {
     echo "$GATE_OUT" >&2
     echo "ArenaPad gate denied pads=$PADS; bake aborted, nothing copied" >&2; exit 1; }
   echo "$GATE_OUT" | grep -E '^(pad-txt |arenapad-gate )' || true
@@ -140,8 +157,7 @@ TMP=$(mktemp -d "${TMPDIR:-$ROOT/.bake-tmp}.XXXXXX" 2>/dev/null || mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 # Attract is recorded against the MERGED pack, replay-gated.
 JOINED=$(IFS=+; echo "${ABS[*]}")
-printf -v ARGS 'walk %q %q %q %q' "$JOINED" "$MAP" "$SCRIPT" "$TMP"
-./gradlew :tools-wad:run --args="$ARGS" | tee "$TMP/walk.log"
+run_tools_wad walk "$JOINED" "$MAP" "$SCRIPT" "$TMP" | tee "$TMP/walk.log"
 grep -q "match=true" "$TMP/walk.log"
 mkdir -p "$OUT"
 # Clear any previous bake first: a stale PWAD from an older pack

@@ -64,7 +64,7 @@ data class DormantZone(
     val sectorTags: Set<Int> = emptySet(),
     val killFractionPermille: Int = 0,
     val activateAtTic: Long = Long.MAX_VALUE,
-    val maxConcurrent: Int = 12,
+    val maxConcurrent: Int = 6, // DirectorFairness.ZONE_MAX_CONCURRENT (lane B6)
     val waveFractionPermille: Int = 500,
     val cooldownTics: Long = 0,
 )
@@ -136,7 +136,7 @@ data class ZoneDirectorConfig(
     val hellEscalates: Boolean = false,
     val dominantAmmo: AmmoType = AmmoType.NONE,
     val ngPlusTier: Int = 0,
-    val globalMaxConcurrent: Int = 12,
+    val globalMaxConcurrent: Int = 10, // DirectorFairness.GLOBAL_MAX_CONCURRENT (lane B6)
     val directorVersion: Int = 1,
 )
 
@@ -151,13 +151,46 @@ data class ZoneDirectorConfig(
  * Caps are validation-enforced (fail closed), not advisory.
  */
 object DirectorFairness {
-    const val GLOBAL_MAX_CONCURRENT = 12
-    const val ZONE_MAX_CONCURRENT = 8
-    const val WAVE_FRACTION_PERMILLE = 650
-    const val COOLDOWN_TICS = 105L // 3 s at 35 tics/s
+    // Lane B6 balance sim (swarm-b/lane06-director/REPORT.md): fewer,
+    // bigger waves with real breathing room; tighter concurrency.
+    const val GLOBAL_MAX_CONCURRENT = 10
+    const val ZONE_MAX_CONCURRENT = 6
+    const val WAVE_FRACTION_PERMILLE = 700
+    const val COOLDOWN_TICS = 210L // 6 s at 35 tics/s
     const val TELEGRAPH_TICS = 35 // 1 s warning before any spawn lands
     const val TIMED_ZONE_TIC = 3150L // 90 s anti-camping pressure
     const val KILL_FRACTION_PERMILLE = 500
+    const val MIN_TRANCHE = 35 // a wave is a wave, not one Imp
+    const val MIN_ZONE_ALLOCATION = 20 // below this a zone is dust; fold it
+    const val MAX_AREA_ZONES = 3
+    const val MERCY_PERMILLE = 500
+    const val CARRY_CAP = 100
+    const val NAMED_MIN_PLACED_COST = 300
+
+    /** Director pressure by skill (was: skill-blind). Skill 5 already
+     *  has fast/respawn placed monsters, so only +15% budget. */
+    fun skillPermille(skill: Int): Int = when (skill) {
+        1 -> 500; 2 -> 700; 3 -> 850; 5 -> 1150; else -> 1000
+    }
+
+    /** Named-elite base-cost cap. Was: highest era-legal cost, i.e. an
+     *  off-budget Cyberdemon on every map incl. E1/tiny/skill 1
+     *  (shadow up to 11.5x placed threat in sim). Chapter cap, shadow
+     *  <= ~0.6x placed, Cyberdemon only on slaughter-scale maps
+     *  (placed >= 4000), halved on skill 2, none on skill 1/tiny. */
+    fun namedEliteCap(chapterIndex: Int, placedCost: Int, skill: Int): Int {
+        if (placedCost < NAMED_MIN_PLACED_COST || skill <= 1) return 0
+        var cap = when {
+            chapterIndex >= 10 -> 240
+            chapterIndex >= 8 -> 240
+            chapterIndex >= 6 -> 220
+            else -> 130
+        }
+        if (placedCost >= 4000) cap = maxOf(cap, placedCost / 8)
+        cap = minOf(cap, placedCost * 6 / 25, 600)
+        if (skill == 2) cap /= 2
+        return cap
+    }
 
     /**
      * Map budget frozen at arm time (after carryover, before tic 1
@@ -172,14 +205,21 @@ object DirectorFairness {
     fun budgetPoints(
         power: PlayerPowerScore, placedMonsterCosts: List<Int>,
         authoredPoints: Int?,
+        skill: Int = 4, ngPlusTier: Int = 0,
     ): Int {
         if (authoredPoints != null) return maxOf(0, authoredPoints)
         val placed = placedMonsterCosts.sum()
         if (placed <= 0) return 0
         val deficit = DirectorBudget.compute(
             power, DirectorMath.baselineThreat(placedMonsterCosts)).points
-        val brutal = maxOf(deficit * 5 / 4, placed / 8)
-        return minOf(brutal, placed * 2 + 100)
+        // Floor placed/8 keeps pressure on authored maps, halved for a
+        // pistol-start-power player (power < 100) the map was authored
+        // for. Cap placed*2/3: was 2*placed+100 (2.77x on tiny maps).
+        val floor = if (power.value < 100) placed / 16 else placed / 8
+        val brutal = minOf(maxOf(deficit, floor), placed * 2 / 3)
+        val skilled = brutal * skillPermille(skill) / 1000
+        // NG+ was budget-flat (elite HP/graft only): +15%/tier, cap 3.
+        return skilled * (100 + 15 * minOf(3, maxOf(0, ngPlusTier))) / 100
     }
 }
 
@@ -258,6 +298,8 @@ fun autoZoneOverlay(
     namedEliteName: String? = null,
     ngPlusTier: Int = 0,
     hellEscalates: Boolean = false,
+    placedCost: Int = 0,
+    skill: Int = 4,
 ): ZoneDirectorOverlay {
     if (anchors.isEmpty()) return ZoneDirectorOverlay(emptyList(), ngPlusTier = ngPlusTier)
     fun zoneAnchors(list: List<SpawnAnchor>) =
@@ -276,16 +318,24 @@ fun autoZoneOverlay(
     )
     val zones = mutableListOf<DormantZone>()
     val tags = anchors.map { it.sectorTag }.filter { it != 0 }.distinct().sorted()
-    for (tag in tags) {
+    // Cap area zones (lane B6): one zone per tagged sector fragmented
+    // the budget into dust allocations (< cheapest monster) on
+    // many-tag maps. Extra tags merge into the capped groups.
+    val groups = if (tags.isEmpty()) emptyList() else {
+        val per = (tags.size + DirectorFairness.MAX_AREA_ZONES - 1) /
+            DirectorFairness.MAX_AREA_ZONES
+        tags.chunked(per)
+    }
+    for (group in groups) {
         zones += brutal(
-            "area-$tag", 300 / maxOf(1, tags.size),
+            "area-" + group.joinToString("-"), 200 / maxOf(1, groups.size),
             ZoneActivation.AREA_ENTERED,
-            anchors.filter { it.sectorTag == tag }, tags = setOf(tag),
+            anchors.filter { it.sectorTag in group }, tags = group.toSet(),
         )
     }
-    zones += brutal("key", 300, ZoneActivation.KEY_ACQUIRED, anchors)
+    zones += brutal("key", 350, ZoneActivation.KEY_ACQUIRED, anchors)
     zones += brutal(
-        "kill", 250, ZoneActivation.KILL_FRACTION, anchors,
+        "kill", 300, ZoneActivation.KILL_FRACTION, anchors,
         killFraction = DirectorFairness.KILL_FRACTION_PERMILLE,
     )
     zones += brutal(
@@ -293,10 +343,16 @@ fun autoZoneOverlay(
         atTic = DirectorFairness.TIMED_ZONE_TIC,
     )
     val elites = mutableListOf<NamedElite>()
-    if (namedEliteName != null) {
+    val namedCap = DirectorFairness.namedEliteCap(chapterIndex, placedCost, skill)
+    if (namedEliteName != null && namedCap > 0) {
         val base = roster
             .filter {
-                it.monster && it.killable && it.directorCost > 0 &&
+                // Capped base (see namedEliteCap); no SUMMONER base
+                // (Arch-vile/Pain Elemental spawn off-ledger bodies),
+                // no Sovereign-range species as a Doom chapter champion.
+                it.monster && it.killable && it.directorCost in 1..namedCap &&
+                    CombatRole.SUMMONER !in it.roles &&
+                    it.id.editorNumber !in 3100..3199 &&
                     (it.directorFromChapter <= chapterIndex ||
                         (hellEscalates && it.directorFromChapter == 10 &&
                             chapterIndex >= 8))
@@ -368,6 +424,11 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
     private val trophy: MutableMap<String, TrophyState> =
         elites.associate { it.id to TrophyState.UNSEEN }.toMutableMap()
     private var spentTotal = 0
+    // Spawns already committed by THIS input: the recorded
+    // liveDirectorMonsters snapshot is stale across zones activating
+    // on one input, which let each zone fill to its cap independently
+    // (4 zones x 8 = 32 vs global 12). Count them as we commit.
+    private var liveBoostThisInput = 0
     private var reservedShadowTotal = 0
     private var lastTic = Long.MIN_VALUE
     private var exited = false
@@ -426,6 +487,7 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
             return listOf(ZoneEvent.InputRejected(input.tic, "out-of-order-tic"))
         }
         lastTic = input.tic
+        liveBoostThisInput = 0
         val events = mutableListOf<ZoneEvent>()
         when (input.kind) {
             ZoneInput.Kind.AREA_ENTERED -> zones
@@ -498,7 +560,7 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
                 // this fires whenever the player leaves, budget or not.
                 events += ZoneEvent.MapExitLedger(
                     tic = input.tic, unspent = unspent,
-                    carryToNextMap = unspent / 4,
+                    carryToNextMap = minOf(unspent / 4, DirectorFairness.CARRY_CAP),
                     escapedEliteIds = escaped.map { it.id },
                     dormantZoneIds = dormant.map { it.id },
                 )
@@ -523,6 +585,7 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
         val base = rosterById.getValue(elite.baseThing)
         val shadow = shadowCost(base.directorCost)
         reservedShadowTotal += shadow
+        liveBoostThisInput += 1
         trophy[elite.id] = TrophyState.SPAWNED
         aliveInZone[elite.zoneId] = (aliveInZone[elite.zoneId] ?: 0) + 1
         events += ZoneEvent.NamedEliteSpawned(
@@ -585,21 +648,24 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
         }
         val alive = aliveInZone[zone.id] ?: 0
         if (alive >= zone.maxConcurrent ||
-            input.liveDirectorMonsters >= config.globalMaxConcurrent
+            input.liveDirectorMonsters + liveBoostThisInput >= config.globalMaxConcurrent
         ) {
             events += ZoneEvent.WaveDeferred(input.tic, zone.id, "concurrency-cap")
             return // pending retained; a later TICK/WAVE_CLEARED retries
         }
         // Tranche: fraction of remaining, rolled up so a wave can always
         // field at least the cheapest monster while budget allows.
-        var tranche = maxOf(cheapest, left * zone.waveFractionPermille / 1000)
+        var tranche = maxOf(
+            cheapest, left * zone.waveFractionPermille / 1000,
+            DirectorFairness.MIN_TRANCHE)
         tranche = minOf(left, tranche)
-        // Mercy (doc 06 section 3.3): HP<30 or >=2 deaths -> 40% discount
-        // on this tranche and promotions suspended. The discounted part
-        // is NOT burned; it stays in remaining for later waves/carry.
-        // Named elites are exempt (already spawned above).
+        // Mercy (doc 06 section 3.3, tuned lane B6): HP<30 or >=2
+        // deaths -> tranche x0.5 and promotions suspended. Half the
+        // discount is burned below (forgiven, not deferred); the rest
+        // stays in remaining. Named elites exempt (spawned above).
         val mercy = input.playerHp < 30 || input.deathsOnMap >= 2
-        if (mercy) tranche = maxOf(1, tranche * 60 / 100)
+        val fullTranche = tranche
+        if (mercy) tranche = maxOf(1, tranche * DirectorFairness.MERCY_PERMILLE / 1000)
         if (tranche < cheapest) {
             events += ZoneEvent.WaveDeferred(input.tic, zone.id, "mercy-below-cheapest")
             return
@@ -619,7 +685,7 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
         // cost nothing (spent is recomputed from what actually spawns).
         val headroom = minOf(
             zone.maxConcurrent - alive,
-            config.globalMaxConcurrent - input.liveDirectorMonsters,
+            config.globalMaxConcurrent - input.liveDirectorMonsters - liveBoostThisInput,
         )
         if (decisions.size > headroom) decisions = decisions.take(headroom)
         if (decisions.isEmpty()) {
@@ -628,8 +694,12 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
         }
         val spent = decisions.sumOf { decisionCost(it) }
         check(spent <= tranche) { "director overspent tranche: $spent > $tranche" }
-        remaining[zone.id] = left - spent
-        spentTotal += spent
+        // Mercy forgives half the discount (burned, ledgered as spent)
+        // instead of merely deferring the full wave to a healed player.
+        val burn = if (mercy) minOf(left - spent, (fullTranche - tranche) / 2) else 0
+        remaining[zone.id] = left - spent - burn
+        spentTotal += spent + burn
+        liveBoostThisInput += decisions.size
         aliveInZone[zone.id] = alive + decisions.size
         val idx = waveIndex[zone.id] ?: 0
         waveIndex[zone.id] = idx + 1
@@ -650,10 +720,10 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
     }
 
     /** Actual ledger cost of a spawned decision, mirroring
-     *  PrototypeDirector's surcharge (cost/2) so spent never drifts. */
+     *  PrototypeDirector's surcharge (cost*3/4, lane B6). */
     private fun decisionCost(decision: DirectorDecision): Int {
         val base = rosterById[decision.thing]?.directorCost ?: 0
-        return base + if (decision.eliteGraft != null) base / 2 else 0
+        return base + if (decision.eliteGraft != null) base * 3 / 4 else 0
     }
 
     private fun eraLegal(def: ThingDefinition): Boolean =
@@ -686,6 +756,19 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
             val id = order[i % order.size].id
             base[id] = (base[id] ?: 0) + 1
             leftover--; i++
+        }
+        // Dust fold: a zone allocated less than MIN_ZONE_ALLOCATION can
+        // field at most one fodder and then clears; fold it into the
+        // largest zone so the budget lands as real waves.
+        val largest = base.maxByOrNull { it.value }?.key
+        if (largest != null) {
+            for (z in zones) {
+                val alloc = base[z.id] ?: 0
+                if (z.id != largest && alloc in 1 until DirectorFairness.MIN_ZONE_ALLOCATION) {
+                    base[largest] = (base[largest] ?: 0) + alloc
+                    base[z.id] = 0
+                }
+            }
         }
         return base
     }

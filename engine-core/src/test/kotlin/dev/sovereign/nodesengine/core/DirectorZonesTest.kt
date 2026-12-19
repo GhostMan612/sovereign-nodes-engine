@@ -176,11 +176,13 @@ class DirectorZonesTest {
         ).filterIsInstance<ZoneEvent.WaveSpawned>().single()
         assertTrue(mercyWave.mercyApplied)
         assertTrue(mercyWave.decisions.all { it.eliteGraft == null })
-        // Tranche was 300 (half of 600) healthy vs 180 mercy; spent fits.
+        // Tranche 300 (half of 600) healthy vs 150 mercy (x0.5, lane
+        // B6); spent fits each tranche.
         assertTrue(healthyWave.spent <= 300)
-        assertTrue(mercyWave.spent <= 180)
-        // Discounted points are retained, not burned.
-        assertTrue(mercy.zoneRemaining("zone-a") > healthy.zoneRemaining("zone-a"))
+        assertTrue(mercyWave.spent <= 150)
+        // Half the 150 discount is burned (forgiven), half retained:
+        // remaining = 600 - mercy spent - 75 burn, exactly.
+        assertEquals(600 - mercyWave.spent - 75, mercy.zoneRemaining("zone-a"))
     }
 
     @Test fun concurrencyCapDefersWaveAndNamedEliteTakesSlot() {
@@ -223,7 +225,8 @@ class DirectorZonesTest {
         val ledger = events.filterIsInstance<ZoneEvent.MapExitLedger>().single()
         assertEquals(listOf("hangar-confessor"), ledger.escapedEliteIds)
         assertEquals(listOf("zone-b"), ledger.dormantZoneIds)
-        assertEquals(ledger.unspent / 4, ledger.carryToNextMap)
+        // Lane B6: carry capped at CARRY_CAP.
+        assertEquals(minOf(ledger.unspent / 4, DirectorFairness.CARRY_CAP), ledger.carryToNextMap)
         assertEquals(TrophyState.ESCAPED, d.trophyState("hangar-confessor"))
         assertEquals(ZoneState.EXPIRED, d.zoneState("zone-b"))
         // Post-exit inputs rejected, state frozen.

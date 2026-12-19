@@ -113,6 +113,28 @@ object SyntheticMapWad {
             "BON1B0" to picture(16, 16, 8, 16) { _, _ -> 93 },
             "BON1C0" to picture(16, 16, 8, 16) { _, _ -> 94 },
             "BON1D0" to picture(16, 16, 8, 16) { _, _ -> 95 },
+            // Lane B5 decor stand-ins (palette renumbered R6: 92-95
+            // are BON1A-D above): floor lamp 91, dead-player N 97
+            // (A 103 must NOT draw for type 15), hanging victim 99,
+            // tech lamp A 101 / B 105.
+            "COLUA0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 91 else null
+            },
+            "PLAYN0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 97 else null
+            },
+            "PLAYA0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 103 else null
+            },
+            "GOR2A0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 99 else null
+            },
+            "TLMPA0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 101 else null
+            },
+            "TLMPB0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 105 else null
+            },
             "S_END" to ByteArray(0),
         )
     }

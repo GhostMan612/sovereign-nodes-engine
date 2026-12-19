@@ -63,6 +63,20 @@ class VirtualSeamTransit(
     val rideTics: Int = 105,
     val seed: Long = 42,
 ) {
+    init {
+        // Fail fast at construction: a ride the checkpoint codec
+        // cannot persist (negative, or over the codec cap) would
+        // otherwise be silently dropped by capture(), losing the
+        // boundary with no error anywhere. Empty map names are
+        // likewise undecodable in the blob.
+        require(rideTics in 0..SeamCheckpointCodec.MAX_RIDE_TICS) {
+            "rideTics $rideTics outside 0..${SeamCheckpointCodec.MAX_RIDE_TICS}"
+        }
+        require(fromMap.isNotEmpty() && toMap.isNotEmpty()) {
+            "seam maps must be named: '$fromMap' -> '$toMap'"
+        }
+    }
+
     var phase: SeamPhase = SeamPhase.IDLE
         private set
     var checkpoint: SeamCheckpoint? = null
@@ -97,7 +111,10 @@ class VirtualSeamTransit(
         val enteringRaw = CarryoverRules.entering(finishedCopy, mode, chapterBoundary,
             newGamePlus = newGamePlus, settings = settings)
         val entering = enteringRaw.copy(
-            ammo = enteringRaw.ammo.toMap(), weapons = enteringRaw.weapons.toSet())
+            // NONE is not a real ammo pool and the codec does not
+            // carry it; strip here so the checkpoint is exact.
+            ammo = enteringRaw.ammo.filterKeys { it != AmmoType.NONE },
+            weapons = enteringRaw.weapons.toSet())
         val budget = if (mode.directorEnabled) {
             DirectorBudget.compute(
                 DirectorMath.powerScore(
@@ -197,7 +214,7 @@ object SeamCheckpointCodec {
     /** v2 appends phase/streamedTics/rideTics after the v1 body. */
     private const val STATE_VERSION = 2
     const val DEFAULT_RIDE_TICS = 105
-    private const val MAX_RIDE_TICS = 35 * 60 * 10
+    const val MAX_RIDE_TICS = 35 * 60 * 10
 
     fun encode(cp: SeamCheckpoint): ByteArray = encodeBody(cp, null)
 
@@ -278,7 +295,17 @@ object SeamCheckpointCodec {
         fun str(): String? {
             val size = i32() ?: return null
             if (size < 0 || size > 1_000_000 || pos + size > body.size) return null
-            val v = String(body.copyOfRange(pos, pos + size), Charsets.UTF_8)
+            // Strict UTF-8: malformed bytes are corruption, not
+            // U+FFFD replacements that re-encode differently.
+            val v = try {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(
+                        body.copyOfRange(pos, pos + size))).toString()
+            } catch (e: java.nio.charset.CharacterCodingException) {
+                return null
+            }
             pos += size; return v
         }
         val version = u8() ?: return null
@@ -299,6 +326,8 @@ object SeamCheckpointCodec {
         for (type in AmmoType.entries) {
             val v = i32() ?: return null
             if (v < 0) return null
+            // NONE is not carried; nonzero would silently vanish.
+            if (type == AmmoType.NONE && v != 0) return null
             if (type != AmmoType.NONE) ammo[type] = v
         }
         val weaponCount = i32() ?: return null

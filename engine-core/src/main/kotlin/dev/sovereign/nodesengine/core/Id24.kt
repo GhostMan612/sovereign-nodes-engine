@@ -1193,6 +1193,20 @@ object Id24Things {
 
     fun entry(editor: Int): Entry? = TABLE.firstOrNull { it.editor == editor }
     val RANGE: IntRange = 36864..36917
+
+    /**
+     * Glenn's Legacy build editor numbers 3007-3014 alias the first
+     * eight canonical ID24 monsters 36864-36871 (Ghoul..Tyrant Boss2,
+     * sequential order ASSUMED, labeled). Loader must accept both;
+     * canonical form is always 36864+. Callers gate on ID24 active so
+     * non-ID24 maps using 3007-3014 for custom things are untouched.
+     */
+    val LEGACY_ALIAS_RANGE: IntRange = 3007..3014
+    fun canonical(editor: Int): Int {
+        val n = normalize(editor)
+        return if (n in LEGACY_ALIAS_RANGE) 36864 + (n - 3007) else n
+    }
+    fun isId24Thing(editor: Int): Boolean = canonical(editor) in RANGE
 }
 
 // ================= ID24 linedef specials 2048-2098 =================

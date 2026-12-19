@@ -4,8 +4,10 @@ pack files are tiny synthetic byte strings with real hashes).
 Run: python3 -m unittest scripts.test_megadoom_catalog
 or:  python3 scripts/test_megadoom_catalog.py"""
 import hashlib
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -62,6 +64,24 @@ class SpecTest(unittest.TestCase):
             "dup | ONE | /w/a.wad\ndup | TWO | /w/b.wad",
             "",
             "only-two | fields",
+            # lane09: option VALUES / wad paths are data, never
+            # shell -- substitution, backticks, separators and
+            # redirects fail closed in every field position.
+            "ok-id | TITLE | /w/a.wad | --map $(touch${IFS}/tmp/x)",
+            "ok-id | TITLE | /w/a.wad | --map `touch${IFS}/tmp/x`",
+            "ok-id | TITLE | $(touch${IFS}/tmp/x)",
+            "ok-id | TITLE | /w/a.wad;touch${IFS}/tmp/x",
+            "ok-id | TITLE | /w/a.wad | --script $(touch${IFS}/tmp/x)",
+            "ok-id | TITLE | /w/a.wad | --music-dir /m|touch${IFS}/tmp/x",
+            "ok-id | TITLE | /w/a.wad | --seed 42;touch${IFS}/tmp/x",
+            "ok-id | TITLE | /w/a.wad | --map E1M1 --map MAP01",
+            "ok-id | TITLE | /w/a.wad | --skill 9",
+            "ok-id | TITLE | /w/a.wad | --skill two",
+            "ok-id | TITLE | /w/a.wad | --seed 4.2",
+            "ok-id | TITLE | /w/a.wad | --pads Bad_Pad",
+            "ok-id | TITLE | /w/a.wad | --map TOOLONGMAPNAME",
+            'ok-id | TITLE | "/w/unbalanced.wad',
+            "ok-id | TITLE | /w/a.wad | --script -evil.txt",
         ]
         for text in bad:
             with self.assertRaises(mc.Fail, msg=text):
@@ -147,6 +167,55 @@ class AssembleVerifyTest(unittest.TestCase):
                    [("00-iwad.wad", "iwad", b"IWAD-x")])
         with self.assertRaises(mc.Fail):
             mc.verify_assets(self.assets)
+
+class PlanTest(unittest.TestCase):
+    """lane09: plan is the only spec->argv path (NUL fields)."""
+
+    def plan_fields(self, text):
+        buf = io.BytesIO()
+        mc.emit_plan(mc.parse_spec(text), buf)
+        fields = buf.getvalue().decode().split("\0")
+        self.assertEqual(fields[-1], "")   # trailing NUL
+        return fields[:-1]
+
+    def test_plan_shape_tilde_and_quoted_space_path(self):
+        fields = self.plan_fields(
+            "a-pack | A PACK | ~/wads/a.wad '/w/my wads/b.wad'"
+            " | --map MAP01 --seed -7\n"
+            "b-pack | B PACK | /w/c.wad\n")
+        home = os.path.expanduser("~")
+        self.assertEqual(fields, [
+            "a-pack", "2", home + "/wads/a.wad", "/w/my wads/b.wad",
+            "4", "--map", "MAP01", "--seed", "-7",
+            "b-pack", "1", "/w/c.wad", "0"])
+
+    def test_no_eval_in_bake_scripts(self):
+        scripts = os.path.dirname(os.path.abspath(__file__))
+        for name in ("bake-megadoom.sh", "bake-pack.sh",
+                     "tools-wad-headless.sh"):
+            with open(os.path.join(scripts, name)) as fh:
+                body = fh.read()
+            code = "\n".join(l for l in body.splitlines()
+                              if not l.lstrip().startswith("#"))
+            self.assertNotRegex(code, r"(?<![A-Za-z_])eval(?![A-Za-z_])",
+                                name)
+
+    def test_hostile_spec_bake_creates_no_marker(self):
+        # End-to-end: bake-megadoom.sh must reject the spec in
+        # validation, before any pack bake, marker never created.
+        root = os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "PWNED")
+            spec = os.path.join(tmp, "hostile.txt")
+            with open(spec, "w") as fh:
+                fh.write("evil | EVIL | /w/a.wad | --map "
+                         "$(touch${IFS}" + marker + ")\n")
+            proc = subprocess.run(
+                ["bash", "scripts/bake-megadoom.sh", spec],
+                cwd=root, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(proc.returncode, 0, proc.stdout)
+            self.assertFalse(os.path.exists(marker))
 
 
 if __name__ == "__main__":

@@ -54,6 +54,8 @@ class AudioTrackSink(
         running = true
         track?.play()
         writer = thread(name = "engine-audio", priority = Thread.MAX_PRIORITY) {
+            android.os.Process.setThreadPriority(
+                android.os.Process.THREAD_PRIORITY_AUDIO)
             val pcm = ShortArray(1260 * 2)
             while (running) {
                 val block = queue.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -76,7 +78,9 @@ class AudioTrackSink(
         running = false
         writer?.join(500)
         writer = null
-        track?.stop()
+        // stop() throws if the track never initialized / already
+        // stopped; destroy must not crash on the way out.
+        try { track?.stop() } catch (e: IllegalStateException) { }
         track?.release()
         track = null
         queue.clear()
