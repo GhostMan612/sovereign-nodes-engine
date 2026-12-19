@@ -1,0 +1,509 @@
+package dev.sovereign.nodesengine.game
+
+import dev.sovereign.nodesengine.wad.MapData
+
+/**
+ * Automap / secret masking for physically stitched clusters (UltraDooM
+ * Round 2, lane 06: cluster E1M4+E1M5). Port of the Round-1 lane-02
+ * reference prototype (`stitch_mask.py`, rules R1-R9) into engine-ready
+ * Kotlin, extended with the E1M4+E1M5 census facts and the double-rejoin
+ * entry semantics that cluster needs. NOT wired into [Automap] yet: the
+ * integrator replaces the explored-sector test in `Automap.draw` with
+ * [StitchMask.visible] when a stitched lump is loaded (see lane REPORT).
+ *
+ * Why this exists: in a stitched lump several former maps share one
+ * linedef array, so vanilla reveal scope (whole lump) leaks: a computer
+ * area map picked up in one former map grey-reveals the next, authored
+ * always-draw lines draw from spawn, vista sightings map the far side,
+ * and zoom-to-fit bounds leak the unentered map's extent. Every line
+ * therefore carries an origin tag (former-map id, or a seam id) plus
+ * bake-derived secret tags, and drawing is decided by R1-R9 precedence.
+ *
+ * Census grounding (aggregate counts only, private vault DOOM.WAD,
+ * lane census tool): E1M4 = 830 linedefs / 139 sectors / 3 secret
+ * sectors, E1M5 = 825 / 143 / 9; cluster 1,655 linedefs, 12 secrets.
+ * The only computer area map in the cluster is in E1M5. 60 lines carry
+ * ML_SECRET but only 10 of them bound a secret sector (50 disguise
+ * ordinary doors/passages), so secret tags MUST be derived from sector
+ * specials at bake time, never from the flag. No line in either map
+ * carries ML_MAPPED and no line bounds two secret sectors (that rule
+ * is synthetic-tested for other clusters); 41 lines are secret-interior
+ * (one-sided secret-sector walls) and 25 are secret boundary, so R4/R5
+ * are both load-bearing in this cluster. Shelf-pack span with the 512-unit void is
+ * 8,200 x 3,232 units, far inside the int16 coordinate span.
+ *
+ * Clean-room: original code; flag values are documented map-format
+ * facts (same values as `Linedef` in MapData.kt). Cosmetic only:
+ * masking never touches playsim state or its hash.
+ */
+
+/** Reveal state of one former map inside a stitched cluster. */
+enum class OriginState { UNENTERED, ACTIVE, VISITED }
+
+enum class DrawStyle { HIDDEN, WALL, TWO_SIDED, SECRET_DISGUISED, CONNECTOR, GREY, DEV }
+
+data class MaskDecision(val draw: Boolean, val style: DrawStyle, val reason: String)
+
+/**
+ * One linedef of a stitched lump with its bake-time tags. [index] is the
+ * index in the merged lump (stable across save/restore). [origin] is a
+ * former-map id ("E1M4") or a seam id ("SEAM:E1M4>E1M5", [seam] = true).
+ * [boundsSecrets] holds every secret-sector id ("E1M5:S42") this line
+ * borders from exactly one side; [secretInteriors] every secret sector
+ * it lies inside (both sides, or its only side). Sets, not single ids:
+ * a line between two secret sectors must stay disguised until both are
+ * entered, or its two-sided style announces the second secret.
+ */
+data class TaggedLine(
+    val index: Int,
+    val origin: String,
+    val flags: Int = 0,
+    val boundsSecrets: Set<String> = emptySet(),
+    val secretInteriors: Set<String> = emptySet(),
+    val seam: Boolean = false,
+) {
+    val twoSided: Boolean get() = flags and ML_TWOSIDED != 0
+    val secretFlag: Boolean get() = flags and ML_SECRET != 0
+    val dontDraw: Boolean get() = flags and ML_DONTDRAW != 0
+    val alwaysDraw: Boolean get() = flags and ML_MAPPED != 0
+
+    companion object {
+        const val ML_TWOSIDED = 0x0004
+        const val ML_SECRET = 0x0020
+        const val ML_SOUNDBLOCK = 0x0040
+        const val ML_DONTDRAW = 0x0080 // never on automap
+        const val ML_MAPPED = 0x0100 // always on automap
+    }
+}
+
+/** How a line was sighted. Vista sightings never map far-side geometry. */
+enum class Sighting { WALK, SIGHT, VISTA }
+
+/**
+ * Everything the automap is allowed to know about a stitched cluster.
+ * Persisted in the save (SNSV bump at wiring time). Reveal knowledge is
+ * monotone within a run: [merge] unions, never un-reveals.
+ */
+class MaskState(
+    val originState: MutableMap<String, OriginState> = mutableMapOf(),
+    var currentOrigin: String = "",
+    val computerMapOrigins: MutableSet<String> = mutableSetOf(),
+    val secretsEntered: MutableSet<String> = mutableSetOf(),
+    val secretsCredited: MutableSet<String> = mutableSetOf(),
+    val seamsApproached: MutableSet<String> = mutableSetOf(),
+    val seenLines: MutableSet<Int> = mutableSetOf(),
+    val vistaSeenLines: MutableSet<Int> = mutableSetOf(),
+    /** 0 off, 1 lines, 2 lines+things. Dev cheat; taints the run and is
+     *  rejected in a release profile by [ClusterPlan.validate]. */
+    var iddt: Int = 0,
+) {
+    fun entered(origin: String): Boolean =
+        (originState[origin] ?: OriginState.UNENTERED) != OriginState.UNENTERED
+
+    /** Cross a seam threshold into a former map. Returns true on first
+     *  entry (checkpoint point); re-entry only re-activates. */
+    fun enterOrigin(origin: String): Boolean {
+        val first = !entered(origin)
+        for ((o, s) in originState) {
+            if (s == OriginState.ACTIVE && o != origin) {
+                originState[o] = OriginState.VISITED
+            }
+        }
+        originState[origin] = OriginState.ACTIVE
+        currentOrigin = origin
+        return first
+    }
+
+    /** Computer area map pickup: reveal scope is the origin it was
+     *  picked up in, never the whole lump. Refused outside an entered
+     *  origin (a seam-corridor pickup would have no scope). */
+    fun pickupComputerMap(): Boolean {
+        if (currentOrigin.isEmpty() || !entered(currentOrigin)) return false
+        return computerMapOrigins.add(currentOrigin)
+    }
+
+    /** Enter a secret sector. Returns true exactly once (credit event),
+     *  even across snapshot merges and backtracking. */
+    fun enterSecret(secret: String): Boolean {
+        secretsEntered += secret
+        return secretsCredited.add(secret)
+    }
+
+    fun approachSeam(seamId: String) {
+        seamsApproached += seamId
+    }
+
+    /**
+     * Record a sighting (R9). A vista sighting of far-side or
+     * secret-interior geometry records only [vistaSeenLines]; it never
+     * sets the mapped bit, so entering that origin later does not
+     * retroactively reveal what was glimpsed through the aperture.
+     */
+    fun markSeen(line: TaggedLine, via: Sighting) {
+        if (via == Sighting.VISTA &&
+            (line.origin != currentOrigin || line.secretInteriors.isNotEmpty())
+        ) {
+            vistaSeenLines += line.index
+        } else {
+            seenLines += line.index
+        }
+    }
+
+    fun copy(): MaskState = MaskState(
+        originState.toMutableMap(), currentOrigin,
+        computerMapOrigins.toMutableSet(), secretsEntered.toMutableSet(),
+        secretsCredited.toMutableSet(), seamsApproached.toMutableSet(),
+        seenLines.toMutableSet(), vistaSeenLines.toMutableSet(), iddt,
+    )
+
+    /**
+     * Monotone union for backtrack-snapshot restore: restoring an
+     * earlier snapshot must never un-reveal visited geometry, and the
+     * union can only reveal origins at least one side had entered.
+     * Exactly one ACTIVE survives: [newer]'s current origin.
+     */
+    fun merge(newer: MaskState): MaskState {
+        val rank = mapOf(
+            OriginState.UNENTERED to 0, OriginState.VISITED to 1,
+            OriginState.ACTIVE to 2,
+        )
+        val origins = mutableMapOf<String, OriginState>()
+        for (o in originState.keys + newer.originState.keys) {
+            val a = originState[o] ?: OriginState.UNENTERED
+            val b = newer.originState[o] ?: OriginState.UNENTERED
+            origins[o] = if (rank.getValue(a) >= rank.getValue(b)) a else b
+        }
+        for ((o, s) in origins) {
+            if (s == OriginState.ACTIVE && o != newer.currentOrigin) {
+                origins[o] = OriginState.VISITED
+            }
+        }
+        return MaskState(
+            origins, newer.currentOrigin,
+            (computerMapOrigins + newer.computerMapOrigins).toMutableSet(),
+            (secretsEntered + newer.secretsEntered).toMutableSet(),
+            (secretsCredited + newer.secretsCredited).toMutableSet(),
+            (seamsApproached + newer.seamsApproached).toMutableSet(),
+            (seenLines + newer.seenLines).toMutableSet(),
+            (vistaSeenLines + newer.vistaSeenLines).toMutableSet(),
+            maxOf(iddt, newer.iddt),
+        )
+    }
+}
+
+object StitchMask {
+    private fun hide(reason: String) = MaskDecision(false, DrawStyle.HIDDEN, reason)
+
+    /**
+     * Automap draw decision for one tagged line. Precedence R1-R9 is
+     * the spec (Round-1 lane-02 PLAN.md section 3); first match wins.
+     */
+    fun visible(line: TaggedLine, state: MaskState): MaskDecision {
+        // Dev cheat bypasses masking but is never a campaign state.
+        if (state.iddt >= 1) return MaskDecision(true, DrawStyle.DEV, "iddt")
+
+        // R1. Unentered former map: hide everything, no exceptions.
+        // Beats always-draw flags, a computer map from another origin,
+        // and any vista sighting. The load-bearing rule.
+        if (!line.seam && !state.entered(line.origin)) return hide("origin-unentered")
+
+        // R2. Seam connector geometry draws only once its threshold has
+        // been approached; before that it announces the join early.
+        if (line.seam) {
+            if (line.origin !in state.seamsApproached) return hide("seam-not-approached")
+            if (line.dontDraw) return hide("dontdraw")
+            return MaskDecision(true, DrawStyle.CONNECTOR, "seam-approached")
+        }
+
+        // R3. Authored never-draw wins inside an entered map (17 such
+        // lines in E1M5, none in E1M4; current Automap ignores the
+        // flag, so wiring this is also a Classic-mode behaviour fix to
+        // gate deliberately).
+        if (line.dontDraw) return hide("dontdraw")
+
+        // R4. Secret interior: hidden until every secret it lies in is
+        // entered -- including against a computer area map (deliberate
+        // divergence from vanilla grey-reveal; Classic unaffected).
+        // 41 such lines in E1M4+E1M5 (15 + 26 per census), none of
+        // them ML_SECRET-flagged: only sector-derived tags find them.
+        if (line.secretInteriors.isNotEmpty() &&
+            !state.secretsEntered.containsAll(line.secretInteriors)
+        ) return hide("secret-interior-unentered")
+
+        val computer = line.origin in state.computerMapOrigins
+        val seen = line.index in state.seenLines
+
+        // R5. Secret boundary before entry: disguised as a plain
+        // one-sided wall, and only if the player could legitimately
+        // know the wall exists. Never two-sided style. A line bounding
+        // two secrets stays disguised until BOTH are entered.
+        if (line.boundsSecrets.isNotEmpty() &&
+            !state.secretsEntered.containsAll(line.boundsSecrets)
+        ) {
+            return if (seen || computer) {
+                MaskDecision(true, DrawStyle.SECRET_DISGUISED, "secret-boundary")
+            } else hide("secret-boundary-unseen")
+        }
+
+        // R6. Legitimately seen: normal draw, except authored
+        // secret-flag lines keep the disguise. In E1M4+E1M5 most
+        // ML_SECRET lines (50/60) bound no secret sector at all, so
+        // they never normalise -- matching vanilla, where the flag
+        // draws the line as a one-sided wall permanently.
+        if (seen) {
+            if (line.secretFlag &&
+                (line.boundsSecrets.isEmpty() ||
+                    !state.secretsEntered.containsAll(line.boundsSecrets))
+            ) return MaskDecision(true, DrawStyle.SECRET_DISGUISED, "ml-secret")
+            return MaskDecision(
+                true,
+                if (line.twoSided) DrawStyle.TWO_SIDED else DrawStyle.WALL,
+                "seen",
+            )
+        }
+
+        // R7. Computer area map: grey reveal scoped to its pickup
+        // origin. R4/R5 above already kept secrets out of it.
+        if (computer) {
+            return if (line.secretFlag) {
+                MaskDecision(true, DrawStyle.SECRET_DISGUISED, "computer+ml-secret")
+            } else MaskDecision(true, DrawStyle.GREY, "computer-map-origin")
+        }
+
+        // R8. Authored always-draw, entered origins only (R1 masked it
+        // elsewhere). No ML_MAPPED lines exist in E1M4+E1M5.
+        if (line.alwaysDraw) return MaskDecision(true, DrawStyle.WALL, "ml-mapped-entered")
+
+        // R9. Vista-only sighting is not knowledge.
+        if (line.index in state.vistaSeenLines) return hide("vista-only")
+
+        return hide("unseen")
+    }
+
+    /** Automap things exist only under IDDT-2, and even then stay
+     *  origin/secret masked in a campaign profile. */
+    fun thingVisible(origin: String, secret: String?, state: MaskState): Boolean {
+        if (state.iddt < 2) return false
+        if (!state.entered(origin)) return false
+        if (secret != null && secret !in state.secretsEntered) return false
+        return true
+    }
+
+    data class Extent(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
+
+    /**
+     * Zoom/pan bounds from *revealed* lines only. Bounds from the whole
+     * lump would leak the unentered former map's extent and direction
+     * as empty space. Null when nothing is revealed (caller keeps the
+     * follow-mode default scale).
+     */
+    fun automapBounds(
+        lines: List<TaggedLine>,
+        extents: Map<Int, Extent>,
+        state: MaskState,
+        margin: Int = 256,
+    ): Extent? {
+        var minX = Int.MAX_VALUE; var minY = Int.MAX_VALUE
+        var maxX = Int.MIN_VALUE; var maxY = Int.MIN_VALUE
+        var any = false
+        for (line in lines) {
+            if (!visible(line, state).draw) continue
+            val e = extents[line.index] ?: continue
+            any = true
+            minX = minOf(minX, e.x1, e.x2); maxX = maxOf(maxX, e.x1, e.x2)
+            minY = minOf(minY, e.y1, e.y2); maxY = maxOf(maxY, e.y1, e.y2)
+        }
+        if (!any) return null
+        return Extent(minX - margin, minY - margin, maxX + margin, maxY + margin)
+    }
+
+    /**
+     * Bake-time origin/secret tagging for one former map. Secret
+     * sectors are supplied by the caller (vanilla special 9, plus Boom
+     * generalized secret when active -- same test as
+     * `Simulator.totalSecrets`); tags are derived from which sectors a
+     * line borders, never from ML_SECRET. [indexOffset] is the line's
+     * base index in the merged lump.
+     */
+    fun tagOrigin(
+        map: MapData,
+        origin: String,
+        indexOffset: Int = 0,
+        secretSectors: Set<Int> = map.sectors.indices
+            .filter { map.sectors[it].special == 9 }.toSet(),
+    ): List<TaggedLine> {
+        fun sectorOf(side: Int): Int =
+            map.sidedefs.getOrNull(side)?.sector ?: -1
+        return map.linedefs.mapIndexed { i, def ->
+            val a = sectorOf(def.side0)
+            val b = if (def.side1 >= 0) sectorOf(def.side1) else -1
+            val inA = a in secretSectors
+            val inB = b in secretSectors
+            val bounds = mutableSetOf<String>()
+            val interiors = mutableSetOf<String>()
+            when {
+                inA && inB && a != b -> {
+                    bounds += "$origin:S$a"; bounds += "$origin:S$b"
+                }
+                inA && inB -> interiors += "$origin:S$a"
+                // One-sided line whose only side is the secret sector
+                // is interior, not boundary (Round-1 spec section 3).
+                inA && def.side1 < 0 -> interiors += "$origin:S$a"
+                inA -> bounds += "$origin:S$a"
+                inB -> bounds += "$origin:S$b"
+            }
+            TaggedLine(
+                index = indexOffset + i, origin = origin, flags = def.flags,
+                boundsSecrets = bounds, secretInteriors = interiors,
+            )
+        }
+    }
+}
+
+/** A seam into, inside, or out of a cluster, as the bake must honour it. */
+data class ClusterSeam(
+    val src: String,
+    val dst: String,
+    /** mainline | secret | secret-return | skip | chapter | bridge */
+    val kind: String,
+    val physical: Boolean,
+    val vista: Boolean = false,
+    /** sky-landmark | secret | master | community */
+    val vistaTarget: String = "sky-landmark",
+    val soundBlocked: Boolean = true,
+    val rejectHonest: Boolean = true,
+    val keyReset: Boolean = true,
+    val checkpoint: Boolean = true,
+    val spawnInSeam: Boolean = false,
+) {
+    val id: String get() = "SEAM:$src>$dst"
+}
+
+/**
+ * The E1M4+E1M5 cluster plan (first new cluster beyond the proven
+ * E1M1+E1M2+E1M3 prototype). Entry is a double rejoin: the skip seam
+ * E1M3->E1M4 and the secret return E1M9->E1M4 are both virtual, both
+ * reset keys, and both arm the same entry checkpoint idempotently --
+ * whichever path the player took, cluster reveal state starts identical
+ * and neither entry clobbers the other's checkpoint. The internal seam
+ * E1M4->E1M5 is the physical graft (atlas score 89); E1M5->E1M6 is a
+ * chapter break, virtual out. Both former maps hold blue and yellow
+ * keys, so key reset on the internal seam is load-bearing, not ritual.
+ */
+object E1M4E1M5Cluster {
+    val origins = listOf("E1M4", "E1M5")
+    const val LINEDEFS = 1655 // 830 + 825, census-verified
+    const val SECTORS = 282 // 139 + 143
+    const val SECRET_SECTORS = 12 // 3 (E1M4) + 9 (E1M5): credit denominator
+    const val SHELF_SPAN_X = 8200 // widths + 512 void, census extents
+    const val SHELF_SPAN_Y = 3232
+    /** Census: the cluster's only computer area map sits in E1M5, so
+     *  R7 scoping is felt as "reveals E1M5, not the E1M4 remainder". */
+    val computerMapOrigins = setOf("E1M5")
+
+    val entrySeams = listOf(
+        ClusterSeam("E1M3", "E1M4", kind = "skip", physical = false, vista = true),
+        ClusterSeam("E1M9", "E1M4", kind = "secret-return", physical = false, vista = false),
+    )
+    val internalSeam =
+        ClusterSeam("E1M4", "E1M5", kind = "mainline", physical = true, vista = true)
+    val exitSeam =
+        ClusterSeam("E1M5", "E1M6", kind = "chapter", physical = false, vista = true)
+    val seams = entrySeams + internalSeam + exitSeam
+
+    data class EntryResult(
+        val firstEntry: Boolean,
+        /** Keys reset on EVERY entry, first or repeat. */
+        val keyReset: Boolean,
+        /** True only when this entry armed the checkpoint; a repeat
+         *  entry must not clobber the snapshot already taken. */
+        val checkpointArmed: Boolean,
+    )
+
+    /**
+     * Enter the cluster via either rejoin seam. Idempotent: a repeat
+     * entry (backtrack, death-restore re-entry) preserves all reveal
+     * state and the original checkpoint, but still resets keys.
+     * Returns null for a seam that is not a legal entry.
+     */
+    fun enterCluster(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via !in entrySeams) return null
+        val first = state.enterOrigin("E1M4")
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+}
+
+/** Bake gates for a cluster plan. Empty result = plan may be baked. */
+object ClusterPlan {
+    const val MAX_CLUSTER_LINEDEFS = 10_000 // assumed cap, pending BLOCKMAP measurement
+    const val COORD_SPAN_LIMIT = 65_536 // int16 coordinate span
+
+    private val HARD_VIRTUAL = setOf(
+        "secret", "secret-return", "skip", "bridge", "boss-exit",
+        "master", "community", "chapter",
+    )
+
+    fun validate(
+        origins: List<String>,
+        linedefs: Int,
+        shelfSpanX: Int,
+        shelfSpanY: Int,
+        seams: List<ClusterSeam>,
+        secretMaps: Set<String> = emptySet(),
+        bossExitMaps: Set<String> = emptySet(),
+        iddtInRelease: Boolean = false,
+    ): List<String> {
+        val errs = mutableListOf<String>()
+        if (iddtInRelease) errs += "MASK: IDDT enabled in release profile"
+        if (origins.size > 1 && linedefs > MAX_CLUSTER_LINEDEFS) {
+            errs += "CLUSTER $origins: $linedefs linedefs over $MAX_CLUSTER_LINEDEFS assumed cap"
+        }
+        if (shelfSpanX > COORD_SPAN_LIMIT || shelfSpanY > COORD_SPAN_LIMIT) {
+            errs += "CLUSTER $origins: shelf span ${shelfSpanX}x$shelfSpanY " +
+                "exceeds int16 coordinate span $COORD_SPAN_LIMIT"
+        }
+        for (o in origins) {
+            if (o in secretMaps) {
+                errs += "CLUSTER $origins: secret map $o physically present (leakage)"
+            }
+            if (o in bossExitMaps && origins.size > 1) {
+                errs += "CLUSTER $origins: boss-exit map $o grafted (arena reveal)"
+            }
+        }
+        // Tag renumber blocks (+1000 per former map, seam machinery
+        // 60000+) must not reach the seam range.
+        if (origins.isNotEmpty() && (origins.size - 1) * 1000 + 999 >= 60_000) {
+            errs += "CLUSTER $origins: tag blocks reach seam range"
+        }
+        for (s in seams) {
+            val grafted = s.physical && s.src in origins && s.dst in origins
+            if (grafted && s.kind in HARD_VIRTUAL) {
+                errs += "SEAM ${s.src}->${s.dst}: grafted but kind ${s.kind} is a hard break"
+            }
+            if (s.kind in setOf("secret", "secret-return", "master", "community") && s.vista) {
+                errs += "SEAM ${s.src}->${s.dst}: vista on ${s.kind} seam (never previewed)"
+            }
+            if (s.vista && s.vistaTarget in setOf("secret", "master", "community")) {
+                errs += "SEAM ${s.src}->${s.dst}: vista targets ${s.vistaTarget}"
+            }
+            if (grafted && !s.soundBlocked) {
+                errs += "SEAM ${s.src}->${s.dst}: no sound-block pair (wakes next map)"
+            }
+            if (grafted && !s.rejectHonest) {
+                errs += "SEAM ${s.src}->${s.dst}: REJECT not honest across origins"
+            }
+            if (!s.keyReset) errs += "SEAM ${s.src}->${s.dst}: keys not reset"
+            if (!s.checkpoint) errs += "SEAM ${s.src}->${s.dst}: no destination checkpoint"
+            if (s.spawnInSeam) errs += "SEAM ${s.src}->${s.dst}: director spawn in seam"
+        }
+        return errs
+    }
+}

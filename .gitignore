@@ -15,6 +15,7 @@ out/
 !.env.example
 # Do not commit proprietary game data or secrets
 *.wad
+*.ogg
 *.pk3
 *.pk7
 *.ipk3
@@ -26,3 +27,12 @@ out/
 *.pem
 # retain placeholder files
 !.gitkeep
+
+.gradle/
+.kotlin/
+local.properties
+
+# UltraDooM baked pack (WO-D1): laptop-only, never committed
+app-android/src/personal/assets/*
+!app-android/src/personal/assets/README.md
+!app-android/src/personal/assets/pack-manifest.template.json

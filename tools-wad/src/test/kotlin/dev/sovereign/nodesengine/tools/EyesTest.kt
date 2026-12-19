@@ -1,0 +1,173 @@
+package dev.sovereign.nodesengine.tools
+
+import dev.sovereign.nodesengine.sim.DemoCmd
+import dev.sovereign.nodesengine.sim.DemoCorpus
+import dev.sovereign.nodesengine.sim.DemoHeader
+import dev.sovereign.nodesengine.sim.TicCmd
+import dev.sovereign.nodesengine.sim.VanillaDemo
+import dev.sovereign.nodesengine.wad.Linedef
+import dev.sovereign.nodesengine.wad.MapData
+import dev.sovereign.nodesengine.wad.Sector
+import dev.sovereign.nodesengine.wad.Sidedef
+import dev.sovereign.nodesengine.wad.Thing
+import dev.sovereign.nodesengine.wad.Vertex
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+
+class EyesTest {
+    private fun roomMap(middle: String): MapData {
+        // Two sectors split by a two-sided line; opening 0..128.
+        val sectors = listOf(
+            Sector(0, 128, "FLOOR", "CEIL", 192, 0, 0),
+            Sector(0, 128, "FLOOR", "CEIL", 192, 0, 0),
+        )
+        val sidedefs = listOf(
+            Sidedef(0, 0, "-", "-", middle, 0),
+            Sidedef(0, 0, "-", "-", middle, 1),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+        )
+        val linedefs = listOf(
+            Linedef(0, 1, 0, 0, 0, 0, 1), // two-sided split
+            Linedef(1, 2, 1, 0, 0, 2, -1), // one-sided wall
+            Linedef(2, 3, 1, 0, 0, -1, -1), // one-sided, no sidedef
+        )
+        return MapData(
+            name = "E1M1",
+            things = listOf(Thing(0, 0, 0, 1, 7)),
+            linedefs = linedefs,
+            sidedefs = sidedefs,
+            vertexes = listOf(Vertex(0, -128), Vertex(0, 128), Vertex(256, 128), Vertex(256, -128)),
+            segs = emptyList(), subsectors = emptyList(), nodes = emptyList(),
+            sectors = sectors, rejectSize = 0, blockmap = null,
+        )
+    }
+
+    @Test
+    fun `audit flags opaque middle over opening, passes open doorway`() {
+        val sealed = LinedefAudit.audit(roomMap("STARTAN3"))
+        assertTrue(sealed.any { it.kind == "SEALED_OPENING_UNVERIFIED" && it.line == 0 },
+            "sealed doorway suspect: $sealed")
+        val open = LinedefAudit.audit(roomMap("-"))
+        assertFalse(open.any { it.kind.startsWith("SEALED") }, "open doorway clean: $open")
+    }
+
+    @Test
+    fun `stuck detector fires once per cooldown while moving`() {
+        val d = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        var firedAt = -1
+        for (tic in 0..200) {
+            if (d.feed(tic, 100.0, 100.0, moving = true) && firedAt < 0) firedAt = tic
+        }
+        assertEquals(70, firedAt)
+        assertEquals(2, d.events) // t=70 and t=140, cooldown suppresses rest
+        val moving = StuckDetector()
+        var any = false
+        for (tic in 0..200) {
+            if (moving.feed(tic, tic * 4.0, 0.0, moving = true)) any = true
+        }
+        assertFalse(any, "real movement never reads stuck")
+        val idle = StuckDetector()
+        var idleFired = false
+        for (tic in 0..200) {
+            if (idle.feed(tic, 0.0, 0.0, moving = false)) idleFired = true
+        }
+        assertFalse(idleFired, "standing still on purpose is not stuck")
+    }
+
+    @Test
+    fun `stuck detector window does not span idle or turn tics`() {
+        // Lane10 regression (7/7 walks): probe script wait 35 +
+        // pano turn 120 (forward/side 0) then run 70 forward fired
+        // STUCK at tic 156, one tic into real movement, because the
+        // window reached back across the idle panorama. Same after
+        // use + wait 35 at tic 263. Neither may fire now.
+        val d = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        var y = 0.0
+        for (tic in 0..155) { // wait + turn-in-place panorama
+            assertFalse(d.feed(tic, 0.0, y, moving = false), "idle tic $tic")
+        }
+        for (tic in 156..225) { // forward 70, real progress ~7u/tic
+            y += 7.0
+            assertFalse(d.feed(tic, 0.0, y, moving = true), "fwd tic $tic")
+        }
+        for (tic in 226..262) { // use + wait, momentum slide
+            y += 2.0
+            assertFalse(d.feed(tic, 0.0, y, moving = false), "use-wait tic $tic")
+        }
+        for (tic in 263..332) { // forward 70 again
+            y += 7.0
+            assertFalse(d.feed(tic, 0.0, y, moving = true), "fwd2 tic $tic")
+        }
+        assertEquals(0, d.events)
+
+        // Idle first, then genuinely stuck: fires only after a full
+        // window of continuous commanded movement, not on tic one.
+        val stuckAfterIdle = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        for (tic in 0..155) stuckAfterIdle.feed(tic, 0.0, 0.0, moving = false)
+        var firedAt = -1
+        for (tic in 156..300) {
+            if (stuckAfterIdle.feed(tic, 0.0, 0.0, moving = true) && firedAt < 0) firedAt = tic
+        }
+        assertEquals(156 + 70, firedAt)
+
+        // One idle tic mid-run restarts the evidence window.
+        val interrupted = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        for (tic in 0..69) {
+            assertFalse(interrupted.feed(tic, 0.0, 0.0, moving = true), "pre-idle $tic")
+        }
+        interrupted.feed(70, 0.0, 0.0, moving = false)
+        var refiredAt = -1
+        for (tic in 71..200) {
+            if (interrupted.feed(tic, 0.0, 0.0, moving = true) && refiredAt < 0) refiredAt = tic
+        }
+        assertEquals(71 + 70, refiredAt)
+        assertEquals(1, interrupted.events)
+
+        // A break in the per-tic feed (pause/restart/sparse caller)
+        // also restarts the window instead of spanning the gap.
+        val gapped = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
+        for (tic in 0..69) gapped.feed(tic, 0.0, 0.0, moving = true)
+        var gapFiredAt = -1
+        for (tic in 500..620) {
+            if (gapped.feed(tic, 0.0, 0.0, moving = true) && gapFiredAt < 0) gapFiredAt = tic
+        }
+        assertEquals(500 + 70, gapFiredAt)
+    }
+
+    @Test
+    fun `contact sheet stacks captures`() {
+        fun png1(): ByteArray {
+            val out = ByteArrayOutputStream()
+            ImageIO.write(BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "png", out)
+            return out.toByteArray()
+        }
+        val caps = listOf(
+            Eyes.Capture(0, "interval", png1(), png1(), "{}", "tic=0"),
+            Eyes.Capture(35, "STUCK", png1(), png1(), "{}", "tic=35 STUCK"),
+        )
+        val sheet = ImageIO.read(Eyes.contactSheet(caps).inputStream())
+        assertEquals(520, sheet.width)
+        assertEquals(444, sheet.height)
+    }
+
+    @Test
+    fun `demo observer does not change corpus hash`() {
+        val demo = VanillaDemo(
+            header = DemoHeader(version = 109, skill = 4, episode = 1, map = 1),
+            tics = List(140) { listOf(DemoCmd(TicCmd(forward = 50))) },
+        )
+        val map = roomMap("-")
+        val plain = DemoCorpus.run(demo, map, Walk.registries())
+        var observed = 0
+        val watched = DemoCorpus.run(demo, map, Walk.registries(),
+            observer = { _, _, _ -> observed++ })
+        assertEquals(140, observed)
+        assertEquals(plain.finalHash, watched.finalHash)
+        assertEquals(plain.ticsRun, watched.ticsRun)
+    }
+}

@@ -1,0 +1,23 @@
+# Freedoom E1M1 walkthrough (M2-6). Spawn (-416,256) facing east.
+# Route: start room -> archway -> main hall -> south corridor ->
+# east hall -> manual door (special 1) -> through it.
+frame spawn
+goto -300 256
+goto -160 256
+frame archway
+goto 0 160
+goto 120 80
+goto 220 0
+frame corridor
+goto 500 -32
+goto 760 16
+goto 850 32
+frame easthall
+goto 960 -64
+face 270
+frame door-closed
+use
+wait 70
+frame door-open
+goto 980 -200
+frame through-door

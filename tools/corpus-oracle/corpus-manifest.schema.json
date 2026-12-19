@@ -1,0 +1,482 @@
+{
+  "$defs": {
+    "dependency": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "licence": {
+          "type": "string"
+        },
+        "redistribution": {
+          "enum": [
+            "repo-ok",
+            "local-only",
+            "hash-only"
+          ]
+        },
+        "role": {
+          "enum": [
+            "iwad",
+            "pwad",
+            "deh",
+            "bex",
+            "umapinfo-pwad"
+          ]
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "filename",
+        "bytes",
+        "sha256",
+        "redistribution"
+      ],
+      "type": "object"
+    },
+    "entry": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "demo": {
+          "additionalProperties": false,
+          "properties": {
+            "bytes": {
+              "minimum": 14,
+              "type": "integer"
+            },
+            "complevel": {
+              "description": "2 Doom II, 3 Ultimate Doom, 4 Final Doom; must agree with header and any footer CMDLINE.",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "container": {
+              "enum": [
+                "iwad-lump",
+                "lmp-file"
+              ]
+            },
+            "filename": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "footer": {
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "description": "Trailing bytes after the 0x80 quit byte.",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "cmdline": {
+                  "description": "Recording environment evidence; every -file must be a declared or unresolved dependency.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "features": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "portname": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "bytes"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "header": {
+              "additionalProperties": false,
+              "description": "Raw header bytes, no derived values (skill_byte 0-based).",
+              "properties": {
+                "deathmatch": {
+                  "maximum": 2,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "episode": {
+                  "maximum": 4,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "fast": {
+                  "type": "boolean"
+                },
+                "map": {
+                  "maximum": 32,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "nomonsters": {
+                  "type": "boolean"
+                },
+                "players": {
+                  "items": {
+                    "type": "boolean"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "pov_player": {
+                  "maximum": 3,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "respawn": {
+                  "type": "boolean"
+                },
+                "skill_byte": {
+                  "maximum": 4,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "version",
+                "skill_byte",
+                "episode",
+                "map",
+                "deathmatch",
+                "respawn",
+                "fast",
+                "nomonsters",
+                "pov_player",
+                "players"
+              ],
+              "type": "object"
+            },
+            "lump_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "remainder_bytes": {
+              "description": "truncated-tic only: bytes after last full tic.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "terminator": {
+              "enum": [
+                "0x80",
+                "footer",
+                "missing",
+                "truncated-tic",
+                "trailing-junk"
+              ]
+            },
+            "tics": {
+              "description": "Exact tics before quit byte; floor tics for missing/truncated. Never null in v2.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "container",
+            "bytes",
+            "sha256",
+            "header",
+            "terminator",
+            "tics"
+          ],
+          "type": "object"
+        },
+        "dependencies": {
+          "description": "Load order: IWAD first. Resolved by sha256, fail closed.",
+          "items": {
+            "$ref": "#/$defs/dependency"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "holdout": {
+          "default": false,
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        },
+        "oracle": {
+          "additionalProperties": false,
+          "properties": {
+            "argv": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "checkpoints": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "state_sha256": {
+                    "$ref": "#/$defs/sha256"
+                  },
+                  "tic": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "tic",
+                  "state_sha256"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "config_sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/sha256"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "expected": {
+              "additionalProperties": false,
+              "properties": {
+                "death_tic": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "final_players": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "maps": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "outcome": {
+                  "enum": [
+                    "exit",
+                    "death",
+                    "survives-to-terminator",
+                    "demo-ends-mid-map"
+                  ]
+                }
+              },
+              "required": [
+                "outcome",
+                "maps"
+              ],
+              "type": "object"
+            },
+            "port": {
+              "description": "Reference binary name+version, run black-box only.",
+              "type": "string"
+            },
+            "run_count": {
+              "description": "Identical oracle runs; two different ports agreeing is stronger.",
+              "minimum": 2,
+              "type": "integer"
+            },
+            "statdump_sha256": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/sha256"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "verified"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "port",
+            "argv",
+            "run_count",
+            "expected",
+            "checkpoints"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "provenance": {
+          "additionalProperties": false,
+          "properties": {
+            "acquired": {
+              "format": "date",
+              "type": "string"
+            },
+            "author": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "licence": {
+              "type": "string"
+            },
+            "permission_note": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "redistribution": {
+              "enum": [
+                "repo-ok",
+                "local-only",
+                "hash-only"
+              ]
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "licence",
+            "redistribution",
+            "acquired"
+          ],
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "probe",
+            "oracle-pending",
+            "verified",
+            "gated"
+          ]
+        },
+        "tier": {
+          "enum": [
+            "T0-synthetic",
+            "T1-freedoom",
+            "T2-shareware",
+            "T3-community",
+            "T4-commercial-local"
+          ]
+        },
+        "unresolved_dependencies": {
+          "description": "Declared (e.g. by a demo footer) but not yet lawfully acquired/hash-pinned. Blocks verified/gated and oracle execution.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "filename": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "filename",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "tier",
+        "status",
+        "demo",
+        "dependencies",
+        "provenance"
+      ],
+      "type": "object"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    }
+  },
+  "$id": "sovereign-nodes-engine/d5-corpus-manifest/2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "v2 changes vs v1: tics is always int (exact, or floor for missing/truncated); terminator enum gains truncated-tic/trailing-junk; demo.footer + demo.remainder_bytes; entry.unresolved_dependencies (blocks verified/gated); oracle.run_count>=2; checkpoints live inside oracle only. corpus_oracle.py validate is the executable rule set; this schema is the structural contract.",
+  "properties": {
+    "claim_scope": {
+      "description": "Verbatim scope for any sync claim; must contain 'NO SYNC CLAIM' while gated < entries (validator-enforced).",
+      "type": "string"
+    },
+    "corpus_id": {
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "type": "string"
+    },
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/entry"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "manifest_version": {
+      "const": 2
+    }
+  },
+  "required": [
+    "manifest_version",
+    "corpus_id",
+    "claim_scope",
+    "entries"
+  ],
+  "title": "D5 strict demo-sync corpus manifest v2",
+  "type": "object"
+}

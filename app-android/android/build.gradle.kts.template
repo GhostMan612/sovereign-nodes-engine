@@ -1,0 +1,159 @@
+// M4-8 Android module build (template: rename to build.gradle.kts and
+// switch settings.gradle.kts app-android include when building with an
+// Android SDK; the VM JVM placeholder build must not see AGP).
+// See docs/phase01/ANDROID-LAPTOP-LEG.md for exact steps.
+plugins {
+    id("com.android.application") version "8.7.3"
+    id("org.jetbrains.kotlin.android") version "2.2.10"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
+}
+
+android {
+    namespace = "dev.sovereign.nodesengine.app"
+    compileSdk = 35  // AGP 8.7.3 tested ceiling; bump AGP+SDK together
+    defaultConfig {
+        applicationId = "dev.sovereign.nodesengine"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0-demo"
+    }
+    buildTypes {
+        release {
+            // M11 R8 release: minify + shrink resources. Engine is
+            // pure Kotlin (no NDK/JNI, no .so), so 16 KB ELF page
+            // alignment is vacuous for native libs; verify APK zip
+            // alignment on laptop leg (zipalign -c -P 16 -v 4).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "android/proguard-rules.pro",
+            )
+        }
+    }
+    // R2 (BLU cold load): baked pack assets stored uncompressed so
+    // assets.open().readBytes() skips inflate on the main thread.
+    // DSL untested on VM (no SDK); if AGP rejects, fallback is
+    // aaptOptions { noCompress += listOf("wad", "sntc") }.
+    androidResources {
+        noCompress += listOf("wad", "sntc")
+    }
+    packaging {
+        jniLibs {
+            // No native libraries ship; keep legacy packaging off so
+            // any future .so is stored uncompressed + 16 KB aligned.
+            useLegacyPackaging = false
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true; buildConfig = true }
+    // Flavor solve (Glenn dual-mode): personal bakes owner's WADs on his
+    // machine only, never committed; public uses SAF import (no Freedoom bundled).
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("personal") {
+            dimension = "distribution"
+            applicationId = "dev.sovereign.ultradoom"
+        }
+        create("public") { dimension = "distribution" }
+    }
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("android/src/main/kotlin")
+            manifest.srcFile("android/src/main/AndroidManifest.xml")
+            res.srcDirs("android/src/main/res")
+        }
+        // WO-D1 baked pack: laptop-only assets, git-ignored.
+        getByName("personal") { assets.srcDirs("src/personal/assets") }
+    }
+
+}
+
+dependencies {
+    implementation(project(":engine-core"))
+    implementation(project(":engine-vanilla"))
+    implementation(project(":engine-ext"))
+    implementation(platform("androidx.compose:compose-bom:2025.01.00"))
+    implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.runtime:runtime")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
+    implementation("androidx.datastore:datastore-preferences:1.1.2")
+}
+
+// WO-D1 + Op1 fail-closed bake gate: personal build refuses to
+// assemble without a complete, hash-exact baked pack (IWAD +
+// PWADs + attract, manifest v2 roles) in src/personal/assets.
+val verifyPersonalPack = tasks.register("verifyPersonalPack") {
+    doLast {
+        val dir = file("src/personal/assets")
+        val manifestFile = File(dir, "pack-manifest.json")
+        check(manifestFile.exists()) {
+            "Baked pack missing: run scripts/bake-pack.sh <iwad> [pwad...] first"
+        }
+        val json = manifestFile.readText()
+        // File objects in any field order, optional "role" (v2).
+        val objects = Regex("\\{[^{}]*\"name\"[^{}]*}").findAll(json)
+            .map { it.value }.toList()
+        check(objects.isNotEmpty()) { "pack-manifest.json lists no files" }
+        fun field(obj: String, key: String): String? = Regex(
+            "\"$key\"\\s*:\\s*\"([^\"]*)\"").find(obj)?.groupValues?.get(1)
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val listed = mutableSetOf<String>()
+        var iwads = 0
+        var firstWadRole: String? = null
+        for (obj in objects) {
+            val name = field(obj, "name")
+                ?: error("pack-manifest.json: file without name: $obj")
+            val sha = field(obj, "sha256")
+                ?: error("pack-manifest.json: file without sha256: $obj")
+            check(sha.matches(Regex("[0-9a-fA-F]{64}"))) {
+                "pack-manifest.json: bad sha256 for $name"
+            }
+            check(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) &&
+                ".." !in name) { "pack-manifest.json: bad file name: $name" }
+            check(listed.add(name.lowercase())) {
+                "pack-manifest.json: duplicate file: $name"
+            }
+            val role = field(obj, "role")?.lowercase()
+                ?: when {
+                    name.endsWith(".sntc", true) -> "attract"
+                    name.endsWith(".wad", true) ->
+                        if (firstWadRole == null) "iwad" else "pwad"
+                    else -> "data"
+                }
+            if (role == "iwad" || role == "pwad") {
+                if (firstWadRole == null) firstWadRole = role
+                if (role == "iwad") iwads++
+            }
+            val f = File(dir, name)
+            check(f.exists()) { "Baked file missing: ${f.name}" }
+            val actual = md.digest(f.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(actual.equals(sha, ignoreCase = true)) {
+                "Baked file hash mismatch: ${f.name}"
+            }
+        }
+        check(iwads == 1 && firstWadRole == "iwad") {
+            "pack-manifest.json: need exactly 1 iwad, first in load order"
+        }
+        // No stale pack files riding along unlisted in the APK.
+        val onDisk = dir.listFiles()
+            ?.filter { it.isFile && (it.extension.lowercase() in
+                setOf("wad", "sntc")) }
+            ?.map { it.name.lowercase() }?.toSet() ?: emptySet()
+        check(onDisk.all { it in listed }) {
+            "Unlisted baked file(s) in assets: ${onDisk - listed}"
+        }
+        println("verifyPersonalPack: ${objects.size} files hash-exact")
+    }
+}
+tasks.matching { it.name.contains("Personal") && (it.name.contains("assemble") || it.name.contains("bundle") || it.name.contains("install") || it.name.contains("package")) }
+    .configureEach { dependsOn(verifyPersonalPack) }
