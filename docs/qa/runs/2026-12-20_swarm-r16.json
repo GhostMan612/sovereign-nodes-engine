@@ -1,0 +1,54 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "cdb1409fa4cba8eee4676b17c42180f48a5c5972",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R15; python verifier last-wins follow-up still open (fail-closed direction)",
+  "ci": "push run 50602545544 Maven Central 429 cleared on plain failed-jobs rerun attempt 2 SUCCESS; PR MERGEABLE/CLEAN 8/8 checks pass at cdb1409",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Docs/QA truth fixes only on base cdb1409; no code change",
+    "Lane01 seam-host flag call_01a292b1d2a4713b9619f4dcc347c347 excluded untouched, not read/processed; no seam wiring this round",
+    "Lane02 CI rerun + docs audit integrated as docs fixes; PR body refreshed, still draft, no merge"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance",
+    "Python catalog verifier duplicate hardening (object_pairs_hook) follow-up",
+    "Seam corridor host wiring + real-pack bake/graft acceptance UNWIRED/UNTESTED (carried R14/R15); resume only on Glenn fresh go-ahead naming flagged step"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "flag_note": "lane01 seam-host flag-stopped excluded untouched; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "d03e8fdabb8d0c3b0ed7d5f4065d6cc7cf3fe0e1",
+  "lanes_integrated": [
+    "lane02-ci-docs"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane01-seam-host"
+  ],
+  "payload_hygiene": "docs/QA only; no wad/music/pack/binary in diff; no BYO/import/SAF added",
+  "pr": 11,
+  "production_sources": 63,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert d03e8fdabb8d0c3b0ed7d5f4065d6cc7cf3fe0e1",
+  "run": "swarm-r16-integration",
+  "status": "pass",
+  "suite": "643/643",
+  "suite_base": "643/643",
+  "suite_first_run": "643/643 unchanged docs-only; counts derived base cdb1409 -> head d03e8fd @Test 643->643 production_sources 63->63; anchor unchanged no code diff"
+}
