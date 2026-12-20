@@ -142,8 +142,22 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R21 (18–20 Dec 2026) — current state
-Twenty-one swarm rounds on draft PR #11; R21 base `708b6d2`
+## Swarm rounds R1–R22 (18–20 Dec 2026) — current state
+Twenty-two swarm rounds on draft PR #11; R22 base `303f6d9`
+(R21 QA head) integrates lane02 status only: GRAFTED status
+surface (the R21 recorded follow-up) — `SeamHost`
+statusLine/logLine/statusLines fail-closed formatter
+(inconsistent state never claims GRAFTED; empty ⇒
+single-map said out loud), `Hud.drawSeamStatus` menu strip
+(y≥178, cap 3), `EngineHost.seamStatusLines` + `Log.i`
+seam-status at prepare/pack-install/cluster-start/
+seam-enter-next (runCatching-wrapped) + menu/pause strip,
+`MainActivity` debug-HUD readout; +6 tests, suite
+672 → 678; purely additive, no playsim/sim/save touched.
+**R22 lane01 (Python verifier) is flag-excluded**: NEW flag
+`call_01a294332a6373e4a51f9f3c1fb2df62`; not read/applied/
+pruned — pending Glenn's go-ahead naming that call; Python
+stays **111/111**. R21 base `708b6d2`
 (R20 QA head) integrates lane01 cluster + lane03 device-docs:
 third physical cluster E1M6+E1M7 (`OP2-E1M6-E1M7` spec,
 hard-break guards `secretMaps={E1M9}`/`bossExitMaps={E1M8}`;
@@ -160,7 +174,7 @@ device acceptance package at `708b6d2`
 checks — extend to the third cluster at bake time) and
 stale-doc fixes; its finding that `EngineHost.status`
 per-cluster GRAFTED/fallback text has no UI/log surface is a
-recorded follow-up, not implemented in R21. **R21 lane02
+recorded follow-up, implemented in R22 (above). **R21 lane02
 (Python verifier) is flag-excluded**: its final
 cleanup/re-verify exec flag-stopped
 (`call_01a2941ae04b779592f2a4714a66e5b7`); not integrated,
@@ -204,14 +218,14 @@ stricter than bake). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **672/672**, Python
+physical lump bake. JVM suite **678/678**, Python
 **111/111** (corpus-oracle 58 + QA 43 + scripts 10, CI
-`python-tools` derivation; R21 lane02 Python-verifier work
+`python-tools` derivation; R22 lane01 Python-verifier work
 flag-excluded, see above), E1M1 anchor `5eefbb22…` tic 1244
-replay match (not re-run R21; no playsim diff), D5 FULL
+replay match (not re-run R22; no playsim diff), D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
 production_sources 65 derived via
-`review_packet.py counts` (@Test 667 → 672). Device
+`review_packet.py counts` (@Test 672 → 678). Device
 **UNTESTED**: laptop Freedoom bake → signed personal release
 → BLU B160V, then Moto G 2025 acceptance still owed (package:
 `docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md`); CI
@@ -229,7 +243,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21}.json`
+`docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.

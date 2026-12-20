@@ -125,9 +125,9 @@ remains manual/log evidence.
 Round templates: `docs/qa/qa-template-round<N>.json` (latest
 template: round11, base `fe1ee2c` = R10 head, suite_base 614/614,
 production_sources base 60 — historical template values, NOT
-current; filed records run through R21, suite 672/672
-(R21 lane02 Python-verifier flag-excluded
-`call_01a2941ae04b779592f2a4714a66e5b7`, Python 111/111)
+current; filed records run through R22, suite 678/678
+(R22 lane01 Python-verifier flag-excluded
+`call_01a294332a6373e4a51f9f3c1fb2df62`, Python 111/111)
 — derive head values with `counts`) — integrator fills
 real head/counts; placeholders are never filed.
 Note: the filed R10 record (`2026-12-19_swarm-r10.json`) is a thin
@@ -135,5 +135,5 @@ same-commit record (short anchor, no head/base/rollback); it
 validates with 1 warning. R11 must follow the head rule above in
 full — do not copy the R10 shape.
 
-Python counts (CI `python-tools` derivation, R9–R21):
+Python counts (CI `python-tools` derivation, R9–R22):
 corpus-oracle 58 + QA 43 + scripts 10 = 111 total.
