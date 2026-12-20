@@ -3,6 +3,7 @@ package dev.sovereign.nodesengine.game
 import dev.sovereign.nodesengine.core.AmmoType
 import dev.sovereign.nodesengine.core.CampaignMode
 import dev.sovereign.nodesengine.core.CampaignSettings
+import dev.sovereign.nodesengine.core.CompatLevel
 import dev.sovereign.nodesengine.core.DirectorDecision
 import dev.sovereign.nodesengine.core.DirectorTrigger
 import dev.sovereign.nodesengine.core.EngineProfile
@@ -19,16 +20,22 @@ import java.nio.file.StandardCopyOption
 import java.util.zip.CRC32
 
 /**
- * M4-5 save/load. Own versioned format "SNSV" v14 (v14 DirectorZones
+ * M4-5 save/load. Own versioned format "SNSV" v15 (v15 simulator
+ * compatibility level + beta-Lost-Soul flag (Q5) and pending
+ * Boom switch-texture reverts (lane06, folded in at integration); v14 DirectorZones
  * recorded-input state; v13 trigger-edge/
- * spawn/projectile/mover/scroller fields; v1-v12 saves still decode
- * with defaults) (original to this
+ * spawn/projectile/mover/scroller fields; v1-v14 saves still decode,
+ * with unrecorded compatibility fields) (original to this
  * engine): header (profile, mode, campaign position, map, skill, seed),
  * full playsim snapshot, director decisions, extension blobs keyed by
  * registry namespace, CRC32 trailer. Corruption is a typed error,
  * never a crash or a silently half-loaded game. Writes are atomic
- * (tmp + rename). VANILLA_STRICT saves carry no extension blobs and
- * no director decisions — extensions stay inert across save/load.
+ * (tmp + rename). Director-inert saves (VANILLA_STRICT, or a
+ * director-disabled mode such as Classic) carry no extension blobs
+ * in strict, and no director decisions, fired triggers, or
+ * DirectorZones state in any inert configuration — encode strips
+ * them, decode rejects crafted bytes that carry them, and apply
+ * rejects them before mutating the target (Q5 save isolation).
  */
 
 sealed interface SaveError {
@@ -58,12 +65,20 @@ data class SaveGame(
     val snapshot: Simulator.Snapshot,
     /** Extension blobs per registry namespace (Sovereign content etc.). */
     val extensionBlobs: Map<String, ByteArray> = emptyMap(),
+    /** Simulator compatibility level at capture (SNSV v15).
+     *  Null = unrecorded (pre-v15 save): apply cannot check it and
+     *  must not invent one, so legacy saves keep loading. */
+    val compatLevel: CompatLevel? = null,
+    /** Simulator beta-Lost-Soul flag at capture (SNSV v15);
+     *  null = unrecorded, as [compatLevel]. */
+    val betaLostSoul: Boolean? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         other is SaveGame && profile == other.profile && config == other.config &&
             mapName == other.mapName &&
             skill == other.skill && seed == other.seed && position == other.position &&
             snapshot == other.snapshot &&
+            compatLevel == other.compatLevel && betaLostSoul == other.betaLostSoul &&
             extensionBlobs.keys == other.extensionBlobs.keys &&
             extensionBlobs.all { (k, v) -> v.contentEquals(other.extensionBlobs[k]) }
 
@@ -71,7 +86,7 @@ data class SaveGame(
 }
 
 object SaveCodec {
-    const val VERSION = 14
+    const val VERSION = 15
     /** Extension-blob namespace carrying the seam transit state. */
     const val SEAM_BLOB_KEY = "seam"
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'N'.code.toByte(), 'S'.code.toByte(), 'V'.code.toByte())
@@ -96,7 +111,13 @@ object SaveCodec {
         w.bool(save.position.newGamePlus)
         w.strSet(save.position.trophies) // v5 (M10)
         w.str(save.mapName); w.i32(save.skill); w.i32(save.seed)
-        encodeSnapshot(w, save.snapshot)
+        // Q5: director-inert saves write no Director state, even
+        // if the in-memory snapshot was handed some.
+        encodeSnapshot(w, save.snapshot,
+            stripDirector = directorInert(save.profile, save.config.settings.mode))
+        // v15 compatibility fields; "" / -1 = unrecorded (legacy).
+        w.str(save.compatLevel?.name ?: "")
+        w.i32(when (save.betaLostSoul) { null -> -1; false -> 0; true -> 1 })
         val blobs = if (save.profile == EngineProfile.VANILLA_STRICT) emptyMap() else save.extensionBlobs
         w.i32(blobs.size)
         for ((key, blob) in blobs.toSortedMap()) {
@@ -164,6 +185,35 @@ object SaveCodec {
                 return SaveResult.Err(SaveError.BadValue("skill", skill.toString()))
             }
             val snapshot = decodeSnapshot(r, version)
+            // Q5 fail-closed: bytes carrying Director state in a
+            // director-inert save are non-canonical (encode strips
+            // it), whether crafted or written by a leaking writer.
+            if (directorInert(profile, mode) && hasDirectorState(snapshot)) {
+                return SaveResult.Err(SaveError.BadValue(
+                    "directorState", "director state in director-inert save"))
+            }
+            var compatLevel: CompatLevel? = null
+            var betaLostSoul: Boolean? = null
+            if (version >= 15) {
+                val compatName = r.str("compatLevel")
+                compatLevel = if (compatName.isEmpty()) null
+                    else enum<CompatLevel>(compatName, "compatLevel")
+                betaLostSoul = when (val v = r.i32("betaLostSoul")) {
+                    -1 -> null; 0 -> false; 1 -> true
+                    else -> throw DecodeFail(
+                        SaveError.BadValue("betaLostSoul", v.toString()))
+                }
+            }
+            // Non-canonical: pending switch reverts exist only in
+            // a boom-active save (extended + compat >= BOOM, both
+            // recorded in v15); anything else is crafted/leaking.
+            if (snapshot.switchReverts.isNotEmpty() &&
+                !dev.sovereign.nodesengine.core.boomFeaturesActive(
+                    profile, compatLevel ?: CompatLevel.VANILLA)
+            ) {
+                return SaveResult.Err(SaveError.BadValue(
+                    "switchReverts", "switch reverts in boom-inert save"))
+            }
             val blobCount = r.count("extensionBlobs")
             val blobs = LinkedHashMap<String, ByteArray>()
             var prevBlobKey: String? = null
@@ -196,6 +246,7 @@ object SaveCodec {
                     // of committing a shell/sim skill split on load.
                     FrontDoorConfig(door, flavor, profile, settings, skill),
                     position, mapName, skill, seed, snapshot, blobs,
+                    compatLevel, betaLostSoul,
                 ),
             )
         } catch (e: DecodeFail) {
@@ -256,6 +307,8 @@ object SaveCodec {
             seed = sim.seed,
             snapshot = sim.snapshot(),
             extensionBlobs = blobs,
+            compatLevel = sim.compatLevel,
+            betaLostSoul = sim.betaLostSoul,
         )
     }
 
@@ -298,14 +351,53 @@ object SaveCodec {
         return null
     }
 
-    /** Apply to a fresh simulator of the same map. Typed errors only. */
+    /** Director runs only in SOVEREIGN_EXTENDED with a
+     *  director-enabled mode (Simulator.directorActive); every
+     *  other configuration is director-inert. */
+    fun directorInert(profile: EngineProfile, mode: CampaignMode): Boolean =
+        profile != EngineProfile.SOVEREIGN_EXTENDED || !mode.directorEnabled
+
+    fun hasDirectorState(snapshot: Simulator.Snapshot): Boolean =
+        snapshot.directorDecisions.isNotEmpty() ||
+            snapshot.directorTriggersFired.isNotEmpty() ||
+            snapshot.zoneDirectorState.isNotEmpty()
+
+    /** Save-internal consistency, checked before any host state
+     *  or simulator is touched: header vs config must agree, and
+     *  a director-inert save must carry no Director state. */
+    fun headerError(save: SaveGame): SaveError? {
+        if (save.config.profile != save.profile) {
+            return SaveError.BadValue("profile",
+                "config ${save.config.profile} != header ${save.profile}")
+        }
+        if (save.config.skill != save.skill) {
+            return SaveError.BadValue("skill",
+                "config ${save.config.skill} != header ${save.skill}")
+        }
+        if (directorInert(save.profile, save.config.settings.mode) &&
+            hasDirectorState(save.snapshot)
+        ) {
+            return SaveError.BadValue("directorState",
+                "director state in director-inert save")
+        }
+        return seamError(save)
+    }
+
+    /** Apply to a fresh simulator of the same map. Typed errors only.
+     *  Every check runs before restore, so a rejected apply leaves
+     *  the target simulator untouched (atomic). */
     fun apply(save: SaveGame, sim: Simulator): SaveError? {
         if (!save.mapName.equals(sim.map.name, ignoreCase = true)) {
             return SaveError.MapMismatch(save.mapName, sim.map.name)
         }
+        headerError(save)?.let { return it }
         // Exactness needs the same construction parameters: profile
         // gates feature sections, skill>=5 changes reaction/fast/
-        // respawn, seed feeds director/genealogy planning.
+        // respawn, seed feeds director/genealogy planning, settings
+        // gate the director/carryover/hell escalation, and the
+        // compatibility level gates Boom/MBF21/ID24 sections.
+        // Unrecorded (pre-v15) compatibility fields cannot be
+        // checked and are not invented.
         if (save.profile != sim.profile) {
             return SaveError.BadValue("profile", "${save.profile} != ${sim.profile}")
         }
@@ -315,12 +407,29 @@ object SaveCodec {
         if (save.seed != sim.seed) {
             return SaveError.BadValue("seed", "${save.seed} != ${sim.seed}")
         }
-        seamError(save)?.let { return it }
+        if (save.config.settings != sim.settings) {
+            return SaveError.BadValue("settings",
+                "${save.config.settings} != ${sim.settings}")
+        }
+        if (save.compatLevel != null && save.compatLevel != sim.compatLevel) {
+            return SaveError.BadValue("compatLevel",
+                "${save.compatLevel} != ${sim.compatLevel}")
+        }
+        if (save.betaLostSoul != null && save.betaLostSoul != sim.betaLostSoul) {
+            return SaveError.BadValue("betaLostSoul",
+                "${save.betaLostSoul} != ${sim.betaLostSoul}")
+        }
+        if (!sim.directorActive && hasDirectorState(save.snapshot)) {
+            return SaveError.BadValue("directorState",
+                "director state into director-inert simulator")
+        }
         if (!sim.restore(save.snapshot)) return SaveError.ShapeMismatch
         return null
     }
 
-    private fun encodeSnapshot(w: Writer, s: Simulator.Snapshot) {
+    private fun encodeSnapshot(
+        w: Writer, s: Simulator.Snapshot, stripDirector: Boolean = false,
+    ) {
         w.i32(s.tic); w.i32(s.rngState)
         w.i32(s.xRaw); w.i32(s.yRaw); w.i32(s.zRaw)
         w.i32(s.momXRaw); w.i32(s.momYRaw); w.i32(s.momZRaw); w.i32(s.angle)
@@ -355,13 +464,14 @@ object SaveCodec {
             w.i32(m.waitTics); w.bool(m.returnRaw != null); w.i32(m.returnRaw ?: 0)
             w.bool(m.repeat); w.i32(m.waiting); w.bool(m.isDoor)
         }
-        w.i32(s.directorDecisions.size)
-        for (d in s.directorDecisions) {
+        val decisions = if (stripDirector) emptyList() else s.directorDecisions
+        w.i32(decisions.size)
+        for (d in decisions) {
             w.str(d.trigger.name); w.i32(d.thing.editorNumber)
             w.str(d.anchor.mapName); w.i32(d.anchor.x); w.i32(d.anchor.y); w.i32(d.anchor.sectorTag)
             w.str(d.eliteGraft ?: "")
         }
-        w.strSet(s.directorTriggersFired)
+        w.strSet(if (stripDirector) emptySet() else s.directorTriggersFired)
         w.intList(s.secretsFound.sorted()); w.intList(s.exploredSectors.sorted())
         w.i32(s.nextThingId)
         w.i32(s.deadTics); w.bool(s.prevUse); w.i32(s.noiseSector); w.i32(s.noiseTic)
@@ -402,7 +512,12 @@ object SaveCodec {
         for (ids in s.projHitIds) w.intList(ids.sorted())
         w.intList(s.moverExtra); w.intList(s.wallScrollerExtra)
         // v14 DirectorZones recorded state (empty when inert).
-        w.str(s.zoneDirectorState)
+        w.str(if (stripDirector) "" else s.zoneDirectorState)
+        // v15 pending Boom switch reverts (flat triples; empty
+        // when boom-inert — snapshot strips, decode rejects
+        // non-canonical bytes carrying them, restore rejects
+        // them into a boom-inert simulator).
+        w.intList(s.switchReverts)
     }
 
     private fun decodeSnapshot(r: Reader, version: Int): Simulator.Snapshot {
@@ -576,6 +691,14 @@ object SaveCodec {
         if (version >= 14) {
             zoneDirectorState = r.str("zoneDirectorState")
         }
+        var switchReverts = emptyList<Int>()
+        if (version >= 15) {
+            switchReverts = r.intList("switchReverts")
+            if (switchReverts.size % 3 != 0) {
+                throw DecodeFail(SaveError.BadValue(
+                    "switchReverts", switchReverts.size.toString()))
+            }
+        }
         return Simulator.Snapshot(
             tic, rngState, xRaw, yRaw, zRaw, momX, momY, momZ, angle,
             health, armor, armorType, backpack, ammo, weapons, currentWeapon,
@@ -592,7 +715,7 @@ object SaveCodec {
             d5r3Things, d5r4Things, d5r8Things, d5r10Things, d5r11Things,
             d5r13SoundSectors, prevFire, heldFire, prevWeaponSlot,
             thingSpawnRaw, thingProjExtra, projHitIds, moverExtra,
-            wallScrollerExtra, zoneDirectorState,
+            wallScrollerExtra, zoneDirectorState, switchReverts,
         )
     }
 
@@ -790,7 +913,9 @@ object ProductionSaveLoad {
     ): SaveGame = SaveCodec.capture(sim, shell, seam = seam)
 
     fun prepare(save: SaveGame): Result {
-        SaveCodec.seamError(save)?.let { return Result.Err(it) }
+        // Header consistency + Director isolation + seam, all
+        // before the host builds a candidate or commits shell.
+        SaveCodec.headerError(save)?.let { return Result.Err(it) }
         val state = SaveCodec.seamState(save)
         val snap = save.snapshot
         val carryover = state?.checkpoint?.carryover ?: PlayerCarryover(

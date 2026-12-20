@@ -344,6 +344,23 @@ object LinedefAudit {
         135, 136, 137,
     )
 
+    // Documented animated waterfall/fire/drip curtain families.
+    // B5 Freedoom audit (68 maps): 229 of 287 SEALED_OPENING were
+    // these intentional opaque curtains (WFALL1 63, BFALL1 38,
+    // SFALL1 38, FIREBLU1 27, FIRELAVA 24, FIREWALA 23, SLADRIP1
+    // 16) — 80% noise hiding the real doorway class. Downgraded to
+    // CURTAIN_OPENING (info, still reported), never silently
+    // dropped; every other opaque middle stays SEALED_OPENING.
+    private val CURTAIN_TEXTURES = setOf(
+        "WFALL1", "WFALL2", "WFALL3", "WFALL4",
+        "BFALL1", "BFALL2", "BFALL3", "BFALL4",
+        "SFALL1", "SFALL2", "SFALL3", "SFALL4",
+        "FIREBLU1", "FIREBLU2",
+        "FIRELAV3", "FIRELAVA",
+        "FIREWALA", "FIREWALB", "FIREWALL",
+        "SLADRIP1", "SLADRIP2", "SLADRIP3",
+    )
+
     data class Finding(val line: Int, val kind: String, val detail: String)
 
     fun audit(map: MapData, graphics: Graphics? = null): List<Finding> {
@@ -386,14 +403,29 @@ object LinedefAudit {
                     coversOpening(side.middleTexture, opening) &&
                     sealedSides.add(side.middleTexture)
                 ) {
+                    val curtain =
+                        side.middleTexture.uppercase() in CURTAIN_TEXTURES
                     when (opaque(side.middleTexture)) {
-                        true -> findings += Finding(i, "SEALED_OPENING",
-                            "$sideName middle='${side.middleTexture}' fully opaque over " +
-                                "${opening}u opening (floor $openingFloor ceil $openingCeil) — " +
-                                "doorway renders as solid wall")
-                        null -> findings += Finding(i, "SEALED_OPENING_UNVERIFIED",
-                            "$sideName middle='${side.middleTexture}' over ${opening}u opening; " +
-                                "opacity unverified (no graphics)")
+                        true -> findings += if (curtain) {
+                            Finding(i, "CURTAIN_OPENING",
+                                "$sideName middle='${side.middleTexture}' animated curtain over " +
+                                    "${opening}u opening (floor $openingFloor ceil $openingCeil) — " +
+                                    "intentional, info only")
+                        } else {
+                            Finding(i, "SEALED_OPENING",
+                                "$sideName middle='${side.middleTexture}' fully opaque over " +
+                                    "${opening}u opening (floor $openingFloor ceil $openingCeil) — " +
+                                    "doorway renders as solid wall")
+                        }
+                        null -> findings += if (curtain) {
+                            Finding(i, "CURTAIN_OPENING",
+                                "$sideName middle='${side.middleTexture}' animated curtain over " +
+                                    "${opening}u opening; opacity unverified (no graphics)")
+                        } else {
+                            Finding(i, "SEALED_OPENING_UNVERIFIED",
+                                "$sideName middle='${side.middleTexture}' over ${opening}u opening; " +
+                                    "opacity unverified (no graphics)")
+                        }
                         false -> Unit // masked fence/grate: legitimate
                     }
                 }

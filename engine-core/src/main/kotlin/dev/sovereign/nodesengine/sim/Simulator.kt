@@ -173,6 +173,9 @@ class Simulator(
         const val VIEW_HEIGHT = 41
         const val STEP_HEIGHT = 24
         const val USE_RANGE = 64
+        /** Repeatable switch texture revert delay (lane06):
+         *  documented ~1 second; 35 tics = 1s at 35 tics/s. */
+        const val SWITCH_REVERT_TICS = 35
         // D5 constant audit (docs/phase01/D5-CONSTANT-AUDIT.md):
         // friction 0xE800 documented exact (DoomWiki "Friction");
         // thrust 2048 raw per ticcmd unit (1/32 u/tic) and
@@ -2045,6 +2048,7 @@ class Simulator(
         }
         if (acted) {
             events += Event.SpecialActivated(lineIndex, def.number)
+            swapSwitchTexture(lineIndex, def.repeatable)
             if (!def.repeatable) lineSpecials[lineIndex] = 0
         }
     }
@@ -2467,17 +2471,36 @@ class Simulator(
         }
     }
 
+    /** Pending repeatable-switch texture reverts (Round7 lane06):
+     *  (sideIndex, slot 0=upper/1=lower/2=middle, revertTic). The
+     *  on-name is whatever the slot holds at revert time; the
+     *  off-name resolves through registries.boomLumps then, so a
+     *  slot re-textured by another system is left alone. */
+    private val switchReverts = mutableListOf<Triple<Int, Int, Int>>()
+
     private fun updateAnimation() {
         val frame = tic / 8 // documented ~8 tics per animation frame
+        // Boom ANIMATED sequences (lane06) take precedence over the
+        // hardcoded vanilla table for names they cover; kind is
+        // enforced (texture sequences never rewrite flats and vice
+        // versa). Inert unless boomActive, so strict/vanilla-compat
+        // animation is bit-identical with or without the lump.
+        val lump = if (boomActive) registries.boomLumps else null
         for (state in sectors) {
-            state.floorFlat = animatedName(state.floorFlat, frame)
-            state.ceilFlat = animatedName(state.ceilFlat, frame)
+            state.floorFlat = lump?.flatSequences?.get(state.floorFlat.uppercase())
+                ?.frameAt(tic) ?: animatedName(state.floorFlat, frame)
+            state.ceilFlat = lump?.flatSequences?.get(state.ceilFlat.uppercase())
+                ?.frameAt(tic) ?: animatedName(state.ceilFlat, frame)
         }
         for (side in sides) {
-            side.upper = animatedName(side.upper, frame)
-            side.lower = animatedName(side.lower, frame)
-            side.middle = animatedName(side.middle, frame)
+            side.upper = lump?.textureSequences?.get(side.upper.uppercase())
+                ?.frameAt(tic) ?: animatedName(side.upper, frame)
+            side.lower = lump?.textureSequences?.get(side.lower.uppercase())
+                ?.frameAt(tic) ?: animatedName(side.lower, frame)
+            side.middle = lump?.textureSequences?.get(side.middle.uppercase())
+                ?.frameAt(tic) ?: animatedName(side.middle, frame)
         }
+        updateSwitchReverts()
         for (lineIndex in scrollLines) {
             val line = map.linedefs[lineIndex]
             sides[line.side0].xOffset -= 1
@@ -2488,6 +2511,74 @@ class Simulator(
     private fun animatedName(name: String, frame: Int): String {
         val sequence = Markers.ANIMATIONS[name.uppercase()] ?: return name
         return sequence[frame % sequence.size]
+    }
+
+    /**
+     * Boom SWITCHES texture swap (lane06) on successful activation:
+     * every slot on the line's sidedefs holding an off-name flips to
+     * its on-name. Repeatable switches revert after
+     * [SWITCH_REVERT_TICS] (documented ~1 second button behavior;
+     * exact tic count labeled approximation); once switches stay
+     * on. Pressing an already-on repeatable switch re-arms the
+     * revert, so a save that dropped the pending timer (pre-codec
+     * pre-v15 saves, see Snapshot.switchReverts) self-heals on next use.
+     * Inert unless boomActive with a SWITCHES lump loaded; the
+     * vanilla SW1->SW2 naming convention is deliberately NOT
+     * synthesized here (no lump, no swap — strict hashes and the
+     * anchor cannot move).
+     */
+    private fun swapSwitchTexture(lineIndex: Int, repeatable: Boolean) {
+        if (!boomActive) return
+        val data = registries.boomLumps
+        if (data.switchOnByOff.isEmpty()) return
+        val line = map.linedefs[lineIndex]
+        for (sideIndex in listOf(line.side0, line.side1)) {
+            if (sideIndex !in sides.indices) continue
+            val side = sides[sideIndex]
+            val slots = listOf(side.upper, side.lower, side.middle)
+            for ((slot, name) in slots.withIndex()) {
+                val on = data.switchOnByOff[name.uppercase()]
+                if (on != null) {
+                    when (slot) {
+                        0 -> side.upper = on
+                        1 -> side.lower = on
+                        else -> side.middle = on
+                    }
+                    if (repeatable) armSwitchRevert(sideIndex, slot)
+                } else if (repeatable &&
+                    name.uppercase() in data.switchOffByOn
+                ) {
+                    armSwitchRevert(sideIndex, slot)
+                }
+            }
+        }
+    }
+
+    private fun armSwitchRevert(sideIndex: Int, slot: Int) {
+        switchReverts.removeAll { it.first == sideIndex && it.second == slot }
+        switchReverts += Triple(sideIndex, slot, tic + SWITCH_REVERT_TICS)
+    }
+
+    private fun updateSwitchReverts() {
+        if (switchReverts.isEmpty()) return
+        val data = registries.boomLumps
+        val due = switchReverts.filter { it.third <= tic }
+        if (due.isEmpty()) return
+        switchReverts.removeAll(due.toSet())
+        for ((sideIndex, slot, _) in due) {
+            val side = sides.getOrNull(sideIndex) ?: continue
+            val current = when (slot) {
+                0 -> side.upper
+                1 -> side.lower
+                else -> side.middle
+            }
+            val off = data.switchOffByOn[current.uppercase()] ?: continue
+            when (slot) {
+                0 -> side.upper = off
+                1 -> side.lower = off
+                else -> side.middle = off
+            }
+        }
     }
 
     /**
@@ -2687,6 +2778,13 @@ class Simulator(
         val wallScrollerExtra: List<Int> = emptyList(),
         /** Round2 DirectorZones recorded state (empty pre-v14 / inert). */
         val zoneDirectorState: String = "",
+        /** Pending repeatable-switch reverts (lane06): flat triples
+         *  sideIndex, slot, revertTic. Persisted in SNSV v15
+         *  (folded in at Round7 integration with lane01's v15);
+         *  older saves decode empty = no pending revert, which
+         *  self-heals on next switch use. Boom-inert simulators
+         *  snapshot empty and reject non-empty on restore. */
+        val switchReverts: List<Int> = emptyList(),
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -2706,7 +2804,13 @@ class Simulator(
             t.projOwnerId, t.projHoming, t.projBfgTracers, t.projLifeTics) },
         movers.map { MoverSnap(it.sector, it.ceiling, it.targetRaw, it.speedRaw, it.waitTics,
             it.returnRaw, it.repeat, it.waiting, it.isDoor) },
-        directorDecisions.toList(), directorTriggersFired.toSet(), secretsFound.toSet(),
+        // Q5 save isolation: a director-inert simulator (strict /
+        // Classic / Power Fantasy) snapshots no Director state, so
+        // it can never leak into a strict save/replay/hash even if
+        // the live list was touched outside the director gates.
+        if (directorActive) directorDecisions.toList() else emptyList(),
+        if (directorActive) directorTriggersFired.toSet() else emptySet(),
+        secretsFound.toSet(),
         exploredSectors.toSet(), nextThingId,
         deadTics, prevUse, noiseSector, noiseTic, muzzleFlashTics, onGround,
         sectors.map { it.special },
@@ -2765,6 +2869,8 @@ class Simulator(
             listOf(it.velocityRaw, it.lastSectorScrollRaw, it.lastSectorFloorRaw)
         },
         zoneDirectorStateString(),
+        if (boomActive) switchReverts.flatMap { listOf(it.first, it.second, it.third) }
+        else emptyList(),
     )
 
     /** Restore into a fresh Simulator built from the same map/registries/
@@ -2776,6 +2882,15 @@ class Simulator(
         // optional lists are the legacy (pre-field) default; a
         // non-empty wrong-size list is corruption, not a default.
         fun opt(size: Int, expected: Int) = size == 0 || size == expected
+        // Q5: Director state is not inert-simulator state. Reject
+        // before any mutation instead of restoring decisions /
+        // fired triggers a strict/Classic run could never produce
+        // (zone state already fails closed in the parse below).
+        if (!boomActive && snap.switchReverts.isNotEmpty()) return false
+        if (!directorActive && (snap.directorDecisions.isNotEmpty() ||
+                snap.directorTriggersFired.isNotEmpty() ||
+                snap.zoneDirectorState.isNotEmpty())
+        ) return false
         val parsedZoneState = if (snap.zoneDirectorState.isEmpty()) null
             else parseZoneDirectorState(snap.zoneDirectorState) ?: return false
         // Replay the recorded zone inputs BEFORE mutating: a
@@ -2808,6 +2923,10 @@ class Simulator(
             } ||
             snap.d5r13SoundSectors.any { it !in sectors.indices } ||
             snap.stairsDirection.keys.any { it !in lineSpecials.indices } ||
+            snap.switchReverts.size % 3 != 0 ||
+            snap.switchReverts.chunked(3).any { (side, slot, revertTic) ->
+                side !in sides.indices || slot !in 0..2 || revertTic < 0
+            } ||
             (snap.moverExtra.size == snap.movers.size * 3 &&
                 snap.movers.indices.any { i ->
                     val paired = snap.moverExtra[i * 3 + 2]
@@ -2913,6 +3032,10 @@ class Simulator(
             }
         }
         stairsDirection.clear(); stairsDirection += snap.stairsDirection
+        switchReverts.clear()
+        snap.switchReverts.chunked(3).forEach { (side, slot, revertTic) ->
+            switchReverts += Triple(side, slot, revertTic)
+        }
         keyKindsHeld.clear()
         if (snap.keyKinds.isNotEmpty()) {
             for (entry in snap.keyKinds) {
@@ -3132,7 +3255,10 @@ class Simulator(
         put(currentWeapon.hashCode()); put(weaponCooldown); put(weaponRaiseTics)
         for (type in AmmoType.entries) put(ammo[type] ?: 0)
         put(killCount); put(itemCount); put(secretCount)
-        put(if (playerDead) 1 else 0); put(directorDecisions.size)
+        put(if (playerDead) 1 else 0)
+        // Q5: Director decisions enter the hash only where the
+        // director is active; strict/Classic hashes stay inert.
+        put(if (directorActive) directorDecisions.size else 0)
         for (thing in things) {
             put(thing.id); put(thing.type); put(thing.xRaw); put(thing.yRaw); put(thing.zRaw)
             put(thing.momXRaw); put(thing.momYRaw); put(thing.health)

@@ -201,7 +201,7 @@ class DirectorWiringTest {
         repeat(5) { a.tick(TicCmd.EMPTY) } // telegraph pending, not landed
         val save = SaveCodec.capture(a, GameStateMachine())
         val bytes = SaveCodec.encode(save)
-        assertEquals(14, bytes[4].toInt(), "SNSV v14")
+        assertEquals(15, bytes[4].toInt(), "SNSV v15")
         val decoded = (SaveCodec.decode(bytes) as SaveResult.Ok).save
         assertTrue(decoded.snapshot.zoneDirectorState.isNotEmpty())
         val b = sim(overlay = overlay)

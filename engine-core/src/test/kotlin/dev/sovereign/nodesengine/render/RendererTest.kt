@@ -124,7 +124,11 @@ class RendererTest {
         // Lane07: re-recorded. Old hash pinned a checker sky: sky selection
         // checked lump presence, but SKY1 is a TEXTURE1 definition, so
         // the default sky never resolved. Now the real SKY1 renders.
-        const val GOLDEN_STEP = "03ebf6ed7d630047c6b62386f19fa92f410cd9f835899d98c3cc6f5639719bcb"
+        // Lane05 r7: re-recorded again. Old hash pinned masked
+        // midtexture vertical tiling (64u MASKTEX repeated in the
+        // 96u opening); masked now draws once, remainder see-through
+        // (RendererMaskedMidtextureTest pins the pixels).
+        const val GOLDEN_STEP = "699e18ee16d52670fe5da90a3d975e2304fefb3360acb82afb38275aa63cc63c"
     }
 }
 

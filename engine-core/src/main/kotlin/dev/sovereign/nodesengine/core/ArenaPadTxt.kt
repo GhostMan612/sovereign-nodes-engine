@@ -42,12 +42,35 @@ object PadTxt {
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
 
+    /** Byte-shape validity of a captured/packed author txt; error
+     *  or null. Shared by bake capture (tools-wad) and pack load
+     *  (game/PackLoader) so a txt the bake would deny can never ride
+     *  a hand-assembled pack either. Content is not judged beyond
+     *  shape: empty, oversize, NUL-bearing (binary / UTF-16 / a
+     *  renamed WAD), and whitespace-only files are not a verbatim
+     *  author txt. High bytes (DOS-era CP437 art) pass untouched. */
+    fun txtBytesError(bytes: ByteArray): String? = when {
+        bytes.isEmpty() -> "author txt is empty"
+        bytes.size.toLong() > MAX_TXT_BYTES ->
+            "author txt ${bytes.size} bytes > cap $MAX_TXT_BYTES (wrong file?)"
+        bytes.any { it == 0.toByte() } ->
+            "author txt contains NUL bytes (binary/wrong file?)"
+        bytes.all { it == ' '.code.toByte() || it == '\t'.code.toByte() ||
+            it == '\r'.code.toByte() || it == '\n'.code.toByte() ||
+            it == 0x0B.toByte() || it == 0x0C.toByte() } ->
+            "author txt is whitespace only (no author text)"
+        else -> null
+    }
+
     /** Structural validity of one evidence record; error or null. */
     fun evidenceError(ev: PadTxtEvidence): String? = when {
         !PAD_ID_RE.matches(ev.padId) -> "bad pad id '${ev.padId}'"
         ev.txtFileName.isBlank() ||
-            ev.txtFileName.contains('/') || ev.txtFileName.contains('\\') ->
-            "txt file name must be a basename: '${ev.txtFileName}'"
+            ev.txtFileName.contains('/') || ev.txtFileName.contains('\\') ||
+            ev.txtFileName.any { it.code < 0x20 || it.code == 0x7F } ->
+            "txt file name must be a plain basename: '${ev.txtFileName}'"
+        ev.txtFileName.startsWith(".") ->
+            "txt file name must not be hidden/dotfile: '${ev.txtFileName}'"
         !ev.txtFileName.endsWith(".txt", ignoreCase = true) ->
             "author txt must be a .txt file: '${ev.txtFileName}'"
         !SHA256_RE.matches(ev.sha256) ->
@@ -82,6 +105,9 @@ fun padWithCapturedTxt(pad: PadDef, ev: PadTxtEvidence): PadDef? {
  *    catalogue one day pins a hash — the hashed txt must be present
  *    at bake and copied into the pack, not merely remembered;
  *  - malformed evidence or pinned-hash mismatch denies;
+ *  - one txt hash claimed for two different pads denies (the same
+ *    verbatim txt cannot be two WADs' author txt; a swapped or
+ *    copy-pasted --pad-txt must not arm both pads);
  *  - otherwise permissionGate decides on the captured pad, so
  *    PERSONAL_ONLY still denies distributable extraction and an
  *    unchosen (TBD) arena still denies every build, hashed or not.
@@ -100,6 +126,14 @@ fun arenaPadBakeDenials(
     for (id in padIds.distinct()) {
         if (id !in ArenaPadProduction.knownPads)
             denials += "$id: unknown pad id (fail-closed)"
+    }
+    // Same hash under two pad ids: at most one can be that WAD's
+    // verbatim txt. Deny both rather than guess which.
+    for ((sha, evs) in evidence.groupBy { it.sha256 }) {
+        val pads = evs.map { it.padId }.distinct()
+        if (pads.size > 1)
+            denials += "same captured txt sha256 claimed for multiple pads " +
+                "${pads.sorted()} (swapped/shared txt; fail-closed)"
     }
     val byPad = evidence.groupBy { it.padId }
     for ((padId, evs) in byPad) {

@@ -72,6 +72,8 @@ class Packet(unittest.TestCase):
     def gen(self, **over):
         kw = dict(repo=self.repo, base=self.base, head=self.head, qa_head=None,
                   round="synthetic", lanes_dir=self.lanes, lane_patch=None,
+                  separate_lane=None, loose_file=None, dropped_file=None,
+                  expect_lane=["lane01-x", "lane02-y"], expect_lanes=None,
                   qa_json=self.qa, qa_validator=self.qv,
                   suite_log=[f"core={self.suite_log}"], drive_log=self.drive,
                   out=os.path.join(self.tmp.name, "REVIEW-PACKET.json"))
@@ -85,9 +87,11 @@ class Packet(unittest.TestCase):
                                   strict=True)
         self.assertEqual((errs, warns), ([], []))
         plan = p["review_plan"]
-        self.assertEqual(plan["baseline_hand_derivations"], 10)
+        self.assertEqual(plan["baseline_hand_derivations"], 11)
         self.assertEqual(plan["manual_count"], 2)  # 2 conflict judgments
-        self.assertEqual(plan["reduction_pct"], 80.0)
+        self.assertEqual(plan["reduction_pct"], 81.8)
+        self.assertTrue(p["lane_coverage"]["complete"])
+        self.assertIsNone(p["pr_diff"])  # no qa_head supplied
         self.assertTrue(plan["target_met"])
         self.assertEqual(p["test_annotations"]["base_total"], 1)
         self.assertEqual(p["test_annotations"]["head_total"], 2)
@@ -121,10 +125,11 @@ class Packet(unittest.TestCase):
         self.assertTrue(any("silently dropped" in e for e in errs))
 
     def test_missing_inputs_shrink_reduction_honestly(self):
-        p = self.gen(lanes_dir=None, qa_json=None, suite_log=None,
-                     drive_log=None)
+        p = self.gen(lanes_dir=None, expect_lane=None, qa_json=None,
+                     suite_log=None, drive_log=None)
         plan = p["review_plan"]
-        self.assertEqual(plan["manual_count"], 7)  # 2 conflicts + 5 unverified
+        # 2 conflicts + lane-coverage/suite/anchor/qa-validator/drive/drift
+        self.assertEqual(plan["manual_count"], 8)
         self.assertFalse(plan["target_met"])
         errs, warns = rp.validate(p)
         self.assertEqual(errs, [])
@@ -160,6 +165,148 @@ class Packet(unittest.TestCase):
         p = self.gen()
         for key in schema["required"]:
             self.assertIn(key, p)
+
+    def test_all_lanes_across_dirs_separate_and_loose(self):
+        # R6 failure shape: second round dir + separate-track lane +
+        # loose test file must all be modeled, none invisible.
+        other = os.path.join(self.tmp.name, "swarm-b")
+        write(other, "lane03-z/lane03.patch",
+              "diff --git a/docs/note.md b/docs/note.md\n")
+        write(self.tmp.name, "harness.patch",
+              "diff --git a/prototype/emit.py b/prototype/emit.py\n")
+        p = self.gen(
+            lanes_dir=[self.lanes, other],
+            separate_lane=[f"lane09-harness={self.tmp.name}/harness.patch"],
+            loose_file=["lane01-x=docs/note.md"],
+            expect_lane=["lane01-x", "lane02-y", "lane03-z", "lane09-harness"])
+        cov = p["lane_coverage"]
+        self.assertTrue(cov["complete"])
+        self.assertEqual(cov["separate_track_lanes"], ["lane09-harness"])
+        self.assertEqual(cov["missing_total"], 0)  # separate exempt
+        self.assertEqual(cov["loose_files_total"], 1)
+        # docs/note.md now overlaps lane01 (loose) + lane02 + lane03
+        self.assertIn({"path": "docs/note.md",
+                       "lanes": ["lane01-x", "lane02-y", "lane03-z"]},
+                      p["overlaps"])
+        errs, warns = rp.validate(
+            p, self.repo, [self.lanes, other], None, self.qa, self.drive,
+            [f"core={self.suite_log}"], strict=True,
+            separate_lane=[f"lane09-harness={self.tmp.name}/harness.patch"],
+            loose_file=["lane01-x=docs/note.md"])
+        self.assertEqual((errs, warns), ([], []))
+
+    def test_missing_expected_lane_is_error_not_silent(self):
+        # Pointing at one dir only (R6 lane09-only) must fail validate.
+        p = self.gen(expect_lane=["lane01-x", "lane02-y", "lane03-z"])
+        self.assertEqual(p["lane_coverage"]["missing_lanes"], ["lane03-z"])
+        self.assertFalse(p["lane_coverage"]["complete"])
+        errs, _ = rp.validate(p)
+        self.assertTrue(any("not discovered" in e for e in errs))
+        p2 = self.gen(expect_lane=None, expect_lanes=9)
+        errs, _ = rp.validate(p2)
+        self.assertTrue(any("expected 9 lanes" in e for e in errs))
+        p3 = self.gen(expect_lane=None)
+        errs, warns = rp.validate(p3)
+        self.assertEqual(errs, [])
+        self.assertTrue(any("expectation unspecified" in w for w in warns))
+        errs, _ = rp.validate(p3, strict=True)
+        self.assertTrue(any("expectation unspecified" in e for e in errs))
+        # and lane-coverage drops out of automated without expectation
+        self.assertNotIn("lane-coverage", p3["review_plan"]["automated"])
+
+    def test_dropped_file_named_not_missing(self):
+        # R6 B07 MediaPlayerDeck: intentionally dropped section must
+        # be named, so missing_total remains a real alarm.
+        write(self.lanes, "lane04-drop/lane04.patch",
+              "diff --git a/docs/note.md b/docs/note.md\n"
+              "diff --git a/engine/src/main/Dead.kt b/engine/src/main/Dead.kt\n")
+        p = self.gen(expect_lane=["lane01-x", "lane02-y", "lane04-drop"],
+                     dropped_file=["lane04-drop=engine/src/main/Dead.kt"])
+        self.assertEqual(p["lane_coverage"]["missing_total"], 0)
+        self.assertEqual(p["lane_coverage"]["dropped_files_total"], 1)
+        errs, _ = rp.validate(p, self.repo, self.lanes,
+                              dropped_file=["lane04-drop=engine/src/main/Dead.kt"])
+        self.assertFalse(any("dropped" in e or "missing" in e
+                             for e in errs), errs)
+
+    def test_loose_file_unknown_lane_refused(self):
+        with self.assertRaises(ValueError):
+            self.gen(loose_file=["lane99-nope=docs/note.md"])
+
+    def test_pr_diff_counts_qa_followup(self):
+        # R6 finding 2: integration 3 files, QA follow-up +1 => PR 4.
+        write(self.repo, "docs/qa/runs/x.json", "{}\n")
+        sh(self.repo, "git", "add", "-A")
+        sh(self.repo, "git", "commit", "-qm", "qa follow-up")
+        qh = rp.resolve(self.repo, "HEAD")
+        p = self.gen(qa_head=qh)
+        self.assertEqual(p["diff"]["files_changed"], 3)
+        self.assertIn("base..head", p["diff"]["scope"])
+        self.assertEqual(p["qa_head"]["files_changed"], 1)
+        self.assertEqual(p["pr_diff"]["files_changed"], 4)
+        errs, _ = rp.validate(p, self.repo, self.lanes)
+        self.assertFalse(any("pr_diff" in e or "qa_head" in e
+                             for e in errs), errs)
+
+    def test_rename_in_subdir_path_accurate(self):
+        sh(self.repo, "git", "mv", "docs/note.md", "docs/renamed note.md")
+        sh(self.repo, "git", "commit", "-qm", "rename")
+        files = rp.diff_files(self.repo, self.head,
+                              rp.resolve(self.repo, "HEAD"))
+        self.assertEqual([f["path"] for f in files], ["docs/renamed note.md"])
+        self.assertEqual(files[0]["renamed_from"], "docs/note.md")
+        self.assertTrue(files[0]["status"].startswith("R"))
+
+    def test_plain_diff_deletion_parsed(self):
+        text = ("--- a/engine/src/main/Gone.kt\n+++ /dev/null\n"
+                 "@@ -1 +0,0 @@\n-class Gone\n"
+                 "--- a/docs/old.md\t2026-12-19\n"
+                 "+++ b/docs/new.md\t2026-12-19\n")
+        self.assertEqual(rp.parse_patch_files(text),
+                         ["docs/new.md", "engine/src/main/Gone.kt"])
+
+    def test_prep_grep_flags_untouched_test_asserting_changed_constant(self):
+        # Base test asserts BUDGET_CAP/600; lane changes both and does
+        # not touch the test => flagged. A touched test is excluded.
+        write(self.repo, "engine/src/main/B.kt",
+              "class B { companion object { const val BUDGET_CAP = 600 } }\n")
+        write(self.repo, "engine/src/test/BTest.kt",
+              "class BTest { @Test fun cap() { check(B.BUDGET_CAP == 600) } }\n")
+        sh(self.repo, "git", "add", "-A")
+        sh(self.repo, "git", "commit", "-qm", "cap")
+        base2 = rp.resolve(self.repo, "HEAD")
+        write(self.lanes, "lane05-cap/lane05.patch",
+              "diff --git a/engine/src/main/B.kt b/engine/src/main/B.kt\n"
+              "--- a/engine/src/main/B.kt\n+++ b/engine/src/main/B.kt\n"
+              "@@ -1 +1 @@\n"
+              "-class B { companion object { const val BUDGET_CAP = 600 } }\n"
+              "+class B { companion object { const val BUDGET_CAP = 400 } }\n"
+              "diff --git a/engine/src/test/ATest.kt b/engine/src/test/ATest.kt\n")
+        specs = rp.discover_lanes([self.lanes], None)
+        specs = [s for s in specs if s["lane"] == "lane05-cap"]
+        drift = rp.expectation_drift(
+            self.repo, base2, specs, {"engine/src/main/B.kt",
+                                      "engine/src/test/ATest.kt"})
+        self.assertEqual([c["name"] for c in drift["changed_constants"]],
+                         ["BUDGET_CAP"])
+        self.assertEqual(drift["changed_constants"][0]["old"], "600 } }")
+        self.assertEqual(drift["flagged_files"], ["engine/src/test/BTest.kt"])
+        self.assertTrue(any(h["token"] == "BUDGET_CAP"
+                            for h in drift["flagged_tests"]))
+        # CLI prep: exit 0 advisory, 1 with --fail-on-flag
+        argv = ["prep", "--repo", self.repo, "--base", base2,
+                "--lanes-dir", os.path.join(self.lanes, "lane05-cap")]
+        self.assertEqual(rp.main(argv), 0)
+        self.assertEqual(rp.main(argv + ["--fail-on-flag"]), 1)
+
+    def test_duplicate_lane_names_qualified_by_source(self):
+        other = os.path.join(self.tmp.name, "swarm-b")
+        write(other, "lane01-x/lane01.patch",
+              "diff --git a/docs/note.md b/docs/note.md\n")
+        specs = rp.discover_lanes([self.lanes, other], None)
+        names = sorted(s["lane"] for s in specs)
+        self.assertIn("swarm/lane01-x", names)
+        self.assertIn("swarm-b/lane01-x", names)
 
     def test_unittest_style_suite_log_parsed(self):
         write(self.tmp.name, "py.log", "Ran 20 tests in 0.1s\n\nOK\n")

@@ -62,6 +62,25 @@ class EyesTest {
     }
 
     @Test
+    fun `audit downgrades animated curtain to info, keeps sealed suspects`() {
+        // Lane05 r7 / B5 catalog: 229 of 287 SEALED_OPENING across
+        // 68 Freedoom maps were intentional animated curtains.
+        // They report as CURTAIN_OPENING info; a non-curtain opaque
+        // middle over the same opening stays SEALED.
+        for (curtain in listOf("WFALL1", "BFALL1", "SFALL1", "FIREBLU1",
+            "FIRELAVA", "FIREWALA", "SLADRIP1")) {
+            val findings = LinedefAudit.audit(roomMap(curtain))
+            assertTrue(findings.any { it.kind == "CURTAIN_OPENING" && it.line == 0 },
+                "$curtain curtain info: $findings")
+            assertFalse(findings.any { it.kind.startsWith("SEALED") },
+                "$curtain not sealed noise: $findings")
+        }
+        val sealed = LinedefAudit.audit(roomMap("PDUMMY"))
+        assertTrue(sealed.any { it.kind.startsWith("SEALED") && it.line == 0 },
+            "PDUMMY placeholder stays a sealed suspect: $sealed")
+    }
+
+    @Test
     fun `stuck detector fires once per cooldown while moving`() {
         val d = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
         var firedAt = -1

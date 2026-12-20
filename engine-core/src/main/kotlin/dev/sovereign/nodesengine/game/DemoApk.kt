@@ -1,5 +1,7 @@
 package dev.sovereign.nodesengine.game
 
+import dev.sovereign.nodesengine.core.PadTxt
+import dev.sovereign.nodesengine.core.arenaPadById
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.sim.TicStream
 import dev.sovereign.nodesengine.wad.MapLoader
@@ -213,16 +215,27 @@ data class PackManifest(
             }
             // Pad txts: verbatim author txt per declared ArenaPad,
             // named pad-<padId>.txt so the pad is derivable without
-            // a side table; one per pad, slug ids only.
+            // a side table; one per pad, catalogue ids only (an
+            // unknown pad's txt is undeclared community content,
+            // never silently carried), and no two pads may claim
+            // the same txt hash (swapped/shared txt, as at bake).
             val padIds = HashSet<String>()
+            val padTxtShas = HashSet<String>()
             for (f in files.filter { it.role == PackRole.PAD_TXT }) {
                 val padId = f.name.removePrefix("pad-").removeSuffix(".txt")
                 if (!f.name.startsWith("pad-") || !f.name.endsWith(".txt") ||
                     !padId.matches(Regex("[a-z0-9][a-z0-9-]*"))) {
                     return "manifest: pad-txt file must be pad-<padId>.txt: ${f.name}"
                 }
+                if (arenaPadById(padId) == null) {
+                    return "manifest: pad-txt for unknown pad: $padId"
+                }
                 if (!padIds.add(padId)) {
                     return "manifest: duplicate pad-txt for pad: $padId"
+                }
+                if (!padTxtShas.add(f.sha256.lowercase())) {
+                    return "manifest: same pad-txt sha256 claimed for " +
+                        "multiple pads (swapped/shared txt)"
                 }
             }
             return null
@@ -336,6 +349,12 @@ object PackLoader {
         val padTxtAssets = LinkedHashMap<String, ByteArray>()
         for (f in manifest.padTxtFiles) {
             val padId = f.name.removePrefix("pad-").removeSuffix(".txt")
+            // Same byte-shape gate as bake capture: a hand-assembled
+            // pack cannot smuggle an empty/binary/whitespace txt
+            // past a matching manifest hash.
+            PadTxt.txtBytesError(assets.getValue(f.name))?.let {
+                return Result.Err("pad-txt $padId: $it")
+            }
             padTxtAssets[padId] = assets.getValue(f.name)
         }
         return Result.Ok(

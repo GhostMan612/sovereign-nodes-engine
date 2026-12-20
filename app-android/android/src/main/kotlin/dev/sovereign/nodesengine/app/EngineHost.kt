@@ -14,6 +14,7 @@ import dev.sovereign.nodesengine.core.MapBaselineThreat
 import dev.sovereign.nodesengine.core.ThingId
 import dev.sovereign.nodesengine.core.DehResult
 import dev.sovereign.nodesengine.core.DehackedParser
+import dev.sovereign.nodesengine.core.BoomLumps
 import dev.sovereign.nodesengine.core.Id24Lumps
 import dev.sovereign.nodesengine.core.ArenaPadInstall
 import dev.sovereign.nodesengine.core.ArenaTrial
@@ -236,6 +237,9 @@ class EngineHost(
             // attract/campaign overrides follow DEMOLOOP/UMAPINFO.
             wad?.let { currentWad ->
                 Id24Lumps.loadInto(currentWad, r)
+                // Boom ANIMATED/SWITCHES (lane06): parsed here,
+                // consumed only when Boom features are active.
+                BoomLumps.loadInto(currentWad, r)
                 if (commitShell) {
                     shell.demoLoop = r.id24.demoLoop
                     shell.umapInfo = r.id24.umapInfo

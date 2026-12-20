@@ -507,8 +507,22 @@ object Renderer {
                         }
                         if (middleTex != null) {
                             val tex = middleTex
-                            val topZ = min(front.ceilingHeight, back.ceilingHeight)
-                            val spanTop = screenY(topZ.toDouble(), scale)
+                            // Masked midtexture draws ONCE, never
+                            // tiles vertically (lane05 r7; 572 short
+                            // masked midtextures in Freedoom audit):
+                            // pegged top-anchors to the opening
+                            // ceiling, lower-unpegged bottom-anchors
+                            // to the opening floor (fence sits on
+                            // the floor). The remainder of a taller
+                            // opening stays see-through — drawWallColumn
+                            // tileY=false enforces the single span.
+                            val spanTop = if (line.lowerUnpegged) {
+                                val floorZ = max(front.floorHeight, back.floorHeight)
+                                screenY((floorZ + tex.height).toDouble(), scale)
+                            } else {
+                                val topZ = min(front.ceilingHeight, back.ceilingHeight)
+                                screenY(topZ.toDouble(), scale)
+                            }
                             masked += MaskedColumn(
                                 x, depth, scale, u,
                                 max(openingTop, clipTop), min(openingBottom - 1, clipBottom),
@@ -530,6 +544,7 @@ object Renderer {
             scale: Double, u: Double, tex: Surface, shade: Int,
             xOffset: Int, yOffset: Int, translucent: Boolean = false,
             solid: Boolean = true, colormapName: String? = null,
+            tileY: Boolean = true,
         ) {
             if (top > bottom) return
             val tint = colormapName?.let { gfx.colormapLump(it) }
@@ -541,6 +556,9 @@ object Renderer {
             val fbPx = fb.pixels; val fbW = fb.width
             for (y in top..bottom) {
                 val v = vTop + (y - spanTop) / scale + yOffset
+                // Masked midtexture (tileY=false): rows outside the
+                // single texture span are see-through, not wrapped.
+                if (!tileY && (v < 0.0 || v >= tex.height)) continue
                 val texY = floorMod(floor(v).toInt(), tex.height)
                 val ti = texY * tex.width + texX
                 if (!texTr[ti]) {
@@ -736,6 +754,7 @@ object Renderer {
                         m.x, m.top, m.bottom, m.spanTop, m.vTop, m.scale, m.u,
                         m.texture, m.shade, m.xOffset, m.yOffset, m.translucent,
                         solid = false, colormapName = m.colormapName,
+                        tileY = false,
                     )
                 }
             }

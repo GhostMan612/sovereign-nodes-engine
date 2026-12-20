@@ -244,13 +244,14 @@ object SyntheticMapWad {
         upperTexture: String = "-",
         eastCeiling: Int = 128,
         eastCeilFlat: String = "F_SKY1",
+        dividerFlags: Int = 0,
     ): ByteArray {
         // v0(-128,128) v1(128,128) v2(384,128) v3(384,-128) v4(128,-128) v5(-128,-128)
         val vertexes = listOf(
             -128 to 128, 128 to 128, 384 to 128, 384 to -128, 128 to -128, -128 to -128,
         )
         val lines = listOf(
-            Line(1, 4, 0, side0 = 0, side1 = 1), // divider, dir south, side0=west
+            Line(1, 4, dividerFlags, side0 = 0, side1 = 1), // divider, dir south, side0=west
             Line(4, 5, 0, side0 = 2), // west south
             Line(5, 0, 0, side0 = 3), // west wall
             Line(0, 1, 0, side0 = 4), // west north

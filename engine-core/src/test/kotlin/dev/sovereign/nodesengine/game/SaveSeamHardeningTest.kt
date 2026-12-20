@@ -268,9 +268,9 @@ class SaveSeamHardeningTest {
         val restored = sim(); assertNull(SaveCodec.apply(decoded, restored))
         assertEquals("fb0f875884722b049edf45dea25173b577e141ac859e413d682feb3edcb52050",
             restored.stateHash(), "v12 save must restore to its recorded hash")
-        // Re-encode upgrades to v14 and round-trips.
+        // Re-encode upgrades to v15 and round-trips.
         val upgraded = SaveCodec.encode(decoded)
-        assertEquals(14, upgraded[4].toInt())
+        assertEquals(15, upgraded[4].toInt())
         assertEquals(decoded, (SaveCodec.decode(upgraded) as SaveResult.Ok).save)
     }
     @Test fun `trigger edge state is in snapshot`() {

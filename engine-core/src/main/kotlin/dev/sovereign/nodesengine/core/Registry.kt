@@ -444,6 +444,10 @@ class EngineRegistries {
      *  Populated by [Id24Lumps.loadInto]; consumed only when ID24
      *  features are active. */
     val id24 = Id24Data()
+    /** Boom ANIMATED/SWITCHES lump data (Round7 lane06); empty =
+     *  lumps absent. Populated by [BoomLumps.loadInto]; consumed
+     *  only when Boom features are active. */
+    val boomLumps = BoomLumpData()
 
     init {
         Mbf21Actions.registerInto(actions)

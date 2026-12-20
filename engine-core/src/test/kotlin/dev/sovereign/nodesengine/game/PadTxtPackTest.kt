@@ -81,4 +81,46 @@ class PadTxtPackTest {
         assertTrue(result is PackLoader.Result.Ok, "$result")
         assertTrue((result as PackLoader.Result.Ok).loaded.padTxtAssets.isEmpty())
     }
+
+    // ---- Round7 lane08: pack load mirrors the bake gate ----
+
+    @Test fun padTxtUnknownPadFailsClosed() {
+        // Slug-shaped but not in the catalogue: undeclared community
+        // content must not ride the pack silently.
+        assertTrue(loadWithPadTxt("pad-no-such-pad.txt")
+            is PackLoader.Result.Err)
+        assertTrue(loadWithPadTxt("pad-greenwar2-map09.txt")
+            is PackLoader.Result.Ok)
+    }
+
+    @Test fun padTxtSameHashTwoPadsFailsClosed() {
+        val json = manifestJson(listOf(
+            Triple("00-iwad.wad", "iwad", iwad),
+            Triple("pad-dwango5-map01.txt", "pad-txt", txt),
+            Triple("pad-brit11-map01.txt", "pad-txt", txt),
+            Triple("attract.sntc", "attract", attract),
+        ))
+        val result = PackLoader.load(json, mapOf(
+            "00-iwad.wad" to iwad,
+            "pad-dwango5-map01.txt" to txt,
+            "pad-brit11-map01.txt" to txt,
+            "attract.sntc" to attract,
+        ))
+        assertTrue(result is PackLoader.Result.Err, "$result")
+    }
+
+    @Test fun padTxtByteShapeFailsClosedAtLoad() {
+        // Manifest hash matches the bytes in every case; shape alone
+        // must deny (hand-assembled pack cannot bypass bake capture).
+        for (bad in listOf(
+            ByteArray(0),
+            "  \r\n\t".toByteArray(Charsets.UTF_8),
+            byteArrayOf(0x49, 0x57, 0x41, 0x44, 0, 1, 2),
+            ByteArray(1024 * 1024 + 1) { 'x'.code.toByte() },
+        )) {
+            val result = loadWithPadTxt("pad-dwango5-map01.txt", bad)
+            assertTrue(result is PackLoader.Result.Err,
+                "size=${bad.size} -> $result")
+        }
+    }
 }

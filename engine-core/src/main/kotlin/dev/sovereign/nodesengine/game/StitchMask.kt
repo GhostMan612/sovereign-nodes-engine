@@ -381,6 +381,155 @@ data class ClusterSeam(
 }
 
 /**
+ * The E1M1+E1M2+E1M3 cluster plan (Round 7 lane 04: the Op1 opening
+ * cluster). This is the proven physical-stitch prototype (merged /
+ * vista proven, Round-1 lane-02 PLAN section 2) finally expressed in
+ * the same Kotlin plan form as every later cluster -- until now it
+ * existed only as prose the E1M4+E1M5 plan referenced, with no
+ * entry/crossing semantics, no automap factory, and no bake gates.
+ *
+ * Op1 route shape: spawn in E1M1 (no inbound seam -- this cluster is
+ * the Operation entry), two physical grafts E1M1->E1M2->E1M3 (atlas
+ * score 89 each, vista apertures to sky-landmark silhouette only,
+ * R9), then TWO virtual exits out of E1M3 and no third: the skip
+ * seam E1M3->E1M4 (vista sky-glimpse, the same seam object the
+ * E1M4+E1M5 double rejoin enters through) and the secret seam
+ * E1M3->E1M9 (no vista, never previewed, the same seam object the
+ * E1M9 singleton enters through; its return E1M9->E1M4 rejoins the
+ * next cluster). E1M9 is never co-resident with this cluster and
+ * neither exit may be grafted: [validate] rejects both, and
+ * [exitEligible] fails closed unless the player is actually in
+ * E1M3, so no state earned earlier in the cluster (or leaked from
+ * a foreign cluster's [MaskState]) can arm an exit early.
+ *
+ * Census grounding (aggregate counts only, plan_op1_op3.json, no
+ * payload): E1M1 = 486 linedefs / 88 sectors, E1M2 = 1,033 / 200,
+ * E1M3 = 1,026 / 177; cluster 2,545 linedefs, 465 sectors. NOT in
+ * the available metadata, therefore NOT asserted: per-origin secret
+ * counts ([secretSectorsByOrigin] null = UNVERIFIED, so the Op1
+ * secret denominator stays open in [Op1StitchPlan] rather than
+ * being back-derived), computer-area-map placement, flag census,
+ * key placement, and shelf extents (span 0 = unmeasured, span gate
+ * inert until bake). Secret tags must still be derived from sector
+ * specials at bake time, never from ML_SECRET.
+ */
+object E1M1E1M3Cluster {
+    val origins = listOf("E1M1", "E1M2", "E1M3")
+    const val LINEDEFS = 2545 // 486 + 1033 + 1026, census
+    const val SECTORS = 465 // 88 + 200 + 177
+    val linedefsByOrigin = mapOf("E1M1" to 486, "E1M2" to 1033, "E1M3" to 1026)
+    val sectorsByOrigin = mapOf("E1M1" to 88, "E1M2" to 200, "E1M3" to 177)
+    /** Per-origin secret census UNVERIFIED in available metadata:
+     *  null, not empty/zero -- zero would assert "no secrets". */
+    val secretSectorsByOrigin: Map<String, Int>? = null
+    /** Computer-map placement UNVERIFIED: null, not empty. */
+    val computerMapOrigins: Set<String>? = null
+    /** Shelf span UNVERIFIED (prototype extents not in metadata). */
+    const val SHELF_SPAN_X = 0
+    const val SHELF_SPAN_Y = 0
+
+    val internalSeams = listOf(
+        ClusterSeam("E1M1", "E1M2", kind = "mainline", physical = true, vista = true),
+        ClusterSeam("E1M2", "E1M3", kind = "mainline", physical = true, vista = true),
+    )
+    /** Skip exit: same seam object [E1M4E1M5Cluster] enters through,
+     *  so the two plans cannot drift. Virtual, sky vista only. */
+    val skipExitSeam = E1M4E1M5Cluster.entrySeams.first { it.kind == "skip" }
+    /** Secret exit: same seam object the E1M9 singleton enters
+     *  through. Virtual, NO vista -- a secret is never previewed. */
+    val secretExitSeam = E1M8E1M9Plan.E1M9Secret.entrySeam
+    val exitSeams = listOf(skipExitSeam, secretExitSeam)
+    val seams = internalSeams + exitSeams
+
+    data class EntryResult(
+        val firstEntry: Boolean,
+        /** Keys reset on EVERY entry/crossing, first or repeat. At
+         *  spawn entry this is the Operation-start reset. */
+        val keyReset: Boolean,
+        /** True only when this entry armed the checkpoint. */
+        val checkpointArmed: Boolean,
+    )
+
+    /**
+     * Spawn entry into the Operation (no inbound seam exists).
+     * The caller supplies a FRESH [MaskState]; a state carrying any
+     * foreign origin/computer-map/secret knowledge (e.g. a previous
+     * Operation's or the E1M9 singleton's state passed by mistake)
+     * is refused whole -- returns null and mutates nothing -- rather
+     * than silently importing reveal state across a hard break.
+     * Idempotent on repeat entry (death-restore to Op entry):
+     * reveal state and the original checkpoint are preserved, keys
+     * still reset.
+     */
+    fun enterCluster(
+        state: MaskState,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        val foreign = state.originState.keys.any { it !in origins } ||
+            (state.currentOrigin.isNotEmpty() && state.currentOrigin !in origins) ||
+            state.computerMapOrigins.any { it !in origins } ||
+            state.secretsEntered.any { it.substringBefore(':') !in origins } ||
+            state.secretsCredited.any { it.substringBefore(':') !in origins }
+        if (foreign) return null
+        val first = state.enterOrigin("E1M1")
+        return EntryResult(
+            firstEntry = first,
+            keyReset = true,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /**
+     * Cross one internal graft seam. Legal only from an entered
+     * source origin, so E1M3 reveal state can never be armed from
+     * E1M1 by skipping E1M2 (R1 keeps it hidden until its own
+     * crossing). Keys reset on every crossing; destination
+     * checkpoint arms only on first entry to that origin.
+     * Backtracking is a plain [MaskState.enterOrigin] by the host.
+     * Returns null for a non-internal seam or an unentered source.
+     */
+    fun crossInternalSeam(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via !in internalSeams) return null
+        if (!state.entered(via.src)) return null
+        state.approachSeam(via.id)
+        val first = state.enterOrigin(via.dst)
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /**
+     * May the player leave the cluster through [via] right now?
+     * Both exits live in E1M3, so eligibility requires E1M3 entered
+     * AND current: having visited E1M3 and backtracked to E1M2 does
+     * not arm either exit, and no other seam (internal, chapter,
+     * a grafted variant of either exit) is ever eligible. Pure
+     * query -- entering the destination is the destination plan's
+     * call on ITS fresh/cluster state ([E1M4E1M5Cluster.enterCluster]
+     * double rejoin, [E1M8E1M9Plan.enterSingleton] for E1M9), so
+     * this cluster's reveal state cannot leak across either seam.
+     */
+    fun exitEligible(state: MaskState, via: ClusterSeam): Boolean =
+        via in exitSeams && state.currentOrigin == "E1M3" && state.entered("E1M3")
+
+    /** Bake gates for this cluster as planned. Empty = may bake
+     *  (span gate inert while extents are unmeasured, see above). */
+    fun validate(): List<String> = ClusterPlan.validate(
+        origins = origins, linedefs = LINEDEFS,
+        shelfSpanX = SHELF_SPAN_X, shelfSpanY = SHELF_SPAN_Y,
+        seams = seams,
+        secretMaps = setOf("E1M9"),
+        bossExitMaps = setOf("E1M8"),
+    )
+}
+
+/**
  * The E1M4+E1M5 cluster plan (first new cluster beyond the proven
  * E1M1+E1M2+E1M3 prototype). Entry is a double rejoin: the skip seam
  * E1M3->E1M4 and the secret return E1M9->E1M4 are both virtual, both
@@ -440,6 +589,15 @@ object E1M4E1M5Cluster {
             checkpointArmed = first && !checkpointAlreadyArmed,
         )
     }
+
+    /** Bake gates for this cluster as planned. Empty = may bake. */
+    fun validate(): List<String> = ClusterPlan.validate(
+        origins = origins, linedefs = LINEDEFS,
+        shelfSpanX = SHELF_SPAN_X, shelfSpanY = SHELF_SPAN_Y,
+        seams = seams,
+        secretMaps = setOf("E1M9"),
+        bossExitMaps = setOf("E1M8"),
+    )
 }
 
 /**
@@ -643,6 +801,99 @@ object E1M8E1M9Plan {
             shelfSpanX = 0, shelfSpanY = 0, seams = E1M8Boss.seams,
             secretMaps = setOf("E1M9"), bossExitMaps = setOf("E1M8"),
         )
+}
+
+/**
+ * The whole Op1 stitch plan (Round 7 lane 04): Operation 1 is
+ * E1M1->E1M2->E1M3, secret branch E1M3->E1M9->E1M4, rejoin/skip to
+ * E1M4->E1M5, chapter out E1M5->E1M6 into Op2. Three bake units,
+ * never one lump: the [E1M1E1M3Cluster] graft, the E1M9 secret
+ * singleton (virtual-only, never co-resident), and the
+ * [E1M4E1M5Cluster] graft. This object is the aggregate gate the
+ * per-cluster plans cannot express alone: roster exactness (every
+ * Op1 map in exactly one unit, E1M6/E1M8 not smuggled in), route
+ * continuity (each leg of the route is a seam some unit declares,
+ * object-identical where two units share a seam), and secret
+ * denominator honesty (E1M4+E1M5 12 + E1M9 2 are census-verified;
+ * E1M1-E1M3 is UNVERIFIED, so [secretDenominator] is null rather
+ * than a back-derived total presented as census).
+ */
+object Op1StitchPlan {
+    /** Bake units in route order; each is one merged lump (or the
+     *  virtual-only singleton lump). */
+    val units: List<List<String>> = listOf(
+        E1M1E1M3Cluster.origins,
+        E1M8E1M9Plan.E1M9Secret.origins,
+        E1M4E1M5Cluster.origins,
+    )
+    /** Every map Op1 touches, route order (secret branch inline). */
+    val roster = listOf("E1M1", "E1M2", "E1M3", "E1M9", "E1M4", "E1M5")
+    /** Route legs in play order; shared seams are the same objects
+     *  the neighbouring units declare (asserted in tests). */
+    val routeSeams: List<ClusterSeam> =
+        E1M1E1M3Cluster.internalSeams +
+            listOf(
+                E1M1E1M3Cluster.secretExitSeam,
+                E1M8E1M9Plan.E1M9Secret.exitSeam,
+                E1M1E1M3Cluster.skipExitSeam,
+                E1M4E1M5Cluster.internalSeam,
+                E1M4E1M5Cluster.exitSeam,
+            )
+    /** Census-verified secret sectors: E1M4+E1M5 (12) + E1M9 (2). */
+    const val KNOWN_SECRET_SECTORS = 14
+    /** Origins whose secret census is UNVERIFIED; denominator open. */
+    val unverifiedSecretOrigins = E1M1E1M3Cluster.origins
+    /** Full Op1 secret denominator: null until E1M1-E1M3 is censused
+     *  from the vault. Never back-derive it from a remembered total. */
+    val secretDenominator: Int? = null
+
+    /**
+     * Aggregate bake gates. Empty = Op1 may bake as three units.
+     * Fails closed on: any unit gate, a roster map missing or in
+     * two units, a foreign map in any unit, a route leg no unit
+     * declares, a physical or vista-bearing secret leg, or a
+     * physical skip/chapter leg.
+     */
+    fun validate(): List<String> {
+        val errs = mutableListOf<String>()
+        errs += E1M1E1M3Cluster.validate()
+        errs += E1M4E1M5Cluster.validate()
+        // Only the E1M9 half of the hard-break plan belongs to Op1;
+        // E1M8 is Op2's boss singleton and must not enter this gate.
+        errs += ClusterPlan.validate(
+            origins = E1M8E1M9Plan.E1M9Secret.origins,
+            linedefs = E1M8E1M9Plan.E1M9Secret.LINEDEFS,
+            shelfSpanX = 0, shelfSpanY = 0,
+            seams = E1M8E1M9Plan.E1M9Secret.seams,
+            secretMaps = setOf("E1M9"), bossExitMaps = setOf("E1M8"),
+        )
+        val flat = units.flatten()
+        for (map in roster) {
+            val n = flat.count { it == map }
+            if (n != 1) errs += "OP1: roster map $map in $n bake units (want 1)"
+        }
+        for (map in flat) {
+            if (map !in roster) errs += "OP1: foreign map $map in a bake unit"
+        }
+        val declared = (
+            E1M1E1M3Cluster.seams + E1M8E1M9Plan.E1M9Secret.seams +
+                E1M4E1M5Cluster.seams
+            ).toSet()
+        for (leg in routeSeams) {
+            if (leg !in declared) {
+                errs += "OP1: route leg ${leg.src}->${leg.dst} declared by no unit"
+            }
+            if (leg.kind in setOf("secret", "secret-return") &&
+                (leg.physical || leg.vista)
+            ) {
+                errs += "OP1: secret leg ${leg.src}->${leg.dst} physical/vista"
+            }
+            if (leg.kind in setOf("skip", "chapter") && leg.physical) {
+                errs += "OP1: ${leg.kind} leg ${leg.src}->${leg.dst} grafted"
+            }
+        }
+        return errs
+    }
 }
 
 /**

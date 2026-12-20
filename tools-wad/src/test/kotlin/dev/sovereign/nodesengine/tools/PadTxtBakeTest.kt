@@ -120,4 +120,34 @@ class PadTxtBakeTest {
         assertEquals(
             listOf("dwango5-map01" to "/bake dir/a=b.txt"), parsed.padTxtPaths)
     }
+
+    // ---- Round7 lane08 ----
+
+    @Test fun captureRejectsWhitespaceOnlyAndSharedTxt() {
+        val blank = txt("blank.txt", "  \r\n\t \n")
+        assertTrue(capturePadTxt("dwango5-map01", blank)
+            is PadTxtCapture.Err)
+        // Same file offered for two pads: capture succeeds per pad,
+        // the gate denies the shared hash for both.
+        val file = txt("author.txt", "synthetic\n")
+        val shared = parseArenaPadGateArgs(arrayOf(
+            "arenapad-gate", "personal",
+            "--pad-txt", "dwango5-map01=${file.absolutePath}",
+            "--pad-txt", "gothicdm-arena=${file.absolutePath}",
+            "dwango5-map01", "gothicdm-arena"))!!
+        val denials = runArenaPadGate(shared).first
+        assertTrue(denials.any { it.contains("multiple pads") }, "$denials")
+        // Greenwar II MAP09: captured txt passes personal, never
+        // distributable (PERSONAL_ONLY), like the other three pads.
+        val green = parseArenaPadGateArgs(arrayOf(
+            "arenapad-gate", "personal",
+            "--pad-txt", "greenwar2-map09=${file.absolutePath}",
+            "greenwar2-map09"))!!
+        assertTrue(runArenaPadGate(green).first.isEmpty())
+        val greenDist = parseArenaPadGateArgs(arrayOf(
+            "arenapad-gate", "distributable",
+            "--pad-txt", "greenwar2-map09=${file.absolutePath}",
+            "greenwar2-map09"))!!
+        assertTrue(runArenaPadGate(greenDist).first.isNotEmpty())
+    }
 }

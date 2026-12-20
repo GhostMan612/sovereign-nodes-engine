@@ -26,7 +26,7 @@ sealed interface PadTxtCapture {
 }
 
 /** Capture one author txt. Fail-closed: missing/non-file/empty/
- *  oversize/non-.txt/binary (NUL byte = wrong file, e.g. a renamed
+ *  whitespace-only/oversize/non-.txt/binary (NUL byte = wrong file, e.g. a renamed
  *  WAD) all deny. Hash is over the bytes read here; size is their
  *  length, so a file changing mid-read cannot fake the pair. */
 fun capturePadTxt(padId: String, file: File): PadTxtCapture {
@@ -42,13 +42,12 @@ fun capturePadTxt(padId: String, file: File): PadTxtCapture {
     } catch (e: Exception) {
         return PadTxtCapture.Err("$padId: author txt unreadable: ${file.name} (${e.javaClass.simpleName})")
     }
-    if (bytes.isEmpty())
-        return PadTxtCapture.Err("$padId: author txt is empty: ${file.name}")
-    if (bytes.size.toLong() > PadTxt.MAX_TXT_BYTES)
-        return PadTxtCapture.Err("$padId: author txt grew past cap while reading: ${file.name}")
-    if (bytes.any { it == 0.toByte() })
-        return PadTxtCapture.Err(
-            "$padId: author txt contains NUL bytes (binary/wrong file?): ${file.name}")
+    // Shared byte-shape gate (empty/oversize-grown/NUL/whitespace-
+    // only); pack load applies the identical check, so bake and
+    // runtime can never disagree on what a verbatim txt is.
+    PadTxt.txtBytesError(bytes)?.let {
+        return PadTxtCapture.Err("$padId: $it: ${file.name}")
+    }
     val evidence = PadTxtEvidence(
         padId = padId,
         txtFileName = file.name,

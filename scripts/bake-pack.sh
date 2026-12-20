@@ -45,7 +45,8 @@ while [ $# -gt 0 ]; do
     --skill) SKILL=$2; shift 2;;
     --seed) SEED=$2; shift 2;;
     --music-dir) MUSIC_DIR=$2; shift 2;;
-    --pads) PADS=$2; shift 2;;
+    --pads) [ -z "$PADS" ] || { echo "duplicate --pads (declare pads once): $2" >&2; exit 1; }
+            PADS=$2; shift 2;;
     --pad-txt) PAD_TXT_SPECS+=("$2"); shift 2;;
     --out) OUT_DIR=$2; shift 2;;
     --) shift; while [ $# -gt 0 ]; do WADS+=("$1"); shift; done;;
@@ -70,6 +71,11 @@ for w in "${WADS[@]}"; do
   [ -f "$w" ] || { echo "WAD not found: $w" >&2; exit 1; }
   case "$w" in /*) ABS+=("$w");; *) ABS+=("$ROOT/$w");; esac
 done
+# Pad list shape fails closed before any tool/JDK requirement.
+if [ -n "$PADS" ]; then
+  case "$PADS" in ,*|*,|*,,*) echo "bad --pads list (empty pad id): $PADS" >&2; exit 1;; esac
+  case "$PADS" in *[!a-z0-9,-]*) echo "bad --pads list: $PADS" >&2; exit 1;; esac
+fi
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 TOOLS_WAD_RUNNER=${SNE_TOOLS_WAD_RUNNER:-gradle}
 case "$TOOLS_WAD_RUNNER" in gradle|headless) ;; *)
@@ -104,6 +110,7 @@ if [ ${#PAD_TXT_SPECS[@]} -gt 0 ] && [ -z "$PADS" ]; then
   echo "--pad-txt requires --pads (txt for undeclared pad)" >&2; exit 1
 fi
 if [ -n "$PADS" ]; then
+  case "$PADS" in ,*|*,|*,,*) echo "bad --pads list (empty pad id): $PADS" >&2; exit 1;; esac
   PAD_ARGS=$(printf '%s' "$PADS" | tr ',' ' ')
   case "$PAD_ARGS" in *[!a-z0-9\ -]*) echo "bad --pads list: $PADS" >&2; exit 1;; esac
   GATE_ARR=(arenapad-gate personal)

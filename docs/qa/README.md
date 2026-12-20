@@ -44,34 +44,65 @@ and tampered manifests fail closed.
 
 Tests: `python3 -m unittest discover -s tools/qa -v`
 
-## REVIEW-PACKET (R5 lane07, from the R4 review RSI)
+## REVIEW-PACKET (R5 lane07; v2 R7 lane09, from the R6 review)
 
 The R4 independent reviewer hand-derived ~10 checks (diff shape, per-lane
 patch coverage, @Test delta, BYO/payload grep, suite split, QA-validator
 result, Drive verify). The integrator now emits those derivations as a
 machine-readable packet at integration time, and the reviewer verifies
-against the packet instead of re-deriving:
+against the packet instead of re-deriving. Before integrating, run the
+prep grep (R6 finding 5: all 4 first-run failures were existing tests
+asserting changed constants/semantics, 0 code defects):
 
 ```
+python3 tools/qa/review_packet.py prep --repo . --base <base-sha> \
+  --lanes-dir ~/workspace/swarm-r<N> [--lanes-dir <every other lane dir>] \
+  [--loose-file laneXX=<dest/path>] --out prep.json
+# FLAG lines = untouched base tests asserting a changed constant/literal;
+# disposition each before the suite gate (--fail-on-flag to gate on it)
 python3 tools/qa/review_packet.py generate --repo . \
   --base <base-sha> --head <integration-sha> [--qa-head <qa-sha>] \
-  --lanes-dir ~/workspace/swarm-r<N> \
+  --lanes-dir ~/workspace/swarm-r<N> [--lanes-dir <...>] \
+  --expect-lane <every lane of the round, repeat> \
+  [--separate-lane <name=patch>] [--loose-file <lane=dest/path>] \
   --qa-json docs/qa/runs/<file>.json \
   --suite-log core=<test.log> --suite-log tools-wad=<tools-test.log> \
   --drive-log <drive-verify-log.json> --round swarm-r<N> \
   --out REVIEW-PACKET.json
 python3 tools/qa/review_packet.py validate REVIEW-PACKET.json \
-  --repo . --lanes-dir ~/workspace/swarm-r<N> --strict   # reviewer gate
+  --repo . --lanes-dir ~/workspace/swarm-r<N> [--lanes-dir <...>] \
+  [--separate-lane <...>] [--loose-file <...>] --strict  # reviewer gate
 ```
 
-Schema: `tools/qa/review-packet.schema.json`. The validator re-derives
-every git-backed field from the repo, so a stale/hand-edited packet
-fails even with a recomputed `packet_sha256`; missing evidence sources
-are recorded `unverified` (never invented) and shrink the packet's
-`review_plan.reduction_pct` honestly. Remaining manual work is semantic
-judgment on the supplied lane-overlap matrix plus an optional suite
-re-run spot check. Metric: manual derivations vs the 10-item R4
-baseline, target >=50% fewer with zero missed claims (every baseline
-item is automated-and-reverified or explicitly listed manual).
-Counting rules are stated in-packet (`test_annotations.counting_rule`,
-`production_sources.*.counting_rule`).
+All-lane coverage (R6 finding 3: the R6 packet covered lane09 only, so
+Swarm B overlaps were invisible and the conflict claims vacuous):
+`--lanes-dir` is repeatable — point it at **every** lane dir of the
+round — and `--expect-lane`/`--expect-lanes` states the full lane
+list; a short discovery is a validation error, and no expectation at
+all fails `--strict`. Separate-track lanes (own repo, e.g. harness)
+use `--separate-lane name=patch`: hashed and listed, exempt from
+integration presence. Loose files placed outside a patch (R6 B04/B06
+tests) use `--loose-file lane=dest/path` and are presence-checked.
+
+Diff counts (R6 finding 2): `diff` is base..head, integration only;
+with `--qa-head`, `pr_diff` is base..qa_head including the QA
+follow-up — **quote `pr_diff.files_changed` as the PR delta**, never
+the integration count. Paths are `-z`-parsed (rename/space-safe) and
+plain unified diffs are read from ---/+++ pairs, deletions included.
+
+Schema: `tools/qa/review-packet.schema.json` (v2). The validator
+re-derives every git-backed field from the repo, so a stale/hand-edited
+packet fails even with a recomputed `packet_sha256`; missing evidence
+sources are recorded `unverified` (never invented) and shrink the
+packet's `review_plan.reduction_pct` honestly. Remaining manual work
+is semantic judgment on the supplied lane-overlap matrix plus an
+optional suite re-run spot check. Metric: manual derivations vs the
+11-item baseline (R4's 10 + prep grep), target >=50% fewer with zero
+missed claims. Counting rules are stated in-packet
+(`test_annotations.counting_rule`,
+`production_sources.*.counting_rule`, `expectation_drift.rule`).
+
+Round templates: `docs/qa/qa-template-round<N>.json` (current:
+round7, base `a6381a4`, suite_base 537/537) plus the status draft at
+`docs/phase01/swarm-r7-2026-12-19/STATUS-ROUND7-DRAFT.md` —
+integrator fills real head/counts; placeholders are never filed.

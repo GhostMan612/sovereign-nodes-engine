@@ -153,6 +153,26 @@ class StitchAutomapBinding(
     }
 
     companion object {
+        /** E1M1+E1M2+E1M3 (Round 7 lane 04): Op1 opening cluster,
+         *  two internal graft seams. Fresh [MaskState] is the
+         *  caller's Operation-entry contract (see
+         *  [E1M1E1M3Cluster.enterCluster], which refuses a state
+         *  carrying foreign reveal knowledge); the E1M3 exits are
+         *  virtual, so no exit connector lines exist in this lump
+         *  and seam lines naming them are refused by [forOrigins]. */
+        fun forE1M1E1M3(
+            e1m1: MapData,
+            e1m2: MapData,
+            e1m3: MapData,
+            seamLines: List<TaggedLine> = emptyList(),
+            seamApproachSectors: Map<Int, Set<String>> = emptyMap(),
+            state: MaskState = MaskState(),
+        ): StitchAutomapBinding = forOrigins(
+            listOf("E1M1" to e1m1, "E1M2" to e1m2, "E1M3" to e1m3),
+            E1M1E1M3Cluster.internalSeams.map { it.id }.toSet(),
+            seamLines, seamApproachSectors, state,
+        )
+
         /**
          * Bake-side factory for the E1M4+E1M5 cluster: tags both
          * former maps (E1M5 line/sector indices offset past E1M4's,

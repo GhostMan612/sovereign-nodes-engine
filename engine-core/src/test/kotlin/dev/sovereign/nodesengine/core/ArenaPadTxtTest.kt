@@ -137,4 +137,87 @@ class ArenaPadTxtTest {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             PadTxt.sha256Hex("abc".toByteArray(Charsets.UTF_8)))
     }
+
+    // ---- Round7 lane08: shared-txt, name shape, byte shape, matrix ----
+
+    @Test fun sameTxtHashForTwoPadsDeniesBoth() {
+        // One verbatim txt cannot be two WADs' author txt: a swapped
+        // or copy-pasted --pad-txt must not arm both pads, even though
+        // each evidence record is individually well-formed.
+        val denials = arenaPadBakeDenials(
+            listOf(DWANGO5_PAD.padId, GOTHICDM_PAD.padId),
+            BuildKind.PERSONAL,
+            listOf(ev(DWANGO5_PAD.padId, hashA), ev(GOTHICDM_PAD.padId, hashA)))
+        assertTrue(denials.any { it.contains("multiple pads") }, "$denials")
+        // Distinct hashes for distinct pads still pass personal.
+        assertTrue(arenaPadBakeDenials(
+            listOf(DWANGO5_PAD.padId, GOTHICDM_PAD.padId),
+            BuildKind.PERSONAL,
+            listOf(ev(DWANGO5_PAD.padId, hashA),
+                   ev(GOTHICDM_PAD.padId, hashB))).isEmpty())
+    }
+
+    @Test fun evidenceNameShapeFailsClosed() {
+        for (name in listOf(".txt", ".author.txt", "auth\nor.txt",
+                            "author\u0007.txt", "author\u007F.txt")) {
+            val denials = arenaPadBakeDenials(
+                listOf(DWANGO5_PAD.padId), BuildKind.PERSONAL,
+                listOf(ev(DWANGO5_PAD.padId, name = name)))
+            assertTrue(denials.isNotEmpty(), name)
+        }
+        // Ordinary release names (spaces, caps, mixed) still pass.
+        assertTrue(arenaPadBakeDenials(
+            listOf(DWANGO5_PAD.padId), BuildKind.PERSONAL,
+            listOf(ev(DWANGO5_PAD.padId, name = "DWANGO5.TXT"))).isEmpty())
+    }
+
+    @Test fun txtBytesShapeFailsClosed() {
+        assertNotNull(PadTxt.txtBytesError(ByteArray(0)))
+        assertNotNull(PadTxt.txtBytesError("  \r\n\t \u000C".toByteArray()))
+        assertNotNull(PadTxt.txtBytesError(
+            byteArrayOf(0x49, 0x57, 0x41, 0x44, 0, 1)))
+        assertNotNull(PadTxt.txtBytesError(
+            ByteArray((PadTxt.MAX_TXT_BYTES + 1).toInt()) { 'x'.code.toByte() }))
+        // Synthetic text and DOS-era high bytes (CP437 art) pass.
+        assertNull(PadTxt.txtBytesError("synthetic\n".toByteArray()))
+        assertNull(PadTxt.txtBytesError(
+            byteArrayOf(0xB0.toByte(), 0xB1.toByte(), 0x0A, 'x'.code.toByte())))
+    }
+
+    @Test fun allFourPadsPermissionMatrix() {
+        // Catalogue as shipped: PERSONAL_ONLY, txtSha256 = null, arena
+        // chosen for all four (GothicDM MAP05 host Plutonia MAP24).
+        val expected = listOf(
+            Triple("dwango5-map01", "MAP01", "DWANGO5_MAP01"),
+            Triple("gothicdm-arena", "PLUTONIA_MAP24", "GOTHICDM_MAP05"),
+            Triple("brit11-map01", "TNT_MAP11", "BRIT11_MAP01"),
+            Triple("greenwar2-map09", "LEGACY_MAP05", "GREENWAR2_MAP09"))
+        assertEquals(expected.map { it.first }, ALL_ARENA_PADS.map { it.padId })
+        for ((pad, exp) in ALL_ARENA_PADS.zip(expected)) {
+            assertEquals(exp.second, pad.hostMap, pad.padId)
+            assertEquals(exp.third, pad.arenaMap, pad.padId)
+            assertEquals(PadPermission.PERSONAL_ONLY, pad.permission, pad.padId)
+            assertNull(pad.plaque.txtSha256, pad.padId)
+            // No captured txt: both builds deny.
+            for (build in BuildKind.values())
+                assertTrue(arenaPadBakeDenials(
+                    listOf(pad.padId), build, emptyList()).isNotEmpty(),
+                    "${pad.padId}/$build")
+            // Captured+hashed txt: personal passes, distributable
+            // extraction still denies (hash != reuse permission).
+            assertTrue(arenaPadBakeDenials(
+                listOf(pad.padId), BuildKind.PERSONAL,
+                listOf(ev(pad.padId))).isEmpty(), pad.padId)
+            assertTrue(arenaPadBakeDenials(
+                listOf(pad.padId), BuildKind.DISTRIBUTABLE,
+                listOf(ev(pad.padId))).isNotEmpty(), pad.padId)
+        }
+        // All four together, distinct synthetic hashes: personal only.
+        val hashes = listOf("a", "b", "c", "d").map { it.repeat(64) }
+        val allEv = ALL_ARENA_PADS.zip(hashes).map { (pad, h) -> ev(pad.padId, h) }
+        assertTrue(arenaPadBakeDenials(
+            ALL_ARENA_PADS.map { it.padId }, BuildKind.PERSONAL, allEv).isEmpty())
+        assertEquals(4, arenaPadBakeDenials(
+            ALL_ARENA_PADS.map { it.padId }, BuildKind.DISTRIBUTABLE, allEv).size)
+    }
 }

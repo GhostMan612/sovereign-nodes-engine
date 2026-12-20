@@ -420,7 +420,7 @@ class Id24SimTest {
         val shell = GameStateMachine(FrontDoorConfig())
         val save = SaveCodec.capture(original, shell)
         val bytes = SaveCodec.encode(save)
-        assertEquals(14, bytes[4].toInt()) // SNSV v14 (DirectorZones recorded state)
+        assertEquals(15, bytes[4].toInt()) // SNSV v15 (compat fields; v14 DirectorZones)
         val decoded = (SaveCodec.decode(bytes) as SaveResult.Ok).save
         val restored = sim(fixture)
         assertEquals(null, SaveCodec.apply(decoded, restored))

@@ -43,6 +43,10 @@ fun main(args: Array<String>) {
         svulProofMain(args)
         return
     }
+    if (args.isNotEmpty() && args[0] == "svul-boom-proof") {
+        svulBoomProofMain(args)
+        return
+    }
     if (args.isNotEmpty() && args[0] == "render") {
         renderMain(args)
         return
@@ -82,6 +86,7 @@ fun main(args: Array<String>) {
     if (args.isEmpty()) {
         println("usage: tools-wad <file.wad> [more.wad ...]")
         println("       tools-wad svul-proof <generated-svul.wad> <out.png>  (original SVUL in-engine proof)")
+        println("       tools-wad svul-boom-proof <svul-sample.wad> <svul-expansion.wad> <out.png>  (SVUL ANIMATED/SWITCHES in-engine proof)")
         println("       tools-wad render <file.wad> <map> <x> <y> <angleDegrees> <out.png|out.ppm>")
         println("       tools-wad walk <file.wad> <map> <script.txt> <outdir>")
         println("       tools-wad view <file.wad> <map>   (desktop dev viewer)")
