@@ -236,9 +236,9 @@ WIRED (opening cluster). Real-pack graft/menu acceptance
 (incl. OP1-E1M4-E1M5 + OP2-E1M6-E1M7 + OP2-E2M1-E2M4
 graft/fallback, boot cost ×4, mid-cluster save/load, E1M8
 boss-death exit, E2M5 host exit) and
-device remain **UNTESTED** (laptop
+current-head device remain **UNTESTED** (laptop
 bake must report GRAFTED vs fallback + reasons per cluster;
-no BLU B160V / Moto G run). R19 lane02 latch fix was
+no BLU B160V / Moto G run of the current head). R19 lane02 latch fix was
 flag-excluded that round and landed in R20 (above). R17: seam-host wiring (`SeamHost` graft
 fail-closed / host-driven fallback). R16 was docs/QA truth
 only (full rollback = both R16 commits). Python bake
@@ -256,9 +256,17 @@ locally R24; CI `jvm-suite`), Python
 replay match (not re-run R23; no playsim diff), D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
 production_sources 65 derived via
-`review_packet.py counts` (@Test 678 → 684). Device
-**UNTESTED**: laptop Freedoom bake → signed personal release
-→ BLU B160V, then Moto G 2025 acceptance still owed (package:
+`review_packet.py counts` (@Test 678 → 684).
+Device truth (corrected 20 Dec 2026): an earlier APK
+WAS installed and tested by Glenn — the joystick/button layout
+and the Doomguy-photo start/escape menu were configured
+from that device testing, and the BLU load was slow/choppy
+on 16 Dec 2026 (`docs/phase01/BLU-LOWEND-LAYOUT-PERF.md`).
+Changes since that build, including the current head, are
+device-UNTESTED.
+Laptop Freedoom bake → signed personal release
+→ BLU B160V, then Moto G 2025 acceptance of the current head
+still owed (package:
 `docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md`); CI
 `android-compile` is compile evidence only.
 

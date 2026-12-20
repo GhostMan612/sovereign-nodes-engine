@@ -114,12 +114,13 @@ class EngineHost(
         private set
     /** Seam-host sessions by cluster spec name (Round 17 opening
      *  cluster; Round 19 adds the E1M4+E1M5 rejoin; Round 21 the
-     *  E1M6+E1M7 graft; Round 23 the E2M1-E2M4 graft -- E1M8/E2M8
-     *  boss, E1M9/E2M9 secret, and E2M5 secret-host singletons
-     *  never get a session): each prepared fail-closed at pack
-     *  install (grafted corridors, or host-driven fallback with
-     *  denial reasons kept), each independently -- a pack missing
-     *  E1M5, E1M7, or an E2 origin still prepares the others. A session's automap
+     *  E1M6+E1M7 graft; Round 23 the E2M1-E2M4 graft; Round 25
+     *  the E2M6+E2M7 Op3 graft -- E1M8/E2M8 boss, E1M9/E2M9
+     *  secret, and E2M5 secret-host singletons never get a
+     *  session): each prepared fail-closed at pack install
+     *  (grafted corridors, or host-driven fallback with denial
+     *  reasons kept), each independently -- a pack missing E1M5,
+     *  E1M7, or an E2 origin still prepares the others. A session's automap
      *  binding attaches only while its own cluster lump is
      *  running (merged-lump line indices). */
     var seamHosts: Map<String, SeamHostSession> = emptyMap()
@@ -1058,7 +1059,8 @@ class EngineHost(
      *  the boundary lands on a cluster's first origin (E1M4, via
      *  the opening cluster's normal exit or the E1M9 secret
      *  return; Round 21: E1M6 via the rejoin exit; Round 23: E2M1
-     *  via the E1M8 bridge exit) the prepared cluster lump is
+     *  via the E1M8 bridge exit; Round 25: E2M6 via the E2M5
+     *  secret-host normal exit) the prepared cluster lump is
      *  entered instead of the single map; preparation/build
      *  denial falls closed to the single map, still exactly once.
      *  A boundary landing on E1M8/E2M8 (boss singletons), E1M9/

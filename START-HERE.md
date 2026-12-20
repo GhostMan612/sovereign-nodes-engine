@@ -30,8 +30,16 @@ call). Device acceptance package:
 clusters incl. E2M1–E2M4 + status-surface legibility/logcat
 at bake time). Real-pack graft/menu acceptance (incl.
 OP2-E2M1-E2M4 graft + boot cost ×4, mid-cluster save/load,
-E1M8 boss-death exit, E2M5 host exit) + device remain
-**UNTESTED** (laptop bake → BLU B160V → Moto G 2025 owed).
+E1M8 boss-death exit, E2M5 host exit) + current-head device
+remain **UNTESTED** (laptop bake → BLU B160V → Moto G 2025
+owed).
+Device truth (corrected 20 Dec 2026): an earlier APK
+WAS installed and tested by Glenn — the joystick/button layout
+and the Doomguy-photo start/escape menu were configured
+from that device testing, and the BLU load was slow/choppy
+on 16 Dec 2026 (`docs/phase01/BLU-LOWEND-LAYOUT-PERF.md`).
+Changes since that build, including the current head, are
+device-UNTESTED.
 Other Python JSON (`tools/qa`, `tools/corpus-oracle`) and
 Kotlin nested-manifest duplicates remain last-wins
 (fail-closed direction; follow-up lanes if wanted).
@@ -53,6 +61,6 @@ Use JDK 21 and the checked-in Gradle wrapper. Run `./gradlew test` (Windows: `gr
 
 Before merging [PR #11](https://github.com/GhostMan612/sovereign-nodes-engine/pull/11): all four jobs (`hygiene-and-cleanroom`, `jvm-suite`, `python-tools`, `android-compile`) green on the final head, independent review (builder ≠ reviewer), and Glenn's merge call. Derive QA numbers with `python3 tools/qa/review_packet.py counts` — never hand-count — and file the D15 QA JSON in the follow-up commit naming the integration head (see `docs/qa/README.md`).
 
-Hardware acceptance requires a signed personal release: BLU B160V with Freedoom1, then BLU with OP1 after Phase A passes, then Moto G 2025. Run [the device acceptance package at `708b6d2`](docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md) (seam-cluster modes, latch spot-check, Q5/Q32). Record the tested integration in a [D15 follow-up](docs/qa/README.md).
+Current-head hardware acceptance requires a signed personal release: BLU B160V with Freedoom1, then BLU with OP1 after Phase A passes, then Moto G 2025. Run [the device acceptance package at `708b6d2`](docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md) (seam-cluster modes, latch spot-check, Q5/Q32). Record the tested integration in a [D15 follow-up](docs/qa/README.md).
 
 Follow the [clean-room protocol](docs/clean-room/PROTOCOL.md). Keep game data, personal packs, device captures, saves and signing material outside version control. The [license](LICENSE) covers the original project work.
