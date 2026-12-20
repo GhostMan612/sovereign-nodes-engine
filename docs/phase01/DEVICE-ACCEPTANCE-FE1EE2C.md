@@ -1,5 +1,9 @@
 # Device acceptance package — PR #11 `fe1ee2c` (Round 11 refresh)
 
+> **Superseded (R21):** run `DEVICE-ACCEPTANCE-708B6D2.md`
+> (head `708b6d2`, suite 667/667, seam clusters + latch fix).
+> This file is history; its "seam not wired" note is stale.
+
 Supersedes for device purposes: `DEVICE-PROOF-PACKAGE.md`
 (base `20347297`, suite 209/209) and `DEVICE-PACKAGE-R2.md`
 (base `31b1fb9`, suite 263/263). Keep both as history; run **this**

@@ -1,7 +1,7 @@
 # Android Laptop/Device Leg (M4-8, updated M11)
 
 
-> **R2 refresh:** follow `DEVICE-PACKAGE-R2.md` for the current leg (SDK **35** not 36, bake-pack before template swap, BLU first, then Op1). Sections below predate Op1/perf integration; SDK-36 and swap-before-bake steps are stale.
+> **R21 refresh:** follow `DEVICE-ACCEPTANCE-708B6D2.md` for the current leg (head `708b6d2`, suite 667/667, SDK **35** not 36, bake-pack before template swap, Freedoom bake → BLU → official/Op1 → Moto G, seam-cluster checks). Sections below predate Op1/perf/seam integration; SDK-36 and swap-before-bake steps are stale.
 Honest state: the Android shell in `app-android/android/` is
 code-complete (Compose menus incl. trophy case, SurfaceView indexed
 blit at modern display viewports with integer upscale/aspect
