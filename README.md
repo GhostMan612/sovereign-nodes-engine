@@ -142,8 +142,28 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R22 (18–20 Dec 2026) — current state
-Twenty-two swarm rounds on draft PR #11; R22 base `303f6d9`
+## Swarm rounds R1–R23 (18–20 Dec 2026) — current state
+Twenty-three swarm rounds on draft PR #11; R23 base `d0df26f`
+(R22 QA head) integrates lane02 E2 cluster only: fourth physical
+cluster E2M1–E2M4 (`OP2-E2M1-E2M4` spec verbatim from
+`E2M1E2M4Cluster`, bridge E1M8→E2M1 virtual+vista, 3 internal
+grafts, exit E2M4→E2M5 virtual+vista, guards
+`secretMaps={E1M9,E2M9}`/`bossExitMaps={E1M8,E2M8}`;
+`campaignClusterSpecs` = opening + rejoin + E1M6+E1M7 +
+E2M1–E2M4 in route order through the generic prepare/route/
+seam-transit/cluster-save/status paths; E2M5 secret host, E2M9
+secret, E2M8 boss in no spec — single-map; internal exit lines
+inert, secret-flagged cluster exit advances to E2M5, never
+invents E2M9; finale-reaching/smuggled specs deny; +6 tests,
+suite 678 → 684; EngineHost comment-only). Menu status strip
+caps at 3 lines, so the 4th cluster line is log/debug-HUD only
+(strip redesign follow-up). Pre-existing
+`CampaignMaps.secretExitTarget` simplified-table vs stitch-plan
+E2M5-secret-host inconsistency flagged, not changed (Glenn
+call). **R23 lane01 (Python verifier) is flag-excluded**: NEW
+flag `call_01a2948e562b70bd8ebb0659d8a96816` on inventory `ls`;
+not read/applied/pruned — pending Glenn's fresh go-ahead naming
+that flag; Python stays **111/111**. R22 base `303f6d9`
 (R21 QA head) integrates lane02 status only: GRAFTED status
 surface (the R21 recorded follow-up) — `SeamHost`
 statusLine/logLine/statusLines fail-closed formatter
@@ -204,8 +224,9 @@ failing restores READY seam, `enterNext()` exactly once),
 cluster-save load resolves either lump, SNSV untouched,
 + 10 tests, suite 656 → 666. R18: seam menu/campaign caller
 WIRED (opening cluster). Real-pack graft/menu acceptance
-(incl. OP1-E1M4-E1M5 + OP2-E1M6-E1M7 graft/fallback, boot
-cost ×3, mid-cluster save/load, E1M8 boss-death exit) and
+(incl. OP1-E1M4-E1M5 + OP2-E1M6-E1M7 + OP2-E2M1-E2M4
+graft/fallback, boot cost ×4, mid-cluster save/load, E1M8
+boss-death exit, E2M5 host exit) and
 device remain **UNTESTED** (laptop
 bake must report GRAFTED vs fallback + reasons per cluster;
 no BLU B160V / Moto G run). R19 lane02 latch fix was
@@ -218,14 +239,14 @@ stricter than bake). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **678/678**, Python
+physical lump bake. JVM suite **684/684**, Python
 **111/111** (corpus-oracle 58 + QA 43 + scripts 10, CI
-`python-tools` derivation; R22 lane01 Python-verifier work
+`python-tools` derivation; R23 lane01 Python-verifier work
 flag-excluded, see above), E1M1 anchor `5eefbb22…` tic 1244
-replay match (not re-run R22; no playsim diff), D5 FULL
+replay match (not re-run R23; no playsim diff), D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
 production_sources 65 derived via
-`review_packet.py counts` (@Test 672 → 678). Device
+`review_packet.py counts` (@Test 678 → 684). Device
 **UNTESTED**: laptop Freedoom bake → signed personal release
 → BLU B160V, then Moto G 2025 acceptance still owed (package:
 `docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md`); CI
@@ -243,7 +264,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22}.json`
+`docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
