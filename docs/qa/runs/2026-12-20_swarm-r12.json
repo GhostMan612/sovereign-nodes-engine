@@ -29,7 +29,7 @@
   "flag_tripped": false,
   "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
   "gothicdm_host": "MAP24",
-  "head": "2cb5457",
+  "head": "2cb5457fc16a6414cc03ff2e8838bad34ca637b1",
   "lanes_integrated": [
     "lane01-stitch"
   ],
@@ -57,7 +57,7 @@
     "schema_version": 2,
     "validate_strict": "recorded in Drive log"
   },
-  "rollback": "revert 2cb5457 (two new files + docs)",
+  "rollback": "revert 2cb5457fc16a6414cc03ff2e8838bad34ca637b1",
   "run": "swarm-r12-integration",
   "status": "pass",
   "suite": "629/629",
