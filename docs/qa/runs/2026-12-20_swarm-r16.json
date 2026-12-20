@@ -45,7 +45,7 @@
   "production_sources": 63,
   "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
   "replay": "match",
-  "rollback": "revert d03e8fdabb8d0c3b0ed7d5f4065d6cc7cf3fe0e1",
+  "rollback": "revert d03e8fdabb8d0c3b0ed7d5f4065d6cc7cf3fe0e1 and e6bba6b5e162835342d12eec86cda2c4b1d4780d (both R16 commits; wording corrected R18)",
   "run": "swarm-r16-integration",
   "status": "pass",
   "suite": "643/643",

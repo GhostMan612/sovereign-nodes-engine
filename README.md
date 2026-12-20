@@ -142,35 +142,38 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R17 (18–20 Dec 2026) — current state
-Seventeen swarm rounds on draft PR #11; R17 base `e6bba6b`
-(R16 QA head) integrates lane01 seam-host wiring on Glenn's
-go-ahead naming the flagged step: new pure `SeamHost.kt`
-(graft fail-closed → GRAFTED session, denial/exception →
-HOST_DRIVEN_FALLBACK over the untouched bake; per-tic seam /
-corridor / origin events, key reset + checkpoint only on
-first entry, fallback proximity crossing) + `EngineHost`
-wiring (`prepareStitchCluster` at pack install,
-`startStitchCluster` explicit host entry, automap binding
-only for the session lump) + 6 tests, suite 643 → 649.
-Seam host is now **WIRED**; real-pack graft acceptance and
-device remain **UNTESTED** (`startStitchCluster` has no
-menu/campaign caller yet; laptop bake must report GRAFTED vs
-fallback + reasons; no BLU B160V / Moto G run).
-R16 was docs/QA truth only (lane01 seam-host flag-stopped,
-excluded untouched; push CI 429 cleared on rerun, 8/8 checks
-at `cdb1409`). Python bake verifier
+## Swarm rounds R1–R18 (18–20 Dec 2026) — current state
+Eighteen swarm rounds on draft PR #11; R18 base `b0b872b`
+(R17 QA head) integrates lane01 seam-caller on Glenn's
+go-ahead naming the flagged step: new pure `SeamCaller.kt`
+fail-closed routing + `GameShell` cluster binding with
+cluster-exit advance exactly once (`AlreadyAdvanced` on a
+repeated exit; secret exit E1M3→E1M9→E1M4) + `EngineHost`
+`startCampaignEntry` menu/touch routing to
+`startStitchCluster` (falls closed to single-map) +
+cluster-save load routing, SNSV v15 untouched, + 7 tests,
+suite 649 → 656. Seam menu/campaign caller is now
+**WIRED**; only the Op1 opening cluster (E1M1–E1M3) routes
+— after its exit the next map starts single until a future
+round prepares E1M4+E1M5. Real-pack graft/menu acceptance
+and device remain **UNTESTED** (laptop bake must report
+GRAFTED vs fallback + reasons; no BLU B160V / Moto G run).
+R18 lane02 docs was flag-excluded untouched (clone wrong
+base); docs/QA done by integrator. R17: seam-host wiring
+(`SeamHost` graft fail-closed / host-driven fallback).
+R16 was docs/QA truth only (full rollback = both R16
+commits). Python bake verifier
 (`scripts/megadoom_catalog.py`) duplicate-key last-wins
 follow-up still open (fail-closed: device stricter than
 bake). R15: catalog unicode-escaped duplicate envelope keys
 reject in any spelling. R14: renderer audit + seam corridor
 graft (642/642); R13: renderer audit + MegaDooM catalog
 strict parse (632/632); R12: stitch physical lump bake.
-JVM suite **649/649**, Python **111/111** (corpus-oracle
+JVM suite **656/656**, Python **111/111** (corpus-oracle
 58 + QA 43 + scripts 10, CI `python-tools` derivation), E1M1 anchor
 `5eefbb22…` tic 1244 replay match, D5 FULL **10823 parked**, corpus
-**0/8 — demo-sync NOT claimed**, production_sources 64 derived via
-`review_packet.py counts` (@Test 643 → 649). Device **UNTESTED**: laptop Freedoom bake →
+**0/8 — demo-sync NOT claimed**, production_sources 65 derived via
+`review_packet.py counts` (@Test 649 → 656). Device **UNTESTED**: laptop Freedoom bake →
 signed personal release → BLU B160V, then Moto G 2025 acceptance
 still owed; CI `android-compile` is compile evidence only.
 
@@ -186,7 +189,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17}.json`
+`docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.

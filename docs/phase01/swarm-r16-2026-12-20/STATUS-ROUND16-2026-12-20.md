@@ -46,8 +46,10 @@ BYO/import/SAF.
 
 ## Rollback
 
-Revert the R16 docs commit: documentation/QA records only, no
+Full rollback = revert BOTH R16 commits (`d03e8fd` docs/status
++ `e6bba6b` QA record): documentation/QA records only, no
 code, save-format, playsim, or bake-format change.
+(Rollback wording corrected R18.)
 
 PR #11 merge remains Glenn's call after CI green on the final
 head + independent review.
