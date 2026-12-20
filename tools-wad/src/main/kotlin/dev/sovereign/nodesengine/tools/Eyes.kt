@@ -373,9 +373,21 @@ object LinedefAudit {
         }
         // A midtexture shorter than the opening is a hanging curtain/
         // sign: the rest of the opening stays see-through, not sealed.
-        fun coversOpening(name: String, opening: Int): Boolean {
+        // Height alone is not coverage (R14): the renderer draws the
+        // masked middle once (tileY=false), pegged top-anchored to the
+        // opening ceiling or lower-unpegged bottom-anchored to the
+        // opening floor, with v shifted by the sidedef yOffset. The
+        // opening samples v in [vTop, vTop+opening); rows outside
+        // [0, height) are see-through, so a tall texture offset past
+        // either end leaves a gap and cannot seal. Without graphics
+        // the height is unknown, so coverage stays unverified (true).
+        fun coversOpening(
+            name: String, opening: Int, yOffset: Int, lowerUnpegged: Boolean,
+        ): Boolean {
             val g = graphics ?: return true
-            return g.texture(name).height >= opening
+            val height = g.texture(name).height
+            val vTop = if (lowerUnpegged) height - opening + yOffset else yOffset
+            return vTop >= 0 && vTop + opening <= height
         }
         for ((i, line) in map.linedefs.withIndex()) {
             val side0 = map.sidedefs.getOrNull(line.side0)
@@ -423,32 +435,47 @@ object LinedefAudit {
             // (decorative walls, door faces). The bug class is a
             // PASSABLE opening sealed by an opaque midtexture.
             val intentionalBarrier = line.impassable || line.special in DOOR_SPECIALS
+            // Boom translucent line (special 260; the simulator render
+            // copy carries it as line.translucent): the middle renders
+            // dithered see-through, not as a solid wall, so it is not
+            // a sealed opening. Static audit cannot know the compat
+            // profile — under vanilla/strict 260 is inert and the
+            // middle does seal — so downgrade to info, never drop.
+            val translucent = line.special == 260 || line.translucent
             val sealedSides = mutableSetOf<String>()
             for ((sideName, side) in listOf("front" to side0, "back" to side1)) {
                 if (!intentionalBarrier && opening > 0 && present(side.middleTexture) &&
-                    coversOpening(side.middleTexture, opening) &&
+                    coversOpening(side.middleTexture, opening,
+                        side.yOffset, line.lowerUnpegged) &&
                     sealedSides.add(side.middleTexture)
                 ) {
                     val curtain =
                         side.middleTexture.uppercase() in CURTAIN_TEXTURES
                     when (opaque(side.middleTexture)) {
-                        true -> findings += if (curtain) {
-                            Finding(i, "CURTAIN_OPENING",
+                        true -> findings += when {
+                            translucent -> Finding(i, "TRANSLUCENT_OPENING",
+                                "$sideName middle='${side.middleTexture}' Boom translucent " +
+                                    "(260) over ${opening}u opening (floor $openingFloor " +
+                                    "ceil $openingCeil) — dithered see-through under Boom " +
+                                    "compat, opaque under vanilla/strict; info only")
+                            curtain -> Finding(i, "CURTAIN_OPENING",
                                 "$sideName middle='${side.middleTexture}' animated curtain over " +
                                     "${opening}u opening (floor $openingFloor ceil $openingCeil) — " +
                                     "intentional, info only")
-                        } else {
-                            Finding(i, "SEALED_OPENING",
+                            else -> Finding(i, "SEALED_OPENING",
                                 "$sideName middle='${side.middleTexture}' fully opaque over " +
                                     "${opening}u opening (floor $openingFloor ceil $openingCeil) — " +
                                     "doorway renders as solid wall")
                         }
-                        null -> findings += if (curtain) {
-                            Finding(i, "CURTAIN_OPENING",
+                        null -> findings += when {
+                            translucent -> Finding(i, "TRANSLUCENT_OPENING",
+                                "$sideName middle='${side.middleTexture}' Boom translucent " +
+                                    "(260) over ${opening}u opening; opacity unverified " +
+                                    "(no graphics), opaque under vanilla/strict; info only")
+                            curtain -> Finding(i, "CURTAIN_OPENING",
                                 "$sideName middle='${side.middleTexture}' animated curtain over " +
                                     "${opening}u opening; opacity unverified (no graphics)")
-                        } else {
-                            Finding(i, "SEALED_OPENING_UNVERIFIED",
+                            else -> Finding(i, "SEALED_OPENING_UNVERIFIED",
                                 "$sideName middle='${side.middleTexture}' over ${opening}u opening; " +
                                     "opacity unverified (no graphics)")
                         }
@@ -457,15 +484,23 @@ object LinedefAudit {
                 }
                 val other = if (sideName == "front") sec1 else sec0
                 val own = if (sideName == "front") sec0 else sec1
+                // Sky strip suppression is sky-to-sky only (renderer
+                // skyUpper/skyLower): BOTH ceilings/floors F_SKY1 hides
+                // the strip. Exactly one sky side still draws the
+                // upper/lower texture, so exempting on either sky
+                // (the old upper check) or on the own floor alone
+                // (the old lower check) hid real missing strips.
                 if (opening > 0 && other.ceilingHeight < own.ceilingHeight &&
-                    !present(side.upperTexture) && !own.isSkyCeiling && !other.isSkyCeiling
+                    !present(side.upperTexture) &&
+                    !(own.isSkyCeiling && other.isSkyCeiling)
                 ) {
                     findings += Finding(i, "MISSING_UPPER",
                         "$sideName ceiling step ${own.ceilingHeight - other.ceilingHeight}u, upper='-'")
                 }
                 if (opening > 0 && other.floorHeight > own.floorHeight &&
                     !present(side.lowerTexture) &&
-                    !own.floorFlat.equals("F_SKY1", ignoreCase = true)
+                    !(own.floorFlat.equals("F_SKY1", ignoreCase = true) &&
+                        other.floorFlat.equals("F_SKY1", ignoreCase = true))
                 ) {
                     findings += Finding(i, "MISSING_LOWER",
                         "$sideName floor step ${other.floorHeight - own.floorHeight}u, lower='-'")

@@ -82,6 +82,8 @@ import dev.sovereign.nodesengine.wad.Vertex
  *    the recorded trigger lines to the recorded entry points
  *    (the same seam-door contract the virtual seam already
  *    proves), and [BakedStitch.notes] says so on every bake.
+ *    Round 14 lane 03 adds that synthesis as a separate,
+ *    fail-closed post-bake step: [SeamCorridor.graft].
  *  - Thinker dormancy in unentered origins, per-origin sky/music
  *    crossfade, and MaskState persistence remain host/save-layer
  *    duties; the bake supplies the origin tables they key on.
@@ -116,6 +118,17 @@ data class OriginPlacement(
     val sidedefOffset: Int,
     val sectorOffset: Int,
     val thingOffset: Int,
+    /** BSP bookkeeping (Round 14 lane 03, seam-corridor graft):
+     *  this origin's nodes/subsectors/segs occupy contiguous ranges
+     *  starting here, and [rootChild] is the BSP child reference
+     *  (node index, or SUBSECTOR_FLAG|subsector) of its tree root.
+     *  -1/0 only for hand-built placements that never went through
+     *  [StitchBake.bake]; consumers must fail closed on those. */
+    val nodeOffset: Int = -1,
+    val nodeCount: Int = 0,
+    val subsectorOffset: Int = -1,
+    val segOffset: Int = -1,
+    val rootChild: Int = -1,
     /** Merged-coordinate bounds of the origin's vertexes. */
     val bounds: StitchMask.Extent,
     /** First player-start thing (type 1) in merged coordinates:
@@ -463,6 +476,9 @@ object StitchBake {
                 vertexOffset = vOff, lineOffset = lineOff,
                 sidedefOffset = sideOff, sectorOffset = secOff,
                 thingOffset = tOff,
+                nodeOffset = nodeOff, nodeCount = map.nodes.size,
+                subsectorOffset = ssOff, segOffset = segOff,
+                rootChild = originRoots[i],
                 bounds = StitchMask.Extent(
                     extents[i].x1 + dx, extents[i].y1 + dy,
                     extents[i].x2 + dx, extents[i].y2 + dy,
@@ -606,7 +622,9 @@ object StitchBake {
      *  indices ascending per cell. Conservative superset of an
      *  authored blockmap; candidate order within a cell is the
      *  only ordering the collision scan can observe from us. */
-    private fun buildBlockmap(
+    /** Internal (not private) so the seam-corridor graft rebuilds
+     *  BLOCKMAP with the identical conservative rule. */
+    internal fun buildBlockmap(
         vertexes: List<Vertex>,
         linedefs: List<Linedef>,
     ): Blockmap {
