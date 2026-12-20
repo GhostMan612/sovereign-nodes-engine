@@ -1,10 +1,12 @@
 package dev.sovereign.nodesengine.game
 
 /**
- * Menu/campaign seam caller (UltraDooM Round 18, lane 01): the
- * routing decision between the prepared stitched cluster
- * ([SeamHostSession], Round 17) and the existing single-map start,
- * plus the campaign position a cluster exit advances from.
+ * Menu/campaign seam caller (UltraDooM Round 18, lane 01; Round 19
+ * lane 01 extends preparation/routing to the E1M4+E1M5 rejoin
+ * cluster): the routing decision between the prepared stitched
+ * clusters ([SeamHostSession], Round 17) and the existing
+ * single-map start, plus the campaign position a cluster exit
+ * advances from.
  *
  * Defaults (Phoenix-chosen under Glenn's "you choose"): a campaign
  * entry whose position is the first origin of a prepared cluster
@@ -57,6 +59,105 @@ object SeamCaller {
         }
         return StartRoute.Stitch(preparedOrigins)
     }
+
+    /**
+     * Every campaign cluster the host prepares at pack install, in
+     * route order (Round 19): the Op1 opening E1M1+E1M2+E1M3 and
+     * the rejoin E1M4+E1M5. The E1M9 secret singleton is
+     * deliberately absent: it is entered by secret exit as a
+     * single map and returns to E1M4, where the rejoin cluster
+     * then routes -- it is never walked into as a corridor.
+     * Each spec prepares independently fail-closed; one denied
+     * cluster never unprepares the other.
+     */
+    fun campaignClusterSpecs(): List<StitchClusterSpec> = listOf(
+        StitchBake.op1OpeningSpec(),
+        StitchBake.op1RejoinSpec(),
+    )
+
+    /**
+     * The campaign cluster spec starting exactly at [position], or
+     * null when no cluster starts here (mid-cluster, secret map,
+     * branch, later chapter): the host prepares this spec on
+     * demand and otherwise starts the single map.
+     */
+    fun specForPosition(
+        position: CampaignPosition,
+        specs: List<StitchClusterSpec> = campaignClusterSpecs(),
+    ): StitchClusterSpec? = specs.firstOrNull {
+        isConsecutiveCluster(position, it.origins)
+    }
+
+    /**
+     * Route over every prepared cluster (Round 19): stitch only
+     * when some prepared origins are exactly the consecutive
+     * campaign maps starting at [position]. Non-matching prepared
+     * clusters (the opening cluster while standing at E1M4, say)
+     * are ignored, never force-fit; no exact match fails closed
+     * to the single-map start. If several exact matches are
+     * prepared (a prefix cluster and the full cluster), the
+     * longest wins deterministically -- two distinct exact matches
+     * of equal length cannot exist, they would be identical.
+     */
+    fun routeStartPrepared(
+        position: CampaignPosition,
+        preparedClusters: Collection<List<String>>,
+    ): StartRoute {
+        val match = preparedClusters
+            .filter { isConsecutiveCluster(position, it) }
+            .maxByOrNull { it.size }
+        if (match != null) return StartRoute.Stitch(match)
+        val single = position.mapLumpName()
+        return StartRoute.SingleMap(
+            single,
+            if (preparedClusters.isEmpty()) {
+                "no stitch cluster prepared"
+            } else {
+                "no prepared cluster starts at $single"
+            },
+        )
+    }
+
+    /**
+     * May a campaign/menu entry stitch [origins] when the baked
+     * pack declares [manifestMap] as its entry map? A fresh entry
+     * (campaign start position) honours the manifest: stitch only
+     * the cluster the manifest starts in. A continuation position
+     * (E1M4 after the opening cluster or the E1M9 secret return)
+     * is authoritative campaign state -- the manifest entry map
+     * must not drag it back to E1M1 or block the rejoin stitch.
+     */
+    fun mayStitchEntry(
+        position: CampaignPosition,
+        origins: List<String>,
+        manifestMap: String?,
+    ): Boolean {
+        if (!isConsecutiveCluster(position, origins)) return false
+        if (manifestMap == null) return true
+        if (manifestMap == origins.first()) return true
+        return !isFreshEntry(position)
+    }
+
+    /**
+     * Single-map fallback for a campaign/menu entry: the manifest
+     * entry map only for a fresh entry that declares one,
+     * otherwise the campaign position's own map -- an unprepared
+     * or denied E1M4+E1M5 cluster falls back to E1M4 single, never
+     * back to the manifest's E1M1.
+     */
+    fun entrySingleMap(
+        position: CampaignPosition,
+        manifestMap: String?,
+    ): String =
+        if (manifestMap != null && isFreshEntry(position)) {
+            manifestMap
+        } else {
+            position.mapLumpName()
+        }
+
+    private fun isFreshEntry(position: CampaignPosition): Boolean =
+        position.branch == null && position.chapterIndex == 0 &&
+            position.mapIndex == 0
 
     /**
      * True iff [origins] are exactly the consecutive campaign maps

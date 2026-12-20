@@ -111,14 +111,41 @@ class EngineHost(
      *  the chamber via the SNSV "seam" extension blob. */
     var seam: VirtualSeamTransit? = null
         private set
-    /** Seam-host session for the Op1 opening cluster (Round 17):
-     *  prepared fail-closed at pack install (grafted corridors, or
-     *  host-driven fallback with denial reasons kept). Null when
-     *  the baked pack carries no E1M1+E1M2+E1M3 to stitch. Its
-     *  automap binding attaches only while the cluster lump itself
-     *  is running (merged-lump line indices). */
-    var seamHost: SeamHostSession? = null
+    /** Seam-host sessions by cluster spec name (Round 17 opening
+     *  cluster; Round 19 adds the E1M4+E1M5 rejoin): each prepared
+     *  fail-closed at pack install (grafted corridors, or
+     *  host-driven fallback with denial reasons kept), each
+     *  independently -- a pack missing E1M5 still prepares the
+     *  opening cluster, and vice versa. A session's automap
+     *  binding attaches only while its own cluster lump is
+     *  running (merged-lump line indices). */
+    var seamHosts: Map<String, SeamHostSession> = emptyMap()
         private set
+
+    /** The session whose lump is running, else the opening
+     *  cluster's (boot status), else any prepared session. */
+    val seamHost: SeamHostSession?
+        get() = sim?.map?.name?.let { seamHostForLump(it) }
+            ?: seamHosts[StitchBake.op1OpeningSpec().name]
+            ?: seamHosts.values.firstOrNull()
+
+    private fun seamHostForLump(lumpName: String): SeamHostSession? =
+        seamHosts.values.firstOrNull { it.baked.map.name == lumpName }
+
+    /** Prepared session routing exactly at [position], if any:
+     *  stitch only when its origins are the consecutive campaign
+     *  maps starting there ([SeamCaller.routeStartPrepared]). */
+    private fun seamHostForPosition(
+        position: CampaignPosition,
+    ): SeamHostSession? {
+        val route = SeamCaller.routeStartPrepared(
+            position, seamHosts.values.map { it.baked.spec.origins },
+        )
+        if (route !is SeamCaller.StartRoute.Stitch) return null
+        return seamHosts.values.firstOrNull {
+            it.baked.spec.origins == route.origins
+        }
+    }
     /** Last seam checkpoint origin surfaced by the seam host;
      *  checkpoint saving itself stays an explicit host action. */
     var seamCheckpointOrigin: String? = null
@@ -313,7 +340,7 @@ class EngineHost(
         audio = AudioEngine(merged, audioSettings)
         sim = null
         seam = null
-        seamHost = null
+        seamHosts = emptyMap()
         seamCheckpointOrigin = null
         shell.endCluster()
         automap.stitch = null
@@ -362,23 +389,26 @@ class EngineHost(
         }
         attractBytes = loaded.attractBytes
         packManifest = loaded.manifest
-        // Seam-host prepare (Round 17): graft fail-closed over the
-        // baked pack's own maps; a pack without the Op1 opening
-        // maps simply has no session. Never blocks pack install.
-        prepareStitchCluster()
+        // Seam-host prepare (Round 17 opening, Round 19 rejoin):
+        // graft fail-closed over the baked pack's own maps; a pack
+        // without a cluster's maps simply has no session for it.
+        // Never blocks pack install.
+        prepareCampaignClusters()
         shell.config = shell.config.copy(skill = loaded.manifest.skill)
         refreshSlotLabels()
         status = "UltraDooM ${UltraDooM.VERSION} pack ${loaded.manifest.pack}: " +
             loaded.lumpCounts.joinToString("+") { "${it.first}=${it.second}" } +
             " lumps, ${loaded.overriddenLumps} overridden" +
-            (seamHost?.let { session ->
+            seamHosts.values.joinToString("") { session ->
                 when (session.mode) {
                     SeamHostMode.GRAFTED ->
-                        "; seam corridors grafted (${session.corridors.size})"
+                        "; ${session.baked.spec.name} corridors " +
+                            "grafted (${session.corridors.size})"
                     SeamHostMode.HOST_DRIVEN_FALLBACK ->
-                        "; seam host-driven fallback (graft denied)"
+                        "; ${session.baked.spec.name} seam " +
+                            "host-driven fallback (graft denied)"
                 }
-            } ?: "")
+            }
     }
 
     /** MegaDooM (Round 4): install the baked catalog + screen.
@@ -489,8 +519,20 @@ class EngineHost(
         // untouched (v15): mapName + first-origin position are
         // already the routing key. No prepared cluster (different
         // pack) fails closed through the single-map path below.
-        val clusterSession = seamHost?.takeIf {
-            it.baked.map.name == save.mapName
+        val clusterSession = seamHostForLump(save.mapName) ?: run {
+            // Cluster save whose cluster was not prepared at pack
+            // install (denied then, or pack swapped): prepare that
+            // exact spec on demand; denial falls through to the
+            // single-map path, which fails closed on the lump name.
+            SeamCaller.campaignClusterSpecs()
+                .firstOrNull { it.name == save.mapName }
+                ?.let { spec ->
+                    if (prepareStitchCluster(spec)) {
+                        seamHostForLump(save.mapName)
+                    } else {
+                        null
+                    }
+                }
         }
         val candidate = if (clusterSession != null) {
             buildSimulatorForMap(
@@ -674,11 +716,28 @@ class EngineHost(
     }
 
     /**
+     * Prepare every campaign cluster (Round 19: opening
+     * E1M1+E1M2+E1M3 and rejoin E1M4+E1M5) from the installed
+     * baked pack, each independently fail-closed. Returns how
+     * many clusters are prepared; a denied/missing cluster never
+     * unprepares the other and never blocks pack install or play
+     * (its maps start single-map instead).
+     */
+    fun prepareCampaignClusters(): Int {
+        for (spec in SeamCaller.campaignClusterSpecs()) {
+            prepareStitchCluster(spec)
+        }
+        return seamHosts.size
+    }
+
+    /**
      * Prepare the seam host over [spec] from the installed baked
-     * pack's maps (Round 17). Missing maps clear the session
-     * (pack has no such cluster); bake denial keeps the previous
-     * session and reports in [status]. Graft denial is not a failure --
-     * the session carries the host-driven fallback.
+     * pack's maps (Round 17; per-spec since Round 19). Missing
+     * maps clear only this spec's session (pack has no such
+     * cluster); bake denial keeps this spec's previous session
+     * and reports in [status]. Other clusters are untouched
+     * either way. Graft denial is not a failure -- the session
+     * carries the host-driven fallback.
      */
     fun prepareStitchCluster(
         spec: StitchClusterSpec = StitchBake.op1OpeningSpec(),
@@ -689,23 +748,40 @@ class EngineHost(
             val loaded = MapLoader.load(currentWad, origin)
             if (loaded !is MapResult.Ok) {
                 // Pack without this cluster (e.g. MegaDooM entry):
-                // no session, no status pollution at boot.
-                seamHost = null
+                // no session for it, no status pollution at boot,
+                // and no clobbering the other prepared cluster.
+                seamHosts = seamHosts - spec.name
                 return false
             }
             maps[origin] = loaded.map
         }
         return when (val result = SeamHost.prepareBaked(spec, maps)) {
             is SeamHostPrepareResult.Denied -> {
-                status = "Seam host denied: " +
+                status = "Seam host denied (${spec.name}): " +
                     result.reasons.firstOrNull().orEmpty()
                 false
             }
             is SeamHostPrepareResult.Ready -> {
-                seamHost = result.session
+                seamHosts = seamHosts + (spec.name to result.session)
                 true
             }
         }
+    }
+
+    /**
+     * The prepared session routing at [position], preparing its
+     * cluster on demand when pack-install preparation did not
+     * (pack swapped, earlier denial). Null -- fail closed to
+     * single-map -- when no cluster starts at [position] or its
+     * preparation denies.
+     */
+    private fun preparedClusterFor(
+        position: CampaignPosition,
+    ): SeamHostSession? {
+        seamHostForPosition(position)?.let { return it }
+        val spec = SeamCaller.specForPosition(position) ?: return null
+        if (!prepareStitchCluster(spec)) return null
+        return seamHostForPosition(position)
     }
 
     /**
@@ -718,11 +794,18 @@ class EngineHost(
      * observes the spawn position. Real-pack / device acceptance
      * of this path is UNTESTED.
      */
-    fun startStitchCluster(seed: Int = 1): Boolean {
-        val session = seamHost ?: run {
-            if (!prepareStitchCluster()) return false
-            seamHost ?: return false
-        }
+    fun startStitchCluster(
+        seed: Int = 1,
+        session: SeamHostSession? = null,
+    ): Boolean {
+        // Explicit session (campaign routing) wins; otherwise the
+        // cluster starting at the campaign position (prepared on
+        // demand), else the legacy explicit-entry session.
+        val session = session ?: preparedClusterFor(shell.position)
+            ?: seamHost ?: run {
+                if (!prepareStitchCluster()) return false
+                seamHost ?: return false
+            }
         val built = buildSimulatorForMap(
             session.baked.map, session.baked.spec.origins.first(), seed,
             shell.config, shell.position, shell.carryover,
@@ -756,8 +839,7 @@ class EngineHost(
         simulator: Simulator,
         events: List<SeamHostEvent>,
     ) {
-        val session = seamHost ?: return
-        if (simulator.map.name != session.baked.map.name) return
+        val session = seamHostForLump(simulator.map.name) ?: return
         for (event in events) {
             when (event.kind) {
                 SeamHostEvent.Kind.HOST_DRIVEN_CROSSING -> {
@@ -805,9 +887,7 @@ class EngineHost(
         sim = built.simulator
         musicChanger = built.changer
         // Seam automap binding only over its own merged lump.
-        automap.stitch = seamHost
-            ?.takeIf { it.baked.map.name == built.simulator.map.name }
-            ?.binding
+        automap.stitch = seamHostForLump(built.simulator.map.name)?.binding
         val currentWad = wad
         if (currentWad != null) {
             val defaultLump = MusicCatalog.lumpForMap(built.mapName)
@@ -827,26 +907,33 @@ class EngineHost(
     }
 
     /**
-     * Campaign/menu entry (Round 18 seam caller): when a stitch
-     * cluster is prepared and the campaign position is its first
-     * origin, start the cluster lump; otherwise -- not prepared,
-     * wrong position, cluster build denied -- fall closed to the
-     * existing single-map start. The seam layer never blocks play.
+     * Campaign/menu entry (Round 18 seam caller; Round 19 routes
+     * every prepared cluster): when a stitch cluster is prepared
+     * -- or prepares on demand -- and the campaign position is
+     * its first origin (E1M1 opening, E1M4 rejoin), start that
+     * cluster lump; otherwise -- not prepared, wrong position,
+     * preparation/build denied -- fall closed to the single-map
+     * start at the position's own map. The seam layer never
+     * blocks play and never drags a continuation back to the
+     * manifest entry map.
      */
     fun startCampaignEntry(): Boolean {
         val seed = packManifest?.seed ?: 1
-        val single = packManifest?.map ?: shell.position.mapLumpName()
-        val route = SeamCaller.routeStart(
-            shell.position, seamHost?.baked?.spec?.origins,
-        )
-        if (route is SeamCaller.StartRoute.Stitch &&
-            (packManifest?.map == null ||
-                packManifest?.map == route.origins.first()) &&
-            startStitchCluster(seed)
+        val session = preparedClusterFor(shell.position)
+        if (session != null &&
+            SeamCaller.mayStitchEntry(
+                shell.position,
+                session.baked.spec.origins,
+                packManifest?.map,
+            ) &&
+            startStitchCluster(seed, session)
         ) {
             return true
         }
-        return startMap(single, seed)
+        return startMap(
+            SeamCaller.entrySingleMap(shell.position, packManifest?.map),
+            seed,
+        )
     }
 
     fun startMap(mapName: String, seed: Int = 1): Boolean {
@@ -921,9 +1008,14 @@ class EngineHost(
 
     /** Enter the next mission through the seam exactly once.
      *  Failure to load the next map restores a READY seam so the
-     *  boundary can be retried, never re-tolled. */
+     *  boundary can be retried, never re-tolled. Round 19: when
+     *  the boundary lands on a cluster's first origin (E1M4, via
+     *  the opening cluster's normal exit or the E1M9 secret
+     *  return) the prepared rejoin cluster lump is entered
+     *  instead of single E1M4; preparation/build denial falls
+     *  closed to the single map, still exactly once. */
     private fun enterSeamNext(): Boolean {
-        val transit = seam ?: return startMap(shell.position.mapLumpName())
+        val transit = seam ?: return startCampaignEntry()
         if (transit.phase != SeamPhase.READY) {
             status = "Streaming ${transit.toMap} " +
                 "${(transit.streamProgress * 100).toInt()}%"
@@ -931,7 +1023,16 @@ class EngineHost(
         }
         val cp = transit.enterNext()
         shell.adoptCarryover(cp.carryover, cp.directorCarryIn)
-        val built = buildSimulator(
+        val session = preparedClusterFor(shell.position)
+            ?.takeIf { it.baked.spec.origins.first() == cp.toMap }
+        val clusterBuilt = session?.let {
+            buildSimulatorForMap(
+                it.baked.map, it.baked.spec.origins.first(),
+                cp.seed.toInt(), shell.config, shell.position,
+                cp.carryover, directorCarryIn = cp.directorCarryIn,
+            )
+        }
+        val built = clusterBuilt ?: buildSimulator(
             cp.toMap, cp.seed.toInt(), shell.config, shell.position,
             cp.carryover, directorCarryIn = cp.directorCarryIn)
         if (built == null) {
@@ -945,7 +1046,26 @@ class EngineHost(
         }
         commitSimulator(built)
         seam = null
-        shell.endCluster()
+        if (session != null && clusterBuilt != null &&
+            shell.beginCluster(
+                session.baked.spec.origins, session.baked.map.name,
+            )
+        ) {
+            applySeamHostEvents(
+                built.simulator,
+                session.onPlayerAt(
+                    built.simulator.xUnits.toInt(),
+                    built.simulator.yUnits.toInt()),
+            )
+            status = "Playing ${session.baked.spec.name} " +
+                when (session.mode) {
+                    SeamHostMode.GRAFTED -> "(seam corridors grafted)"
+                    SeamHostMode.HOST_DRIVEN_FALLBACK ->
+                        "(seam host-driven fallback)"
+                }
+        } else {
+            shell.endCluster()
+        }
         return true
     }
 
@@ -988,9 +1108,7 @@ class EngineHost(
                         engine.renderToSink(
                             engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
                     }
-                    seamHost?.takeIf {
-                        it.baked.map.name == simulator.map.name
-                    }?.let { session ->
+                    seamHostForLump(simulator.map.name)?.let { session ->
                         applySeamHostEvents(
                             simulator,
                             session.onPlayerAt(
