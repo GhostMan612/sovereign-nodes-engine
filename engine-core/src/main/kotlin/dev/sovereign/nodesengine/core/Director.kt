@@ -32,6 +32,27 @@ data class DirectorDecision(
     val eliteGraft: String? = null,
 )
 
+/**
+ * Campaign wave-pool eligibility (Round7 lane07 call, Q32): Sovereign
+ * species (reserved editor range 3100-3199) are genealogy/authored
+ * content, never random campaign wave filler -- in E1 or any chapter.
+ * Their registry default directorFromChapter=0 put 50-150-cost,
+ * 150-500hp genealogy demons into the E1 pool by accident; the auto
+ * named-elite overlay already excluded them as Doom chapter champion.
+ * GenealogyDirector and authored named elites/placements are separate
+ * paths and unaffected. One shared predicate so wave planning and
+ * zone tranche sizing can never disagree about the pool.
+ */
+fun directorWaveEligible(
+    def: ThingDefinition, chapterIndex: Int, hellEscalates: Boolean,
+): Boolean =
+    def.monster && def.killable && CombatRole.BOSS !in def.roles &&
+        def.directorCost > 0 &&
+        def.id.editorNumber !in 3100..3199 &&
+        (def.directorFromChapter <= chapterIndex ||
+            (hellEscalates && def.directorFromChapter == 10 &&
+                chapterIndex >= 8))
+
 interface Director {
     /** Deterministic: same seed + inputs => same decisions, recorded in demo/save. */
     fun plan(
@@ -70,11 +91,10 @@ class PrototypeDirector(
         // from Plutonia (chapter 8) in Continuous; otherwise chapter gate.
         val eligible = roster.filter { def ->
             // Bosses are the named-elite slot, never random wave filler
-            // (lane B6 sim: 16/7000 current runs fielded a wave boss).
-            def.monster && def.killable && CombatRole.BOSS !in def.roles &&
-                def.directorCost in 1..budget.points &&
-                (def.directorFromChapter <= chapterIndex ||
-                    (hellEscalates && def.directorFromChapter == 10 && chapterIndex >= 8))
+            // (lane B6 sim: 16/7000 current runs fielded a wave boss);
+            // Sovereign species are genealogy-only (directorWaveEligible).
+            directorWaveEligible(def, chapterIndex, hellEscalates) &&
+                def.directorCost <= budget.points
         }
         if (eligible.isEmpty()) return emptyList()
         var state = (seed xor (seed ushr 32)).toInt().let { if (it == 0) 0x2545F491 else it }

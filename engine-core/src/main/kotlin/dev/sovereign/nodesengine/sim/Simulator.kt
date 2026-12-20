@@ -118,6 +118,13 @@ class Simulator(
      *  (CampaignPosition.namedElite()); null = no invented elite. */
     val directorNamedEliteName: String? = null,
     val directorNgPlusTier: Int = 0,
+    /** Round7 lane07 carry consumption: previous map's MAP_EXIT
+     *  carry (25% unspent, capped) handed in by shell/seam as a
+     *  recorded input. Consumed exactly once at zone-director arm
+     *  as budget on top of the priced/authored points. Inert (zero,
+     *  unrecorded, unhashed) unless [directorActive]: strict and
+     *  Classic/Power Fantasy saves and hashes never see it (Q5). */
+    val directorCarryIn: Int = 0,
 ) {
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -167,6 +174,24 @@ class Simulator(
             intArrayOf(6, -1, 2),
             intArrayOf(7, 0, 1),
         )
+        /**
+         * Carry-in recorded in a snapshot zone state (lane07):
+         * dzs0 pre-arm record, or dzs1 line 18. Legacy states and
+         * anything unparseable read 0 -- callers gate on profile/
+         * mode, and restore itself validates strictly.
+         */
+        fun recordedDirectorCarryIn(zoneDirectorState: String): Int {
+            val lines = zoneDirectorState.split("\n")
+            val raw = when {
+                lines.size == 2 && lines[0] == "dzs0" ->
+                    lines[1].toIntOrNull() ?: return 0
+                lines.size == 19 && lines[0] == "dzs1" ->
+                    lines[18].toIntOrNull() ?: return 0
+                else -> return 0
+            }
+            return DirectorFairness.carryInPoints(raw)
+        }
+
         const val TICS_PER_SECOND = 35
         const val PLAYER_RADIUS = 16
         const val PLAYER_HEIGHT = 56
@@ -840,6 +865,16 @@ class Simulator(
     /** 25% unspent-budget carry from MAP_EXIT; -1 until exit fed. */
     var directorExitCarry: Int = -1
         private set
+    /** Carry-in restored from a snapshot (line 19 / dzs0 record);
+     *  wins over the constructor value so a load candidate built
+     *  without it still replays the recorded budget exactly. */
+    private var directorCarryInRecorded: Int? = null
+
+    /** Effective carry-in points this map consumes at arm: clamped
+     *  to the fairness cap, zero when the director is inert. */
+    val directorCarryInPoints: Int
+        get() = if (!directorActive) 0 else DirectorFairness.carryInPoints(
+            directorCarryInRecorded ?: directorCarryIn)
     private var lastPlayerSector: Int = -1
     private val secretsFound = mutableSetOf<Int>()
     private var noiseSector: Int = -1
@@ -2884,14 +2919,28 @@ class Simulator(
         fun opt(size: Int, expected: Int) = size == 0 || size == expected
         // Q5: Director state is not inert-simulator state. Reject
         // before any mutation instead of restoring decisions /
-        // fired triggers a strict/Classic run could never produce
-        // (zone state already fails closed in the parse below).
+        // fired triggers a strict/Classic run could never produce.
+        // This also covers a dzs0 pre-arm carry record (lane07):
+        // zoneDirectorState is non-empty, so inert sims fail closed
+        // here; switchReverts likewise require boomActive.
         if (!boomActive && snap.switchReverts.isNotEmpty()) return false
         if (!directorActive && (snap.directorDecisions.isNotEmpty() ||
                 snap.directorTriggersFired.isNotEmpty() ||
                 snap.zoneDirectorState.isNotEmpty())
         ) return false
-        val parsedZoneState = if (snap.zoneDirectorState.isEmpty()) null
+        // dzs0: pre-arm carry record only (lane07), reachable only
+        // director-active after the Q5 reject above.
+        val preArmCarryIn: Int? = if (
+            snap.zoneDirectorState.startsWith("dzs0\n")) {
+            val lines = snap.zoneDirectorState.split("\n")
+            val value = if (lines.size == 2) lines[1].toIntOrNull()
+                else null
+            if (value == null ||
+                value !in 1..DirectorFairness.CARRY_CAP) return false
+            value
+        } else null
+        val parsedZoneState = if (snap.zoneDirectorState.isEmpty() ||
+            preArmCarryIn != null) null
             else parseZoneDirectorState(snap.zoneDirectorState) ?: return false
         // Replay the recorded zone inputs BEFORE mutating: a
         // crafted budget/seed/input set that parses but fails
@@ -3220,6 +3269,10 @@ class Simulator(
             authoredKillCount = 0; playerDeathsOnMap = 0
             lastKillPermilleFed = 0; zoneExitFed = false
             directorExitCarry = -1
+            // Pre-arm carry survives restore; a plain legacy/inert
+            // snapshot clears any constructor carry on the candidate
+            // so it cannot be consumed twice across a load.
+            directorCarryInRecorded = preArmCarryIn ?: 0
         }
         return true
     }
@@ -3349,6 +3402,12 @@ class Simulator(
                 put(pending.eliteId.hashCode())
             }
             for (thing in things) put(thing.eliteGraft2?.hashCode() ?: 0)
+        }
+        if (directorActive && directorCarryInPoints > 0) {
+            // Carry-in section: only a director-active map that
+            // actually consumed carry, so strict/Classic/Power
+            // Fantasy and no-carry hashes never move (Q5).
+            put(0xCA22); put(directorCarryInPoints)
         }
         if (sovereignActive && sovereignStatePresent) {
             // Sovereign section: only when Sovereign content is in
@@ -5996,9 +6055,13 @@ class Simulator(
         }
         val power = DirectorMath.powerScore(
             health, armor, ownedWeapons.size, ammo, backpack)
+        // Carry consumption (lane07): previous map's capped exit
+        // carry lands on top of priced/authored points, frozen and
+        // recorded in the snapshot budget, so replay never re-adds.
         zoneBudgetPoints = DirectorFairness.budgetPoints(
             power, placedMonsterCosts, overlay.totalBudgetPoints,
-            skill = skill, ngPlusTier = overlay.ngPlusTier)
+            skill = skill, ngPlusTier = overlay.ngPlusTier) +
+            directorCarryInPoints
         zoneSeedUsed = overlay.seed ?: derivedZoneSeed()
         zoneDominantAmmo = ammo.entries
             .filter { it.key != AmmoType.NONE }
@@ -6279,10 +6342,25 @@ class Simulator(
     // Line format; ids/grafts are separator-safe by validation.
     // dzs1 / budget / seed / ammo / fingerprint / counters /
     // encodedInputs / pending / zoneThings / eliteThings / graft2 /
-    // slainElites / exitCarry+exitFed
+    // slainElites / exitCarry+exitFed / awaiting / directorThings /
+    // chapter / eliteName / ngTier / carryIn (line 18, lane07;
+    // 15/18-line legacy states parse with carryIn = 0, which is
+    // exact: pre-lane budgets never included carry).
+    // Pre-arm (or invalid-overlay) director-active maps with carry
+    // record the minimal "dzs0\n<carryIn>" so a save taken before
+    // the first trigger cannot silently drop the recorded input.
+    // Inert profiles record nothing (Q5 isolation).
     private fun zoneDirectorStateString(): String {
-        val director = zoneDirector ?: return ""
-        if (!director.enabled) return ""
+        if (!directorActive) return ""
+        val director = zoneDirector
+        if (director == null || !director.enabled) {
+            // Legacy empty-overlay opt-out never consumes carry
+            // (arm returns before budgeting), but the record is
+            // preserved so snapshot/hash survive save/restore.
+            return if (directorCarryInPoints > 0) {
+                "dzs0\n$directorCarryInPoints"
+            } else ""
+        }
         val overlay = zoneOverlayUsed ?: return ""
         val config = ZoneDirectorConfig(
             profile = profile, mode = settings.mode, seed = zoneSeedUsed,
@@ -6327,6 +6405,7 @@ class Simulator(
             chapterIndex.toString(),
             directorNamedEliteName ?: "",
             directorNgPlusTier.toString(),
+            directorCarryInPoints.toString(),
         ).joinToString("\n")
     }
 
@@ -6342,18 +6421,26 @@ class Simulator(
         val slain: Set<String>, val exitCarry: Int, val exitFed: Boolean,
         val awaitingClear: Set<String>, val directorThings: Set<Int>,
         val chapter: Int, val overlay: ZoneDirectorOverlay,
+        val carryIn: Int = 0,
     )
 
     private fun parseZoneDirectorState(raw: String): ParsedZoneState? {
         return try {
             val lines = raw.split("\n")
-            if ((lines.size != 15 && lines.size != 18) ||
+            if ((lines.size != 15 && lines.size != 18 &&
+                    lines.size != 19) ||
                 lines[0] != "dzs1") return null
+            // Carry-in is part of the recorded budget: a crafted
+            // value outside the cap, or above the budget it was
+            // supposedly folded into, fails closed.
+            val carryIn = if (lines.size == 19) lines[18].toInt() else 0
+            if (carryIn !in 0..DirectorFairness.CARRY_CAP ||
+                carryIn > lines[1].toInt()) return null
             val counters = lines[5].split(",").map { it.toInt() }
             if (counters.size != 3) return null
-            val recChapter = if (lines.size == 18) lines[15].toInt()
+            val recChapter = if (lines.size >= 18) lines[15].toInt()
                 else chapterIndex
-            val overlay = if (lines.size == 18) effectiveZoneOverlay(
+            val overlay = if (lines.size >= 18) effectiveZoneOverlay(
                 chapter = recChapter,
                 eliteName = lines[16].ifEmpty { null },
                 ngTier = lines[17].toInt(),
@@ -6413,6 +6500,7 @@ class Simulator(
                 directorThings = if (lines[14].isEmpty()) emptySet()
                 else lines[14].split(",").map { it.toInt() }.toSet(),
                 chapter = recChapter, overlay = overlay,
+                carryIn = carryIn,
             )
         } catch (e: Exception) {
             null
@@ -6474,6 +6562,7 @@ class Simulator(
         lastKillPermilleFed = parsed.lastPermille
         directorExitCarry = parsed.exitCarry
         zoneExitFed = parsed.exitFed
+        directorCarryInRecorded = parsed.carryIn
         for (thing in things) thing.eliteGraft2 = parsed.graft2[thing.id]
     }
 

@@ -532,6 +532,7 @@ class EngineHost(
         config: FrontDoorConfig,
         position: CampaignPosition,
         carryover: PlayerCarryover,
+        directorCarryIn: Int = 0,
     ): BuiltMap? {
         val currentWad = wad ?: run { status = "No WAD loaded"; return null }
         return when (val result = MapLoader.load(currentWad, mapName)) {
@@ -562,6 +563,9 @@ class EngineHost(
                     directorNamedEliteName = position.namedElite(),
                     directorNgPlusTier =
                         if (position.newGamePlus) 1 else 0,
+                    // Carry consumption (lane07): recorded previous-
+                    // map exit carry; inert unless director-active.
+                    directorCarryIn = directorCarryIn,
                 )
                 simulator.applyCarryover(
                     carryover.health, carryover.armor, carryover.armorType,
@@ -621,7 +625,8 @@ class EngineHost(
 
     fun startMap(mapName: String, seed: Int = 1): Boolean {
         val built = buildSimulator(
-            mapName, seed, shell.config, shell.position, shell.carryover)
+            mapName, seed, shell.config, shell.position, shell.carryover,
+            directorCarryIn = shell.directorCarryIn)
             ?: return false
         commitSimulator(built)
         // A direct map start is not a seam entry: any pending
@@ -677,8 +682,9 @@ class EngineHost(
             val cp = transit.begin(
                 finished, exitHash, baselineFor(toMap),
                 settings = simulator.settings,
-                newGamePlus = shell.position.newGamePlus)
-            shell.adoptCarryover(cp.carryover)
+                newGamePlus = shell.position.newGamePlus,
+                directorCarryIn = shell.directorCarryIn)
+            shell.adoptCarryover(cp.carryover, cp.directorCarryIn)
             seam = transit
         }
     }
@@ -694,16 +700,17 @@ class EngineHost(
             return false
         }
         val cp = transit.enterNext()
-        shell.adoptCarryover(cp.carryover)
+        shell.adoptCarryover(cp.carryover, cp.directorCarryIn)
         val built = buildSimulator(
             cp.toMap, cp.seed.toInt(), shell.config, shell.position,
-            cp.carryover)
+            cp.carryover, directorCarryIn = cp.directorCarryIn)
         if (built == null) {
             seam = VirtualSeamTransit.restored(
                 cp, rideTics = transit.rideTics,
                 streamedTics = transit.rideTics)
             shell.restoreSave(shell.position, shell.config,
-                carryover = cp.carryover, phase = GamePhase.INTERMISSION)
+                carryover = cp.carryover, phase = GamePhase.INTERMISSION,
+                directorCarryIn = cp.directorCarryIn)
             return false
         }
         commitSimulator(built)

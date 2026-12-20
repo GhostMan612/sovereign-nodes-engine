@@ -134,6 +134,14 @@ class GameStateMachine(
         private set
     var carryover: PlayerCarryover = PlayerCarryover.PISTOL_START
         private set
+    /** Director carry for the next map start (lane07): previous
+     *  map's capped MAP_EXIT carry, consumed by the next Simulator
+     *  at zone-director arm. Zero unless the finished map ran
+     *  director-active (extended + Continuous); reset on new game
+     *  and campaign completion. Death-restart re-consumes the same
+     *  recorded value, exactly like [carryover]. */
+    var directorCarryIn: Int = 0
+        private set
     private var phaseBeforePause: GamePhase = GamePhase.PLAYING
     private var attractTics: Int = 0
     /** DEMOLOOP attract sequence (M9); null = placeholder attract. */
@@ -276,6 +284,7 @@ class GameStateMachine(
                     chapterBoundary = true, newGamePlus = position.newGamePlus,
                     settings = config.settings,
                 )
+                directorCarryIn = 0 // new game: Hell does not remember
                 phase = GamePhase.PLAYING
             }
             GamePhase.PLAYING -> when (action) {
@@ -413,6 +422,13 @@ class GameStateMachine(
                 trophies = position.trophies + sim.directorTrophyNames)
         }
         val result = CampaignAdvance.advance(position, sim.secretExit)
+        // Carry consumption wiring (lane07): the exit ledger's
+        // capped carry becomes the next map's recorded carry-in.
+        // Inert maps fed no MAP_EXIT, so this is zero for them.
+        directorCarryIn = if (sim.directorActive) {
+            dev.sovereign.nodesengine.core.DirectorFairness
+                .carryInPoints(sim.directorExitCarry)
+        } else 0
         when (result) {
             is AdvanceResult.NextMap -> {
                 position = result.position
@@ -434,6 +450,7 @@ class GameStateMachine(
             }
             AdvanceResult.CampaignComplete -> {
                 carryover = finished
+                directorCarryIn = 0 // no next map; NG+ starts clean
                 phase = GamePhase.INTERMISSION
             }
         }
@@ -502,10 +519,14 @@ class GameStateMachine(
         config: FrontDoorConfig,
         carryover: PlayerCarryover? = null,
         phase: GamePhase = GamePhase.PLAYING,
+        directorCarryIn: Int = 0,
     ) {
         this.position = position
         this.config = config
         if (carryover != null) this.carryover = carryover
+        this.directorCarryIn =
+            dev.sovereign.nodesengine.core.DirectorFairness
+                .carryInPoints(directorCarryIn)
         this.phase = phase
     }
 
@@ -513,8 +534,13 @@ class GameStateMachine(
      *  becomes the shell carryover exactly once at chamber entry,
      *  so intermission, save, and next-map start all read the same
      *  boundary record (no second toll at map load). */
-    fun adoptCarryover(carryover: PlayerCarryover) {
+    fun adoptCarryover(
+        carryover: PlayerCarryover, directorCarryIn: Int = 0,
+    ) {
         this.carryover = carryover
+        this.directorCarryIn =
+            dev.sovereign.nodesengine.core.DirectorFairness
+                .carryInPoints(directorCarryIn)
     }
 }
 

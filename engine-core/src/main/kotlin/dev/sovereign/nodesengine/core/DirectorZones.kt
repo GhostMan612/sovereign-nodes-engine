@@ -165,6 +165,12 @@ object DirectorFairness {
     const val MAX_AREA_ZONES = 3
     const val MERCY_PERMILLE = 500
     const val CARRY_CAP = 100
+
+    /** Next-map carry consumption clamp (Round7 lane07): the exit
+     *  ledger already caps at [CARRY_CAP]; every consumption seam
+     *  re-clamps so a crafted/restored value can never inject more,
+     *  and the -1 "exit not fed" sentinel consumes as zero. */
+    fun carryInPoints(raw: Int): Int = raw.coerceIn(0, CARRY_CAP)
     const val NAMED_MIN_PLACED_COST = 300
 
     /** Director pressure by skill (was: skill-blind). Skill 5 already
@@ -731,7 +737,11 @@ class DormantZoneDirector(private val config: ZoneDirectorConfig) {
             (config.hellEscalates && def.directorFromChapter == 10 && config.chapterIndex >= 8)
 
     private fun cheapestEligibleCost(): Int? = config.roster
-        .filter { it.monster && it.killable && it.directorCost > 0 && eraLegal(it) }
+        // Same pool predicate as PrototypeDirector.plan: a Sovereign-
+        // only roster is no-eligible-roster, not an empty-plan loop.
+        .filter {
+            directorWaveEligible(it, config.chapterIndex, config.hellEscalates)
+        }
         .minOfOrNull { it.directorCost }
 
     private fun allocate(): Map<String, Int> {

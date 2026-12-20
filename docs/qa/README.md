@@ -44,7 +44,7 @@ and tampered manifests fail closed.
 
 Tests: `python3 -m unittest discover -s tools/qa -v`
 
-## REVIEW-PACKET (R5 lane07; v2 R7 lane09, from the R6 review)
+## REVIEW-PACKET (R5 lane07; v2 R7 lane09, R8 QA cross-check lane09)
 
 The R4 independent reviewer hand-derived ~10 checks (diff shape, per-lane
 patch coverage, @Test delta, BYO/payload grep, suite split, QA-validator
@@ -102,7 +102,27 @@ missed claims. Counting rules are stated in-packet
 (`test_annotations.counting_rule`,
 `production_sources.*.counting_rule`, `expectation_drift.rule`).
 
+QA numeric claims are cross-checked, not copied on trust (R7 review
+MINOR: QA `production_sources: 59` vs computed 60 passed strict
+validate). `validate` now errors when `qa.claims.production_sources`,
+`suite`, `suite_base`, `corpus`/`corpus_gated`, or a stated
+`review_packet` diff/lane count disagrees with the packet's computed
+sections; a missing/null core numeric claim is unverified (warning,
+error under `--strict`). Derive the QA fields before filing instead
+of hand-counting:
+
+```bash
+python3 tools/qa/review_packet.py counts --repo . \
+  --base <base-sha> --head <integration-sha>   # [--json]
+# production_sources base -> head (QA field = head total),
+# @Test base -> head (QA suite_base / suite totals)
+```
+
+The anchor hash has no computed counterpart in the packet: only its
+64-hex form and `anchor_note` discipline are checked; the value
+remains manual/log evidence.
+
 Round templates: `docs/qa/qa-template-round<N>.json` (current:
-round7, base `a6381a4`, suite_base 537/537) plus the status draft at
-`docs/phase01/swarm-r7-2026-12-19/STATUS-ROUND7-DRAFT.md` —
+round8, base `adcb38f`, suite_base 602/602, production_sources base
+60 — derive the head value with `counts`) —
 integrator fills real head/counts; placeholders are never filed.

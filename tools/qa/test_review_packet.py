@@ -49,8 +49,14 @@ class Packet(unittest.TestCase):
         self.qa = os.path.join(self.tmp.name, "qa.json")
         write(self.tmp.name, "qa.json", json.dumps(
             {"run": "synthetic", "status": "pass", "base": self.base,
-             "head": self.head, "suite": "2/2", "corpus_gated": 0,
-             "demo_sync_claimed": False,
+             "head": self.head, "suite": "2/2", "suite_base": "1/1",
+             "corpus": "0/8", "corpus_gated": 0,
+             "demo_sync_claimed": False, "production_sources": 1,
+             "review_packet": {"diff_files_integration": 3,
+                               "schema_version": 2,
+                               "lanes_expected": ["lane01-x", "lane02-y"],
+                               "lanes_discovered": ["lane01-x", "lane02-y"],
+                               "missing_lanes": []},
              "anchor": "a" * 64, "anchor_note": "unchanged"}))
         self.suite_log = os.path.join(self.tmp.name, "test.log")
         write(self.tmp.name, "test.log",
@@ -174,8 +180,15 @@ class Packet(unittest.TestCase):
               "diff --git a/docs/note.md b/docs/note.md\n")
         write(self.tmp.name, "harness.patch",
               "diff --git a/prototype/emit.py b/prototype/emit.py\n")
+        qa2 = os.path.join(self.tmp.name, "qa2.json")
+        with open(self.qa) as fh:
+            qa_data = json.load(fh)
+        qa_data["review_packet"]["lanes_expected"] = \
+            qa_data["review_packet"]["lanes_discovered"] = \
+            ["lane01-x", "lane02-y", "lane03-z", "lane09-harness"]
+        write(self.tmp.name, "qa2.json", json.dumps(qa_data))
         p = self.gen(
-            lanes_dir=[self.lanes, other],
+            lanes_dir=[self.lanes, other], qa_json=qa2,
             separate_lane=[f"lane09-harness={self.tmp.name}/harness.patch"],
             loose_file=["lane01-x=docs/note.md"],
             expect_lane=["lane01-x", "lane02-y", "lane03-z", "lane09-harness"])
@@ -189,7 +202,7 @@ class Packet(unittest.TestCase):
                        "lanes": ["lane01-x", "lane02-y", "lane03-z"]},
                       p["overlaps"])
         errs, warns = rp.validate(
-            p, self.repo, [self.lanes, other], None, self.qa, self.drive,
+            p, self.repo, [self.lanes, other], None, qa2, self.drive,
             [f"core={self.suite_log}"], strict=True,
             separate_lane=[f"lane09-harness={self.tmp.name}/harness.patch"],
             loose_file=["lane01-x=docs/note.md"])
@@ -247,6 +260,12 @@ class Packet(unittest.TestCase):
         errs, _ = rp.validate(p, self.repo, self.lanes)
         self.assertFalse(any("pr_diff" in e or "qa_head" in e
                              for e in errs), errs)
+        # QA-stated PR total must match computed pr_diff (R8 cross-check)
+        p["qa"]["claims"]["review_packet"]["diff_files_pr_total"] = 99
+        p["packet_sha256"] = rp.canonical_sha(p)
+        errs, _ = rp.validate(p)
+        self.assertTrue(any("diff_files_pr_total 99 != computed 4" in e
+                            for e in errs), errs)
 
     def test_rename_in_subdir_path_accurate(self):
         sh(self.repo, "git", "mv", "docs/note.md", "docs/renamed note.md")
@@ -307,6 +326,89 @@ class Packet(unittest.TestCase):
         names = sorted(s["lane"] for s in specs)
         self.assertIn("swarm/lane01-x", names)
         self.assertIn("swarm-b/lane01-x", names)
+
+    def test_qa_production_sources_mismatch_rejected_r7_shape(self):
+        # R7 MINOR: QA claimed 59, packet computed 60, strict passed.
+        # Synthetic shape: claim one less than computed head total (1).
+        p = self.gen()
+        self.assertEqual(p["production_sources"]["head"]["total"], 1)
+        p["qa"]["claims"]["production_sources"] = 0
+        p["packet_sha256"] = rp.canonical_sha(p)
+        errs, _ = rp.validate(p, strict=True)
+        self.assertTrue(any("production_sources 0 != computed head "
+                            "total 1" in e for e in errs), errs)
+        # Non-integer / bool claims are not counts.
+        for bad in ("1", True, 1.0):
+            p["qa"]["claims"]["production_sources"] = bad
+            p["packet_sha256"] = rp.canonical_sha(p)
+            errs, _ = rp.validate(p)
+            self.assertTrue(any("not an integer" in e for e in errs), bad)
+
+    def test_qa_numeric_claims_crosschecked(self):
+        cases = [
+            ("suite", "3/3", "suite total 3"),
+            ("suite", "1/2", "not all-green"),
+            ("suite_base", "2/2", "suite_base total 2"),
+            ("corpus", "1/8", "corpus 1/8 inconsistent"),
+            ("anchor", "xyz", "not a 64-hex"),
+            ("anchor_note", "moved", "anchor_note"),
+        ]
+        for field, value, needle in cases:
+            p = self.gen()
+            p["qa"]["claims"][field] = value
+            p["packet_sha256"] = rp.canonical_sha(p)
+            errs, _ = rp.validate(p)
+            self.assertTrue(any(needle in e for e in errs),
+                            (field, value, errs))
+        p = self.gen()
+        p["qa"]["claims"]["review_packet"]["diff_files_integration"] = 99
+        p["qa"]["claims"]["review_packet"]["lanes_expected"] = ["lane01-x"]
+        p["packet_sha256"] = rp.canonical_sha(p)
+        errs, _ = rp.validate(p)
+        self.assertTrue(any("diff_files_integration 99" in e
+                            for e in errs), errs)
+        self.assertTrue(any("lanes_expected" in e for e in errs), errs)
+
+    def test_qa_missing_numeric_claim_unverified_strict_fails(self):
+        for field in ("production_sources", "suite", "suite_base",
+                      "corpus"):
+            p = self.gen()
+            del p["qa"]["claims"][field]
+            if field == "corpus":
+                del p["qa"]["claims"]["corpus_gated"]
+            p["packet_sha256"] = rp.canonical_sha(p)
+            errs, warns = rp.validate(p)
+            self.assertFalse(any(field in e for e in errs), (field, errs))
+            self.assertTrue(any(field in w and "unverified" in w
+                                for w in warns), (field, warns))
+            errs, _ = rp.validate(p, strict=True)
+            self.assertTrue(any(field in e and "unverified" in e
+                                for e in errs), (field, errs))
+        # null production_sources (template placeholder) likewise
+        p = self.gen()
+        p["qa"]["claims"]["production_sources"] = None
+        p["packet_sha256"] = rp.canonical_sha(p)
+        errs, _ = rp.validate(p, strict=True)
+        self.assertTrue(any("production_sources" in e for e in errs))
+
+    def test_counts_subcommand_derives_qa_fields(self):
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = rp.main(["counts", "--repo", self.repo, "--base",
+                          self.base, "--head", self.head, "--json"])
+        self.assertEqual(rc, 0)
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out["production_sources"], 1)
+        self.assertEqual(out["production_sources_base"], 1)
+        self.assertEqual(out["suite_base_total"], 1)
+        self.assertEqual(out["suite_total_expected"], 2)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(rp.main(
+                ["counts", "--repo", self.repo, "--base", self.base,
+                 "--head", self.head]), 0)
+        self.assertIn("production_sources 1 -> 1", buf.getvalue())
 
     def test_unittest_style_suite_log_parsed(self):
         write(self.tmp.name, "py.log", "Ran 20 tests in 0.1s\n\nOK\n")

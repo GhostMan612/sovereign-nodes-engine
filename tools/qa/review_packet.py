@@ -23,6 +23,22 @@ moves that derivation to integration time:
   review_packet.py prep --repo . --base <sha> \
       --lanes-dir ~/workspace/swarm-r7 [--lanes-dir ...] [--out prep.json]
 
+  review_packet.py counts --repo . --base <sha> --head <sha> [--json]
+      Derive the QA numeric fields (production_sources, @Test totals)
+      BEFORE filing the QA JSON, instead of hand-counting them.
+
+R8 fix (R7 review MINOR): QA claimed production_sources 59 while the
+packet itself computed 60 (base 58 + BoomLumps.kt + SvulBoomProof.kt),
+and strict validate passed because qa.claims were copied, never
+cross-checked. validate() now cross-checks every QA numeric claim
+(production_sources, suite, suite_base, corpus/corpus_gated,
+review_packet diff counts/lanes) against the packet's computed
+sections -- which verify_against_repo re-derives from git, so the
+check is transitive to the repo. A missing/null numeric claim is
+unverified: warning, error under --strict. The anchor hash has no
+computed counterpart in the packet; only its 64-hex form and
+anchor_note discipline are checked, the value stays manual evidence.
+
 R7 fixes (R6 review findings 2/3/5): --lanes-dir is repeatable so lane
 coverage spans every lane dir of the round (R6 packet covered lane09
 only; Swarm B was invisible and the overlap claims vacuous), and
@@ -593,7 +609,8 @@ def qa_section(qa_path, qa_validator):
     qa = json.loads(raw)
     keep = ("run", "date", "status", "base", "head", "suite", "suite_base",
             "anchor", "anchor_note", "corpus", "corpus_gated",
-            "demo_sync_claimed", "flag_tripped", "production_sources")
+            "demo_sync_claimed", "flag_tripped", "production_sources",
+            "review_packet")
     sec = {"status": "verified", "path": os.path.basename(qa_path),
            "sha256": sha256_bytes(raw),
            "claims": {k: qa.get(k) for k in keep if k in qa},
@@ -796,6 +813,169 @@ def dig(packet, dotted):
     return cur, True
 
 
+RATIO = re.compile(r"^(\d+)/(\d+)$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _ratio(claim):
+    m = RATIO.match(claim) if isinstance(claim, str) else None
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def qa_numeric_crosscheck(packet, strict=False):
+    """Cross-check qa.claims numeric fields vs computed packet sections.
+
+    R7 hole: production_sources claim 59 sat next to computed head
+    total 60 and strict validate passed. Every numeric claim the QA
+    makes must now agree with the section the packet derived (and
+    verify_against_repo re-derives from git). Missing/null claims are
+    unverified -- warning, error under --strict -- never silently OK.
+    Derive the values pre-filing with the `counts` subcommand.
+    """
+    errs, warns = [], []
+
+    def missing(field):
+        (errs if strict else warns).append(
+            f"qa.claims.{field} missing/null: numeric claim unverified "
+            "(derive it with `review_packet.py counts`, do not hand-count)")
+
+    qa = packet["qa"]
+    if qa.get("status") != "verified":
+        return errs, warns
+    c = qa.get("claims") or {}
+    prod = packet["production_sources"]
+    ta = packet["test_annotations"]
+    suite = packet["suite"]
+
+    claim = c.get("production_sources")
+    if claim is None:
+        missing("production_sources")
+    elif not isinstance(claim, int) or isinstance(claim, bool):
+        errs.append(f"qa.claims.production_sources {claim!r} is not an "
+                    f"integer count (computed head total "
+                    f"{prod['head']['total']}, rule: {PROD_RULE})")
+    elif claim != prod["head"]["total"]:
+        errs.append(
+            f"qa.claims.production_sources {claim} != computed head "
+            f"total {prod['head']['total']} (base "
+            f"{prod['base']['total']} -> head {prod['head']['total']}, "
+            f"by_module {prod['head']['by_module']}; rule: {PROD_RULE})")
+
+    claim = c.get("suite")
+    if claim is None:
+        missing("suite")
+    else:
+        r = _ratio(claim)
+        if r is None:
+            errs.append(f"qa.claims.suite {claim!r} is not "
+                        "'<passed>/<total>'")
+        else:
+            passed, total = r
+            if passed > total:
+                errs.append(f"qa.claims.suite {claim}: passed > total")
+            if c.get("status") == "pass" and passed != total:
+                errs.append(f"qa status pass but suite {claim} is not "
+                            "all-green")
+            # QA suite is the JVM suite: its total must match the
+            # @Test head count or the supplied suite-log total
+            # (splits may add python tools tests on top of @Test).
+            computed = {ta["head_total"]}
+            if suite.get("status") == "verified" and suite.get("total") is not None:
+                computed.add(suite["total"])
+            if total not in computed:
+                errs.append(
+                    f"qa.claims.suite total {total} matches neither "
+                    f"@Test head_total {ta['head_total']} nor suite-log "
+                    f"total {suite.get('total')}")
+            elif suite.get("status") == "verified" and \
+                    total == suite.get("total") and \
+                    passed != suite.get("passed"):
+                errs.append(
+                    f"qa.claims.suite passed {passed} != suite-log "
+                    f"passed {suite.get('passed')} (total {total})")
+
+    claim = c.get("suite_base")
+    if claim is None:
+        missing("suite_base")
+    else:
+        r = _ratio(claim)
+        if r is None:
+            errs.append(f"qa.claims.suite_base {claim!r} is not "
+                        "'<passed>/<total>'")
+        elif r[0] > r[1]:
+            errs.append(f"qa.claims.suite_base {claim}: passed > total")
+        elif r[1] != ta["base_total"]:
+            errs.append(f"qa.claims.suite_base total {r[1]} != @Test "
+                        f"base_total {ta['base_total']}")
+
+    corpus, gated = c.get("corpus"), c.get("corpus_gated")
+    if corpus is None and gated is None:
+        missing("corpus/corpus_gated")
+    elif corpus is None or gated is None:
+        missing("corpus" if corpus is None else "corpus_gated")
+    else:
+        r = _ratio(corpus)
+        if r is None:
+            errs.append(f"qa.claims.corpus {corpus!r} is not "
+                        "'<gated>/<total>'")
+        elif not isinstance(gated, int) or isinstance(gated, bool):
+            errs.append(f"qa.claims.corpus_gated {gated!r} is not an "
+                        "integer")
+        elif r[0] != gated or gated > r[1]:
+            errs.append(f"qa.claims.corpus {corpus} inconsistent with "
+                        f"corpus_gated {gated}")
+
+    anchor = c.get("anchor")
+    if anchor is not None and not (isinstance(anchor, str)
+                                   and HEX64.match(anchor)):
+        errs.append(f"qa.claims.anchor {anchor!r} is not a 64-hex hash "
+                    "(value itself has no computed counterpart; manual)")
+    note = c.get("anchor_note")
+    if note is not None and not (note == "unchanged"
+                                 or str(note).startswith("moved-because:")):
+        errs.append(f"qa.claims.anchor_note {note!r} must be 'unchanged' "
+                    "or 'moved-because: <reason>'")
+
+    # review_packet summary block is optional in older QA: absent/null
+    # fields warn only, but every stated value must match computed.
+    rp_claim = c.get("review_packet")
+    if not isinstance(rp_claim, dict):
+        warns.append("qa.claims.review_packet missing: diff-count claims "
+                     "unverified (regenerate packet with current tool)")
+    else:
+        cov = packet["lane_coverage"]
+        checks = [
+            ("diff_files_integration", packet["diff"]["files_changed"]),
+            ("diff_files_pr_total",
+             packet["pr_diff"]["files_changed"]
+             if packet.get("pr_diff") else None),
+            ("schema_version", packet["schema_version"]),
+        ]
+        for field, computed in checks:
+            v = rp_claim.get(field)
+            if v is None:
+                if computed is not None:
+                    warns.append(f"qa.claims.review_packet.{field} "
+                                 "missing/null: claim unverified")
+            elif computed is None:
+                warns.append(
+                    f"qa.claims.review_packet.{field} {v} unverified: "
+                    "packet has no pr_diff (generate with --qa-head)")
+            elif v != computed:
+                errs.append(f"qa.claims.review_packet.{field} {v} != "
+                            f"computed {computed}")
+        for field, computed in (
+                ("lanes_expected", cov.get("expected_lanes")),
+                ("lanes_discovered", cov.get("discovered_lanes")),
+                ("missing_lanes", cov.get("missing_lanes"))):
+            v = rp_claim.get(field)
+            if v is not None and computed is not None and \
+                    sorted(v) != sorted(computed):
+                errs.append(f"qa.claims.review_packet.{field} {v} != "
+                            f"packet lane_coverage {computed}")
+    return errs, warns
+
+
 def validate(packet, repo=None, lanes_dir=None, lane_patch=None,
              qa_json=None, drive_log=None, suite_logs=None, strict=False,
              separate_lane=None, loose_file=None, dropped_file=None):
@@ -936,6 +1116,16 @@ def validate(packet, repo=None, lanes_dir=None, lane_patch=None,
             err("demo_sync_claimed with corpus_gated=0 (never claim demo-sync)")
         if qa["validator"]["status"] == "verified" and qa["validator"]["errors"]:
             err(f"qa validator reported {qa['validator']['errors']} error(s)")
+        # R7 MINOR: copied QA claims must agree with computed sections.
+        x_errs, x_warns = qa_numeric_crosscheck(packet, strict)
+        errs += x_errs
+        warns += x_warns
+    for key in ("base", "head"):
+        sec = packet["production_sources"][key]
+        if sec["total"] != sum(sec["by_module"].values()):
+            err(f"production_sources.{key} total != sum of by_module")
+    if sum(v["base"] for v in ta["by_module"].values()) != ta["base_total"]:
+        err("test_annotations by_module base does not sum to base_total")
     dr = packet["drive"]
     if dr["status"] == "verified":
         if dr["ok"] != dr["files"]:
@@ -1096,8 +1286,40 @@ def main(argv=None):
     p.add_argument("--dropped-file", action="append")
     p.add_argument("--out")
     p.add_argument("--fail-on-flag", action="store_true")
+    n = sub.add_parser("counts", help="derive QA numeric fields "
+                       "(production_sources, @Test totals) pre-filing")
+    n.add_argument("--repo", default=".")
+    n.add_argument("--base", required=True)
+    n.add_argument("--head", required=True)
+    n.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "counts":
+            base, head = resolve(a.repo, a.base), resolve(a.repo, a.head)
+            prod_b = production_sources(a.repo, base)
+            prod_h = production_sources(a.repo, head)
+            tests_b = sum(test_counts(a.repo, base).values())
+            tests_h = sum(test_counts(a.repo, head).values())
+            out = {"base": base, "head": head,
+                   "production_sources": prod_h["total"],
+                   "production_sources_base": prod_b["total"],
+                   "production_sources_by_module_head": prod_h["by_module"],
+                   "counting_rule": PROD_RULE,
+                   "test_annotations_base_total": tests_b,
+                   "test_annotations_head_total": tests_h,
+                   "suite_base_total": tests_b,
+                   "suite_total_expected": tests_h}
+            if a.json:
+                print(json.dumps(out, indent=1, sort_keys=True))
+            else:
+                print(f"counts base {base[:7]} -> head {head[:7]}: "
+                      f"production_sources {prod_b['total']} -> "
+                      f"{prod_h['total']} (QA field: "
+                      f"{prod_h['total']}; by_module head "
+                      f"{prod_h['by_module']}; rule: {PROD_RULE}), "
+                      f"@Test {tests_b} -> {tests_h} (QA suite_base "
+                      f"total {tests_b}, suite total {tests_h})")
+            return 0
         if a.cmd == "prep":
             base = resolve(a.repo, a.base)
             specs = discover_lanes(a.lanes_dir, a.lane_patch,
@@ -1144,6 +1366,8 @@ def main(argv=None):
                   + f", lanes {packet['lane_coverage']['lanes']} "
                   f"missing {packet['lane_coverage']['missing_total']} "
                   f"missing_lanes {packet['lane_coverage']['missing_lanes']}, "
+                  f"qa-numeric-crosscheck "
+                  f"{len(qa_numeric_crosscheck(packet)[0])} mismatch(es), "
                   f"drift-flagged "
                   f"{len(packet['expectation_drift']['flagged_files'])} "
                   f"test file(s), @Test "

@@ -4,6 +4,7 @@ import dev.sovereign.nodesengine.core.AmmoType
 import dev.sovereign.nodesengine.core.CampaignMode
 import dev.sovereign.nodesengine.core.CampaignSettings
 import dev.sovereign.nodesengine.core.DirectorBudget
+import dev.sovereign.nodesengine.core.DirectorFairness
 import dev.sovereign.nodesengine.core.DirectorMath
 import dev.sovereign.nodesengine.core.MapBaselineThreat
 import java.io.ByteArrayOutputStream
@@ -34,6 +35,10 @@ data class SeamCheckpoint(
     /** Mode is part of the boundary: a restored checkpoint must not
      *  re-derive toll/budget under a different mode. */
     val mode: CampaignMode = CampaignMode.CONTINUOUS,
+    /** Previous map's capped MAP_EXIT carry (lane07), recorded at
+     *  the boundary and consumed by the next map's zone director.
+     *  Zero in director-disabled modes. */
+    val directorCarryIn: Int = 0,
 )
 
 /**
@@ -102,6 +107,7 @@ class VirtualSeamTransit(
         nextBaseline: MapBaselineThreat,
         settings: CampaignSettings = CampaignSettings(),
         newGamePlus: Boolean = false,
+        directorCarryIn: Int = 0,
     ): SeamCheckpoint {
         check(phase == SeamPhase.IDLE) { "seam already begun: $phase" }
         // Defensive copy: the checkpoint is the boundary record and
@@ -115,14 +121,20 @@ class VirtualSeamTransit(
             // carry it; strip here so the checkpoint is exact.
             ammo = enteringRaw.ammo.filterKeys { it != AmmoType.NONE },
             weapons = enteringRaw.weapons.toSet())
+        // Carry is part of the boundary record: clamped here,
+        // zeroed in director-disabled modes, and folded into the
+        // checkpoint budget so the priced total is auditable.
+        val carryIn = if (mode.directorEnabled) {
+            DirectorFairness.carryInPoints(directorCarryIn)
+        } else 0
         val budget = if (mode.directorEnabled) {
-            DirectorBudget.compute(
+            DirectorBudget(DirectorBudget.compute(
                 DirectorMath.powerScore(
                     entering.health, entering.armor, entering.weapons.size,
                     entering.ammo, entering.backpack,
                 ),
                 nextBaseline,
-            )
+            ).points + carryIn)
         } else DirectorBudget(0)
         val cp = SeamCheckpoint(
             fromMap = fromMap, toMap = toMap,
@@ -130,6 +142,7 @@ class VirtualSeamTransit(
             tollApplied = chapterBoundary && mode == CampaignMode.CONTINUOUS,
             carryover = entering, directorBudget = budget,
             exitStateHash = exitStateHash, seed = seed, mode = mode,
+            directorCarryIn = carryIn,
         )
         checkpoint = cp
         // A zero-length ride has nothing to stream: ready at once,
@@ -213,6 +226,11 @@ object SeamCheckpointCodec {
     private const val VERSION = 1
     /** v2 appends phase/streamedTics/rideTics after the v1 body. */
     private const val STATE_VERSION = 2
+    /** v3/v4 (lane07) append directorCarryIn after the v1/v2 body.
+     *  Encoders always write v3/v4; v1/v2 blobs decode carry = 0
+     *  (exact: pre-lane checkpoints never recorded carry). */
+    private const val CARRY_VERSION = 3
+    private const val CARRY_STATE_VERSION = 4
     const val DEFAULT_RIDE_TICS = 105
     const val MAX_RIDE_TICS = 35 * 60 * 10
 
@@ -242,7 +260,8 @@ object SeamCheckpointCodec {
         fun i32(v: Int) { for (s in 0..24 step 8) out.write((v shr s) and 0xFF) }
         fun i64(v: Long) { for (s in 0..56 step 8) out.write(((v shr s) and 0xFF).toInt()) }
         fun str(v: String) { val b = v.toByteArray(Charsets.UTF_8); i32(b.size); out.write(b) }
-        out.write(MAGIC); out.write(if (state == null) VERSION else STATE_VERSION)
+        out.write(MAGIC)
+        out.write(if (state == null) CARRY_VERSION else CARRY_STATE_VERSION)
         str(cp.fromMap); str(cp.toMap); str(cp.mode.name)
         out.write(if (cp.chapterBoundary) 1 else 0)
         out.write(if (cp.tollApplied) 1 else 0)
@@ -256,6 +275,7 @@ object SeamCheckpointCodec {
         if (state != null) {
             str(state.phase.name); i32(state.streamedTics); i32(state.rideTics)
         }
+        i32(DirectorFairness.carryInPoints(cp.directorCarryIn))
         val body = out.toByteArray()
         val crc = CRC32().apply { update(body) }.value.toInt()
         val full = ByteArrayOutputStream(); full.write(body)
@@ -309,7 +329,7 @@ object SeamCheckpointCodec {
             pos += size; return v
         }
         val version = u8() ?: return null
-        if (version != VERSION && version != STATE_VERSION) return null
+        if (version !in VERSION..CARRY_STATE_VERSION) return null
         val fromMap = str() ?: return null
         val toMap = str() ?: return null
         val modeName = str() ?: return null
@@ -350,16 +370,30 @@ object SeamCheckpointCodec {
             (weapons.isNotEmpty() && currentWeapon !in weapons)) return null
         val exitStateHash = str() ?: return null
         val seed = i64() ?: return null
-        val cp = SeamCheckpoint(fromMap, toMap, chapterBoundary, tollApplied,
-            PlayerCarryover(health, armor, armorType, backpack, ammo, weapons, currentWeapon),
-            DirectorBudget(budget), exitStateHash, seed, mode)
-        val state = if (version == VERSION) {
-            SeamTransitState(cp, SeamPhase.CHAMBER, 0, DEFAULT_RIDE_TICS)
-        } else {
+        val stateFields = if (version == VERSION ||
+            version == CARRY_VERSION) null else {
             val phaseName = str() ?: return null
             val phase = SeamPhase.entries.firstOrNull { it.name == phaseName }
                 ?: return null
-            SeamTransitState(cp, phase, i32() ?: return null, i32() ?: return null)
+            Triple(phase, i32() ?: return null, i32() ?: return null)
+        }
+        // Carry-in (v3/v4): capped, director-mode only, and never
+        // above the budget it was folded into. Crafted = null.
+        val carryIn = if (version >= CARRY_VERSION) {
+            i32() ?: return null
+        } else 0
+        if (carryIn !in 0..DirectorFairness.CARRY_CAP ||
+            carryIn > budget ||
+            (carryIn > 0 && !mode.directorEnabled)) return null
+        val cp = SeamCheckpoint(fromMap, toMap, chapterBoundary, tollApplied,
+            PlayerCarryover(health, armor, armorType, backpack, ammo, weapons, currentWeapon),
+            DirectorBudget(budget), exitStateHash, seed, mode,
+            directorCarryIn = carryIn)
+        val state = if (stateFields == null) {
+            SeamTransitState(cp, SeamPhase.CHAMBER, 0, DEFAULT_RIDE_TICS)
+        } else {
+            SeamTransitState(cp, stateFields.first, stateFields.second,
+                stateFields.third)
         }
         if (pos != body.size || !validState(state)) return null
         return state

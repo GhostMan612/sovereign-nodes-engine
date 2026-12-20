@@ -69,7 +69,8 @@ fun seamMain(args: Array<String>) {
         },
     )
     val seam = VirtualSeamTransit("E1M1", "E1M2", CampaignMode.CONTINUOUS, chapterBoundary = false)
-    val cp = seam.begin(finished, sim1.stateHash(), baseline)
+    val cp = seam.begin(finished, sim1.stateHash(), baseline,
+        directorCarryIn = sim1.directorExitCarry)
     say("seam checkpoint from=${cp.fromMap} to=${cp.toMap} toll=${cp.tollApplied} " +
         "directorBudget=${cp.directorBudget.points} baseline=${baseline.value} " +
         "carryHealth=${cp.carryover.health} weapons=${cp.carryover.weapons.sorted()}")
@@ -113,7 +114,8 @@ fun seamMain(args: Array<String>) {
         seam.tickRide()
         if (preloaded == null && seam.streamProgress >= 0.5) {
             preloaded = Simulator(e1m2, Walk.registries(), 42, walk.skill,
-                EngineProfile.SOVEREIGN_EXTENDED, settings, chapterIndex = 0)
+                EngineProfile.SOVEREIGN_EXTENDED, settings, chapterIndex = 0,
+                directorCarryIn = cp.directorCarryIn)
             say("stream preload E1M2 at progress=${seam.streamProgress}")
         }
     }
@@ -122,7 +124,8 @@ fun seamMain(args: Array<String>) {
 
     // 4. Enter E1M2 with checkpoint carryover; bot steps in.
     val sim2 = preloaded ?: Simulator(e1m2, Walk.registries(), 42, walk.skill,
-        EngineProfile.SOVEREIGN_EXTENDED, settings, chapterIndex = 0)
+        EngineProfile.SOVEREIGN_EXTENDED, settings, chapterIndex = 0,
+        directorCarryIn = entered.directorCarryIn)
     val carry = entered.carryover
     sim2.applyCarryover(carry.health, carry.armor, carry.armorType, carry.backpack,
         carry.ammo, carry.weapons, carry.currentWeapon)

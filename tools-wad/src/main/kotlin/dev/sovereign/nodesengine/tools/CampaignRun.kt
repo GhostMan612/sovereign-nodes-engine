@@ -83,7 +83,8 @@ fun campaignMain(args: Array<String>) {
     val e1m2 = (MapLoader.load(wad, "E1M2") as MapResult.Ok).map
     fun newSim2(): Simulator {
         val sim = Simulator(e1m2, Walk.registries(), 42, walk.skill,
-            EngineProfile.SOVEREIGN_EXTENDED, config.settings, chapterIndex = 0)
+            EngineProfile.SOVEREIGN_EXTENDED, config.settings, chapterIndex = 0,
+            directorCarryIn = shell.directorCarryIn)
         val carry = shell.carryover
         sim.applyCarryover(carry.health, carry.armor, carry.armorType, carry.backpack,
             carry.ammo, carry.weapons, carry.currentWeapon)

@@ -899,6 +899,11 @@ object ProductionSaveLoad {
         val carryover: PlayerCarryover,
         /** INTERMISSION inside a seam (ride resumes), else PLAYING. */
         val phase: GamePhase,
+        /** Director carry for the next map start (lane07): the seam
+         *  checkpoint's recorded carry inside a seam, else the
+         *  snapshot's recorded carry-in (death-restart re-consumes
+         *  the same value). Zero for inert profile/mode saves. */
+        val directorCarryIn: Int = 0,
     )
 
     sealed interface Result {
@@ -924,12 +929,19 @@ object ProductionSaveLoad {
             ammo = snap.ammo.toMap(), weapons = snap.ownedWeapons.toSet(),
             currentWeapon = snap.currentWeapon,
         )
+        val directorActive =
+            save.profile == EngineProfile.SOVEREIGN_EXTENDED &&
+                save.config.settings.mode.directorEnabled
         return Result.Ok(Prepared(
             save = save,
             seam = state?.let { VirtualSeamTransit.restored(it) },
             carryover = carryover,
             phase = if (state != null) GamePhase.INTERMISSION
                 else GamePhase.PLAYING,
+            directorCarryIn = if (!directorActive) 0 else
+                state?.checkpoint?.directorCarryIn
+                    ?: Simulator.recordedDirectorCarryIn(
+                        snap.zoneDirectorState),
         ))
     }
 
@@ -942,6 +954,7 @@ object ProductionSaveLoad {
             prepared.save.config.copy(demo = shell.config.demo),
             carryover = prepared.carryover,
             phase = prepared.phase,
+            directorCarryIn = prepared.directorCarryIn,
         )
     }
 }
