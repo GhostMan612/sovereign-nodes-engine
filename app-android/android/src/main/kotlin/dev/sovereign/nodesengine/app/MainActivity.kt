@@ -62,7 +62,7 @@ import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Palette
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -98,6 +98,12 @@ class MainActivity : ComponentActivity() {
     private val settingsScope = CoroutineScope(
         kotlinx.coroutines.SupervisorJob() +
             Dispatchers.IO.limitedParallelism(1))
+    // Cold-start boot (pack asset reads + hash verify + DataStore)
+    // runs on IO; main only shows loading/fatal/game. Cancelled in
+    // onDestroy so a destroyed activity never installs content.
+    private val bootScope = CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+    @Volatile private var destroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -139,16 +145,52 @@ class MainActivity : ComponentActivity() {
         // Audio sink + focus start only after the baked pack loads
         // (below): a fatal pack screen must not hold audio focus or
         // run the writer thread behind an error message.
+        // Predictive back (targetSdk 35) bypasses KEYCODE_BACK;
+        // route system back into the same shell BACK action.
+        onBackPressedDispatcher.addCallback(this,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (::host.isInitialized) {
+                        host.onMenuAction(MenuAction.BACK)
+                    }
+                }
+            })
+        setContent {
+            Box(Modifier.fillMaxSize().background(Color.Black)
+                .padding(24.dp)) {
+                Text("ULTRADOOM\n\nLoading baked pack...", color = Color.White)
+            }
+        }
+        bootScope.launch {
+            val fatal = withContext(Dispatchers.IO) {
+                val result = bootBakedPack(host)
+                loadDemoSettings(host)
+                result
+            }
+            if (destroyed) return@launch
+            if (fatal == null) {
+                focusGranted = audioFocus?.request() == true
+                host.audioSink.start()
+            }
+            setContent {
+                if (fatal != null) {
+                    Box(Modifier.fillMaxSize().background(Color.Black)
+                        .padding(24.dp)) {
+                        Text("ULTRADOOM\n\n$fatal", color = Color.Red)
+                    }
+                } else {
+                    DemoScreen(host, input)
+                }
+            }
+        }
+    }
+
+    /** IO-thread cold start: asset reads, hash verification and
+     *  pack install never block main (BLU ANR risk). Returns fatal
+     *  message or null. Host is not touched by UI until boot
+     *  completes and DemoScreen composes. */
+    private fun bootBakedPack(host: EngineHost): String? {
         var fatal: String? = null
-        // Fail-closed baked content from assets (laptop-baked,
-        // git-ignored). Failure = fatal screen, never a picker.
-        // MegaDooM multi-pack bake (Round 4): a baked catalog
-        // (megadoom-catalog.json) is authoritative when present
-        // — its default pack boots, the MEGADOOM menu row
-        // selects among baked entries only. Without a catalog,
-        // the legacy single pack-manifest.json boots and is
-        // wrapped as a one-entry catalog when its pack name is
-        // a valid catalog id.
         try {
             val rootAssets = assets.list("")?.toSet() ?: emptySet()
             if (dev.sovereign.nodesengine.game.MegaDooM.CATALOG_ASSET
@@ -228,31 +270,7 @@ class MainActivity : ComponentActivity() {
                 "Run scripts/bake-pack.sh (single pack) or " +
                 "scripts/bake-megadoom.sh (catalog) on the laptop."
         }
-        loadDemoSettings(host)
-        if (fatal == null) {
-            focusGranted = audioFocus?.request() == true
-            host.audioSink.start()
-        }
-        // Predictive back (targetSdk 35) bypasses KEYCODE_BACK;
-        // route system back into the same shell BACK action.
-        onBackPressedDispatcher.addCallback(this,
-            object : androidx.activity.OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (::host.isInitialized) {
-                        host.onMenuAction(MenuAction.BACK)
-                    }
-                }
-            })
-        setContent {
-            if (fatal != null) {
-                Box(Modifier.fillMaxSize().background(Color.Black)
-                    .padding(24.dp)) {
-                    Text("ULTRADOOM\n\n$fatal", color = Color.Red)
-                }
-            } else {
-                DemoScreen(host, input)
-            }
-        }
+        return fatal
     }
 
     override fun onPause() {
@@ -276,6 +294,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        bootScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         if (::host.isInitialized) { host.shutdownMusic(); host.audioSink.stop() }
         audioFocus?.abandon()
         settingsScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
@@ -394,17 +414,15 @@ class InputState {
     }
 }
 
-private fun MainActivity.loadDemoSettings(host: EngineHost) {
-    runBlocking {
-        val prefs = dataStore.data.first()
-        host.applyDemoSettings(DemoSettings(
-            musicVolume = (prefs[floatPreferencesKey("musicVolume")] ?: 0.8f).toDouble(),
-            sfxVolume = (prefs[floatPreferencesKey("sfxVolume")] ?: 0.9f).toDouble(),
-            displayMode = prefs[stringPreferencesKey("displayMode")] ?: "HD960",
-            skill = prefs[intPreferencesKey("skill")] ?: host.shell.config.skill,
-            touchOpacity = (prefs[floatPreferencesKey("touchOpacity")] ?: 0.85f).toDouble(),
-        ))
-    }
+private suspend fun MainActivity.loadDemoSettings(host: EngineHost) {
+    val prefs = dataStore.data.first()
+    host.applyDemoSettings(DemoSettings(
+        musicVolume = (prefs[floatPreferencesKey("musicVolume")] ?: 0.8f).toDouble(),
+        sfxVolume = (prefs[floatPreferencesKey("sfxVolume")] ?: 0.9f).toDouble(),
+        displayMode = prefs[stringPreferencesKey("displayMode")] ?: "HD960",
+        skill = prefs[intPreferencesKey("skill")] ?: host.shell.config.skill,
+        touchOpacity = (prefs[floatPreferencesKey("touchOpacity")] ?: 0.85f).toDouble(),
+    ))
 }
 
 suspend fun saveDemoSettings(context: android.content.Context, s: DemoSettings) {

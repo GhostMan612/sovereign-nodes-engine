@@ -104,4 +104,14 @@ class NoByoSafTest {
         assertTrue("fun loadWad(" !in host)
         assertTrue("fun loadWads(" !in host)
     }
+
+    @Test fun coldStartPackAndSettingsLoadOffMainThread() {
+        val main = File(repoRoot(), "app-android/android/src/main/kotlin/" +
+            "dev/sovereign/nodesengine/app/MainActivity.kt").readText()
+        assertTrue("runBlocking" !in main)
+        assertTrue("withContext(Dispatchers.IO)" in main)
+        assertTrue("bootBakedPack(host)" in main)
+        assertTrue("Loading baked pack" in main)
+        assertTrue("private suspend fun MainActivity.loadDemoSettings" in main)
+    }
 }

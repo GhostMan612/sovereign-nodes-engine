@@ -1,0 +1,12 @@
+{
+  "run": "swarm-r10",
+  "date": "2026-12-19",
+  "status": "pass",
+  "suite": "614/614",
+  "corpus": "0/8",
+  "demo_sync_claimed": false,
+  "anchor": "5eefbb22",
+  "anchor_tic": 1244,
+  "device": "untested",
+  "production_sources": 60
+}
