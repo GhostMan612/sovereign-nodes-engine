@@ -486,7 +486,7 @@
                   "equivalence": {
                     "additionalProperties": false,
                     "type": "object",
-                    "description": "R5 route-b lump-equivalence declaration. accepted must be false while unresolved; acceptance resolves into a manifest copy via resolve-dep-equivalence.",
+                    "description": "R5 route-b lump-equivalence declaration, R9 strict: lumps_matched must be exactly 11 (partial audits are not declarations), accepted must be false while unresolved; acceptance binds to candidate_sha256/candidate_bytes/candidate_source via resolve-dep-equivalence into a manifest copy.",
                     "required": [
                       "candidate_source",
                       "candidate_bytes",
@@ -499,7 +499,8 @@
                     ],
                     "properties": {
                       "candidate_source": {
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "\\S"
                       },
                       "candidate_bytes": {
                         "type": "integer",
@@ -509,21 +510,22 @@
                         "$ref": "#/$defs/sha256"
                       },
                       "candidate_git_blob": {
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{40}$"
                       },
                       "lumps_matched": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 11
+                        "const": 11
                       },
                       "lumps_total": {
                         "const": 11
                       },
                       "provenance": {
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "\\S"
                       },
                       "residual_unknown": {
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "\\S"
                       },
                       "accepted": {
                         "const": false

@@ -211,6 +211,11 @@ def validate_manifest(m):
         eid = e.get("id", "<missing-id>")
         if eid in ids: errs.append(f"{eid}: duplicate id")
         ids.add(eid)
+        # R9: ids become sandbox/statdump path components; enforce the
+        # schema pattern in the executable validator too (no traversal).
+        if not re.match(r"^[a-z0-9][a-z0-9-]*$", str(eid)):
+            errs.append(f"{eid}: id must match ^[a-z0-9][a-z0-9-]*$ "
+                        "(schema pattern; ids are used in file paths)")
         if e.get("tier") not in TIERS: errs.append(f"{eid}: bad tier {e.get('tier')!r}")
         status = e.get("status")
         if status not in STATUSES: errs.append(f"{eid}: bad status {status!r}")
@@ -341,16 +346,28 @@ def validate_manifest(m):
                             eq["candidate_bytes"] <= 0:
                         errs.append(f"{eid}: equivalence candidate_bytes "
                                     "must be >0")
+                    # R9: a declaration in the manifest asserts the
+                    # route-b proof; partial audits belong in audit
+                    # output, not in a declaration an acceptor could
+                    # mistake for proven. Require the full 11/11.
                     if eq.get("lumps_total") != 11 or \
-                            not _is_int(eq.get("lumps_matched")) or \
-                            not 0 <= eq["lumps_matched"] <= 11:
+                            eq.get("lumps_matched") != 11:
                         errs.append(f"{eid}: equivalence lump census "
-                                    "must be n/11 (marker + 10 map lumps)")
+                                    "must be exactly 11/11 (marker + 10 "
+                                    "map lumps); partial equivalence is "
+                                    "not a proven declaration")
                     for k in ("candidate_source", "provenance",
                               "residual_unknown"):
-                        if not eq.get(k):
+                        if not isinstance(eq.get(k), str) or \
+                                not eq[k].strip():
                             errs.append(f"{eid}: equivalence {k} required "
-                                        "(no silent equivalence)")
+                                        "non-blank (no silent equivalence)")
+                    blob = eq.get("candidate_git_blob")
+                    if blob is not None and not re.match(
+                            r"^[0-9a-f]{40}$", str(blob)):
+                        errs.append(f"{eid}: equivalence "
+                                    "candidate_git_blob must be a "
+                                    "40-hex git blob id")
                     if eq.get("accepted") is not False:
                         errs.append(f"{eid}: equivalence.accepted must be "
                                     "false while unresolved; acceptance "
@@ -369,6 +386,16 @@ def validate_manifest(m):
             if fd["complevel"] is not None and fd["complevel"] != complevel:
                 errs.append(f"{eid}: footer complevel {fd['complevel']} != "
                             f"manifest complevel {complevel}")
+            # R9: unmodelled footer tokens (e.g. -warp/-skill/-nomonsters
+            # or a dangling flag) mean the recording environment is not
+            # fully declared; fail closed instead of ignoring them.
+            if fd["other"]:
+                errs.append(f"{eid}: footer cmdline has unmodelled "
+                            f"tokens {fd['other']}; recording "
+                            "environment not fully declared")
+            if len(set(fd["files"])) != len(fd["files"]):
+                errs.append(f"{eid}: footer -file lists a file twice "
+                            "(load order ambiguous)")
             declared = set(dep_names) | {u.get("filename") for u in unresolved}
             for fn in fd["files"]:
                 if fn not in declared:
@@ -681,7 +708,7 @@ def audit_manifest_against_wads(manifest, wad_paths):
 
 
 # ------------------------------------------- R3: oracle run ingestion
-def ingest_oracle_runs(entry, run_records):
+def ingest_oracle_runs(entry, run_records, require_binding=False):
     """Fold executed oracle runs into an oracle-pending block.
 
     Rules (all fail-closed, ValueError on violation): entry not blocked
@@ -704,10 +731,49 @@ def ingest_oracle_runs(entry, run_records):
     if len(done) < 2:
         raise ValueError(f"need >=2 executed runs, got {len(done)}")
     hashes = set()
+    # R9 binding: run records must prove they ran THIS entry's demo
+    # against THIS entry's pinned dependencies, not some other demo
+    # whose statdump happens to be identical. The CLI requires it;
+    # run_entry always emits it. Any record carrying a binding field
+    # is checked even in legacy mode, and mixed bound/unbound sets
+    # refuse (no laundering one bound run among unbound ones).
+    bound = [bool(r.get("entry_id") or r.get("demo_sha256") or
+                  r.get("dependency_sha256")) for r in done]
+    if require_binding and not all(bound):
+        raise ValueError("run records lack entry/demo/dependency "
+                         "binding (entry_id, demo_sha256, "
+                         "dependency_sha256); unbound oracle evidence "
+                         "refused")
+    if any(bound) and not all(bound):
+        raise ValueError("mixed bound/unbound run records refused")
+    if all(bound):
+        want_deps = {d["filename"]: d["sha256"]
+                     for d in entry.get("dependencies", [])}
+        for r in done:
+            if r.get("entry_id") != entry.get("id"):
+                raise ValueError(f"run entry_id {r.get('entry_id')!r} "
+                                 f"!= entry {entry.get('id')!r}")
+            if r.get("demo_sha256") != entry["demo"].get("sha256"):
+                raise ValueError("run demo_sha256 != manifest demo "
+                                 "sha256 (wrong demo evidence)")
+            if r.get("dependency_sha256") != want_deps:
+                raise ValueError("run dependency_sha256 != manifest "
+                                 "dependency pins (wrong WAD evidence)")
     for r in done:
         for k in ("port", "version", "binary_sha256", "argv", "statdump"):
             if not r.get(k):
                 raise ValueError(f"run record missing {k} (pin or refuse)")
+        if r["port"] not in PORTS:
+            raise ValueError(f"unknown oracle port {r['port']!r}")
+        if not isinstance(r["version"], str) or not r["version"].strip() \
+                or r["version"].strip().lower() in ("unknown", "unpinned"):
+            raise ValueError("run version must be a pinned version string")
+        if not isinstance(r["argv"], list) or not r["argv"] or \
+                not all(isinstance(x, str) and x for x in r["argv"]):
+            raise ValueError("run argv must be a non-empty list of strings")
+        if not isinstance(r["statdump"], str) or not r["statdump"].strip():
+            raise ValueError("empty statdump refused (identical empty "
+                             "outputs are not oracle evidence)")
         if r.get("returncode") != 0:
             raise ValueError(f"run returncode {r.get('returncode')} != 0")
         if not SHA.match(str(r["binary_sha256"])):
@@ -847,7 +913,7 @@ def main(argv=None):
             with open(a.runs) as fh:
                 runs = json.load(fh)
             try:
-                oracle = ingest_oracle_runs(entry, runs)
+                oracle = ingest_oracle_runs(entry, runs, require_binding=True)
             except ValueError as exc:
                 print(f"ingest refused: {exc}", file=sys.stderr); return 1
             entry["oracle"] = oracle

@@ -128,6 +128,11 @@ def install_ports(ports, execute=False, confirm=False, runner=subprocess.run):
     apt-get update is deliberately NOT run (archive state is the
     integrator's explicit step, and an empty/stale list must refuse,
     not improvise). Returns (ok, report_dict)."""
+    if not ports or any(p not in PINNED_PACKAGES for p in ports):
+        return False, {"ports": ports, "commands": [],
+                       "executed": False,
+                       "refusals": ["no/unknown ports; pinned install "
+                                    "refused (never unpinned)"]}
     report = {"ports": ports, "commands": install_commands(ports),
               "executed": False, "refusals": []}
     if not execute:
@@ -222,9 +227,24 @@ def run_entry(manifest, entry_id, port, binary, version, wad_paths,
                          "malformed terminator); oracle run refused")
     if runs < 2:
         raise ValueError("runs must be >=2 (identical-statdump rule)")
-    if not version or version.lower() in ("unknown", "unpinned"):
-        raise ValueError("version must be the pinned package version "
-                         "(probe first); 'unknown' refuses")
+    if port not in PINNED_PACKAGES:
+        raise ValueError(f"unknown port {port!r}; no pin exists")
+    # R9: version must be the pin, not merely a plausible string. A
+    # run recorded against an unpinned build is not oracle evidence
+    # for the pinned acquisition plan.
+    if version != PINNED_PACKAGES[port]["version"]:
+        raise ValueError(f"version {version!r} != pinned "
+                         f"{PINNED_PACKAGES[port]['version']!r} for "
+                         f"{port} (probe first; refresh pin via "
+                         "acquisition plan, never record unpinned)")
+    if not binary or not os.path.isfile(binary):
+        raise ValueError(f"reference binary not found: {binary}")
+    dep_names = {d["filename"] for d in entry["dependencies"]}
+    supplied = set(wad_paths) | set(dep_paths)
+    if not supplied <= dep_names:
+        raise ValueError(f"supplied WAD keys {sorted(supplied - dep_names)} "
+                         "are not manifest dependencies (wrong-WAD "
+                         "evidence refused)")
     if inside_git_tree(sandbox):
         raise ValueError("sandbox inside a git tree refused")
     iwad = entry["dependencies"][0]["filename"]
@@ -240,6 +260,11 @@ def run_entry(manifest, entry_id, port, binary, version, wad_paths,
         result = co.run_oracle(plan, execute=execute)
         if not execute:
             records.append({"executed": False, "port": port,
+                            "entry_id": entry_id,
+                            "demo_sha256": entry["demo"]["sha256"],
+                            "dependency_sha256": {
+                                d["filename"]: d["sha256"]
+                                for d in entry["dependencies"]},
                             "version": version, "argv": plan["argv"],
                             "binary_sha256": plan["binary_sha256"],
                             "note": "dry-run; nothing executed"})
@@ -251,7 +276,13 @@ def run_entry(manifest, entry_id, port, binary, version, wad_paths,
                              f"{plan['statdump_path']} (argv template "
                              "untested against this binary; refusing "
                              "to record an empty oracle)")
-        records.append({"executed": True, "port": port, "version": version,
+        records.append({"executed": True, "port": port,
+                        "entry_id": entry_id,
+                        "demo_sha256": entry["demo"]["sha256"],
+                        "dependency_sha256": {
+                            d["filename"]: d["sha256"]
+                            for d in entry["dependencies"]},
+                        "version": version,
                         "binary_sha256": plan["binary_sha256"],
                         "argv": plan["argv"], "returncode": 0,
                         "statdump": result["statdump"],
@@ -274,9 +305,10 @@ def resolve_dependency(manifest, entry_id, filename, file_path, source,
     map22fix.wad) unless an explicit reason overrides. The copy must
     re-validate clean or nothing is returned. Status is never promoted:
     resolving a dependency unblocks oracle work, it gates nothing."""
-    if not source or not licence:
-        raise ValueError("source and licence required (lawful acquisition "
-                         "must be recorded, not assumed)")
+    if not str(source or "").strip() or not str(licence or "").strip():
+        raise ValueError("source and licence required non-blank (lawful "
+                         "acquisition must be recorded, not assumed)")
+    source, licence = str(source).strip(), str(licence).strip()
     if redistribution not in co.REDIST:
         raise ValueError(f"bad redistribution {redistribution!r}")
     if inside_git_tree(file_path):
@@ -294,6 +326,22 @@ def resolve_dependency(manifest, entry_id, filename, file_path, source,
     names = [l["name"] for l in lumps]
     m = re.match(r"map(\d\d)fix\.wad$", filename.lower())
     expected = f"MAP{m.group(1)}" if m else None
+    # R9: duplicate map markers make load order ambiguous; an empty
+    # map lump is not a map. Both refuse even with the override,
+    # which only excuses absence with a recorded reason.
+    if expected and names.count(expected) > 1:
+        raise ValueError(f"{filename} has {names.count(expected)}x "
+                         f"{expected} lumps; ambiguous, refuse")
+    if expected and expected in names:
+        # The map data is the 10 lumps after the marker; a marker
+        # alone (or with a partial set) is not a loadable map.
+        following = names[names.index(expected) + 1:
+                          names.index(expected) + 11]
+        if following != MAP_LUMPS:
+            raise ValueError(f"{filename} {expected} marker not "
+                             f"followed by the 10 map lumps "
+                             f"(found {following}); incomplete map, "
+                             "refuse")
     if expected and expected not in names and not allow_no_map_lump:
         raise ValueError(f"{filename} has no {expected} lump "
                          f"(lumps: {names[:20]}); wrong file or pass "
@@ -359,11 +407,22 @@ def apt_sources_state(sources_dir="/etc/apt/sources.list.d"):
                 text = fh.read()
         except OSError:
             continue
-        for line in text.splitlines():
-            if line.startswith("Suites:"):
-                suites.update(line.split(":", 1)[1].split())
-            elif line.startswith("Components:"):
-                components.update(line.split(":", 1)[1].split())
+        # R9: deb822 stanza-aware. A stanza with `Enabled: no` or
+        # Types without `deb` (e.g. deb-src only) cannot serve binary
+        # packages; counting its universe component would make
+        # preflight claim install-readiness apt cannot honour.
+        for stanza in re.split(r"\n\s*\n", text):
+            fields = {}
+            for line in stanza.splitlines():
+                if ":" in line and not line[0].isspace():
+                    k, v = line.split(":", 1)
+                    fields[k.strip()] = v.split()
+            if [x.lower() for x in fields.get("Enabled", ["yes"])] == ["no"]:
+                continue
+            if "deb" not in fields.get("Types", ["deb"]):
+                continue
+            suites.update(fields.get("Suites", []))
+            components.update(fields.get("Components", []))
     return {"files": files, "suites": sorted(suites),
             "components": sorted(components),
             "universe_configured": "universe" in components}
@@ -381,6 +440,14 @@ def preflight(ports=("crispy", "dsda"), runner=subprocess.run,
     lists = apt_lists_state(lists_dir)
     sources = apt_sources_state(sources_dir)
     blockers, candidates = [], {}
+    # R9: vacuous readiness is a lie: no ports (or unknown ports)
+    # can never be install_ready.
+    if not ports:
+        blockers.append("no ports requested; nothing to be ready for")
+    for p in ports:
+        if p not in PINNED_PACKAGES:
+            blockers.append(f"unknown port {p!r}; no pin exists")
+    ports = tuple(p for p in ports if p in PINNED_PACKAGES)
     if (os.geteuid() if euid is None else euid) != 0:
         blockers.append("not root: pinned install requires root")
     if not lists["populated"]:
@@ -483,6 +550,27 @@ def audit_equivalence(manifest, entry_id, iwad_path, candidate_path,
     section = ilumps[idx[0]:idx[0] + 11]
     if [l["name"] for l in section] != [map_name] + MAP_LUMPS:
         raise ValueError(f"IWAD {map_name} section malformed")
+    # R9 structural strictness: lump data must not overlap the WAD
+    # header, the directory, or other lump data. Aliased/overlapping
+    # ranges can make hash equality describe bytes the engine would
+    # not load as that lump set. Zero-size markers share an offset
+    # legitimately and do not overlap.
+    def _structure(data, lumps, label):
+        count, dir_off = __import__("struct").unpack_from("<II", data, 4)
+        ranges = [(0, 12, "header"),
+                  (dir_off, dir_off + count * 16, "directory")]
+        for l in lumps:
+            if l["size"]:
+                ranges.append((l["offset"], l["offset"] + l["size"],
+                               l["name"]))
+        ranges.sort()
+        for (a0, a1, an), (b0, b1, bn) in zip(ranges, ranges[1:]):
+            if b0 < a1:
+                raise ValueError(f"{label} WAD ranges overlap: {an} "
+                                 f"[{a0},{a1}) vs {bn} [{b0},{b1}); "
+                                 "crafted container refused")
+    _structure(cand, clumps, "candidate")
+    _structure(iwad, section, "IWAD map section")
     ch, ih = _lump_hashes(cand, clumps), _lump_hashes(iwad, section)
     rows = [{"lump": n, "bytes": ch[n]["bytes"],
              "sha256": ch[n]["sha256"], "match": ch[n] == ih[n]}
@@ -512,13 +600,65 @@ def resolve_dep_equivalence(manifest, entry_id, filename, iwad_path,
     pinned by candidate hash with equivalence provenance in source.
     Playback may then use the candidate as the -file PWAD (identical
     map environment) or the IWAD alone; oracle still owed."""
+    source = str(source or "").strip()
+    licence = str(licence or "").strip()
+    accepted_by = str(accepted_by or "").strip()
     if not source or not licence or not accepted_by:
         raise ValueError("source, licence and --accept-equivalence WHO "
-                         "required; equivalence is never auto-accepted")
-    decl = audit_equivalence(manifest, entry_id, iwad_path, candidate_path)
+                         "required non-blank; equivalence is never "
+                         "auto-accepted")
+    if accepted_by.lower() in ("who", "tbd", "unknown", "none",
+                               "placeholder", "n/a"):
+        raise ValueError(f"acceptor {accepted_by!r} is a placeholder, "
+                         "not a named acceptor; refuse")
+    # R9: acceptance binds to the declaration already in the manifest.
+    # Without this, any lump-identical candidate from any source
+    # could be accepted under a declaration that pinned different
+    # bytes/provenance -- the declaration would be decoration.
+    entry0 = next((e for e in manifest["entries"]
+                   if e["id"] == entry_id), None)
+    if entry0 is None:
+        raise ValueError(f"no entry {entry_id!r}")
+    hit0 = [u for u in entry0.get("unresolved_dependencies", [])
+            if u.get("filename") == filename]
+    if len(hit0) != 1:
+        raise ValueError(f"{filename} is not an unresolved dependency "
+                         f"of {entry_id}")
+    eq = (hit0[0].get("acquisition") or {}).get("equivalence")
+    if not eq:
+        raise ValueError("no equivalence declaration in manifest for "
+                         f"{filename}; audit + declare first, acceptance "
+                         "cannot invent its own evidence")
+    if eq.get("accepted") is not False or eq.get("lumps_matched") != 11 \
+            or eq.get("lumps_total") != 11:
+        raise ValueError("equivalence declaration is not an unaccepted "
+                         "11/11 proof; refuse")
+    # Footer/header binding where the manifest carries that evidence:
+    # the accepted file must be the footer-declared one, for the map
+    # the demo header names (complevel 2 = MAPxx).
+    footer = (entry0["demo"].get("footer") or {}).get("cmdline")
+    if footer and filename not in \
+            co.footer_cmdline_deps(footer)["files"]:
+        raise ValueError(f"{filename} not declared in demo footer "
+                         "cmdline; equivalence acceptance refused")
+    hdr = entry0["demo"].get("header") or {}
+    if entry0["demo"].get("complevel") == 2 and hdr.get("map"):
+        map_name = f"MAP{hdr['map']:02d}"
+    else:
+        map_name = "MAP22"
+    decl = audit_equivalence(manifest, entry_id, iwad_path,
+                             candidate_path, map_name=map_name)
     if not decl["all_match"]:
         raise ValueError(f"equivalence audit {decl['lumps_matched']}/"
                          f"{decl['lumps_total']} lumps match; refuse")
+    if decl["candidate"]["sha256"] != eq.get("candidate_sha256") or \
+            decl["candidate"]["bytes"] != eq.get("candidate_bytes"):
+        raise ValueError("candidate bytes/sha256 != declared "
+                         "candidate pin "
+                         f"({eq.get('candidate_bytes')} B / "
+                         f"{str(eq.get('candidate_sha256'))[:12]}...); "
+                         "acceptance binds to the declared candidate, "
+                         "refuse")
     import copy
     new = copy.deepcopy(manifest)
     entry = next(e for e in new["entries"] if e["id"] == entry_id)
@@ -531,7 +671,9 @@ def resolve_dep_equivalence(manifest, entry_id, filename, iwad_path,
            "bytes": decl["candidate"]["bytes"],
            "sha256": decl["candidate"]["sha256"],
            "redistribution": "hash-only",
-           "source": (f"{source} [route-b lump-equivalence: candidate "
+           "source": (f"{source} [declared candidate_source: "
+                      f"{eq['candidate_source']}; route-b "
+                      f"lump-equivalence: candidate "
                       f"map lumps {decl['lumps_matched']}/"
                       f"{decl['lumps_total']} byte-identical to release "
                       f"IWAD {decl['map']} section; container identity "

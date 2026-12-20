@@ -139,7 +139,8 @@ class ResolveDep(HarnessBase):
     def test_resolve_pins_and_unblocks_without_gating(self):
         fix = os.path.join(self.td.name, "map22fix.wad")
         pathlib.Path(fix).write_bytes(
-            wad([("MAP22", b"\0" * 20), ("THINGS", b"\0" * 10)],
+            wad([("MAP22", b"")] +
+                [(n, b"\0" * 10) for n in oh.MAP_LUMPS],
                 magic=b"PWAD"))
         m = self.manifest_blocked()
         new, dep = oh.resolve_dependency(

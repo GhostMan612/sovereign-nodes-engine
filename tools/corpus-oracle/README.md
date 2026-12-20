@@ -103,3 +103,38 @@ the manifest with `accepted: false` — MAP22 stays blocked, denominator
 (status stays `probe`, oracle still owed) or the alternate demo route
 (T1 re-record on release IWAD / Glenn 7-of-7 call) is chosen. Container
 identity with the footer file is never claimed.
+
+## R9 strict additions (lane03-corpus, base 952b38d, corpus 0/8)
+
+Fail-closed tightening only; `accepted` stays `false`, MAP22 stays
+blocked, denominator stays 8, NO SYNC CLAIM.
+
+- Equivalence acceptance binds to the manifest declaration: a
+  declaration must exist, be unaccepted and exactly 11/11, and the
+  candidate file's bytes/sha256 must equal the declared pin; the
+  declared `candidate_source` is embedded in the resolved dependency.
+  Placeholder acceptors (`WHO`/`tbd`/`unknown`/blank) refuse. Where
+  footer/header evidence exists, the file must be the footer-declared
+  one and the map must match the demo header (complevel 2 = MAPxx).
+  Partial lump audits are no longer valid declarations (validator +
+  schema `lumps_matched: const 11`).
+- `audit-equivalence` refuses overlapping WAD ranges (header /
+  directory / lump data aliasing).
+- Oracle preflight is stanza-aware: `Enabled: no` or deb-src-only
+  stanzas no longer count universe as configured; empty/unknown port
+  sets are never install-ready (and never installable).
+- `run` requires the exact pinned version for the port, an existing
+  binary, and only manifest dependency WAD keys; run records carry
+  entry/demo/dependency-hash binding, and CLI `ingest` requires it
+  (wrong-demo/wrong-WAD/mixed bound-unbound evidence refuses; empty
+  statdumps and unknown ports refuse).
+- Validator enforces the schema id pattern (ids are path components)
+  and rejects unmodelled footer cmdline tokens / duplicate `-file`.
+- Route-a `resolve-dep` requires the full 10-lump map set after the
+  marker and refuses duplicate map markers.
+
+```sh
+python3 -m unittest test_corpus_oracle.py test_corpus_oracle_r3.py \
+  test_oracle_harness_r4.py test_oracle_harness_r5.py \
+  test_oracle_harness_r9.py
+```

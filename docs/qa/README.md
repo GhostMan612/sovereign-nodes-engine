@@ -123,6 +123,10 @@ The anchor hash has no computed counterpart in the packet: only its
 remains manual/log evidence.
 
 Round templates: `docs/qa/qa-template-round<N>.json` (current:
-round8, base `adcb38f`, suite_base 602/602, production_sources base
+round9, base `952b38d`, suite_base 613/613, production_sources base
 60 — derive the head value with `counts`) —
 integrator fills real head/counts; placeholders are never filed.
+
+Python counts (CI `python-tools` derivation, R9): corpus-oracle
+58 (was 44, +14 lane03 R9) + QA 43 + scripts 10 = 111 total
+(was 97).
