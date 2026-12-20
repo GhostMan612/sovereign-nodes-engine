@@ -142,8 +142,17 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R23 (18–20 Dec 2026) — current state
-Twenty-three swarm rounds on draft PR #11; R23 base `d0df26f`
+## Swarm rounds R1–R24 (18–20 Dec 2026) — current state
+Twenty-four swarm rounds on draft PR #11; R24 base `3c6a87e`
+(R23 QA head) integrates lane01 Python verifier only: strict
+duplicate JSON keys incl. `\uXXXX`-escaped twins at every
+nesting level in `scripts/megadoom_catalog.py`
+(`object_pairs_hook`, +6 tests, Python 111 → 117; the R21
+lane02 patch flag-excluded R21–R23, landed under Glenn's
+go-ahead despite flags
+`call_01a2948e562b70bd8ebb0659d8a96816` +
+`call_01a2949d3896779dbd2fc1bff0618c21`; no Kotlin touched,
+JVM 684/684 stands, CI `jvm-suite` evidence). R23 base `d0df26f`
 (R22 QA head) integrates lane02 E2 cluster only: fourth physical
 cluster E2M1–E2M4 (`OP2-E2M1-E2M4` spec verbatim from
 `E2M1E2M4Cluster`, bridge E1M8→E2M1 virtual+vista, 3 internal
@@ -233,16 +242,17 @@ no BLU B160V / Moto G run). R19 lane02 latch fix was
 flag-excluded that round and landed in R20 (above). R17: seam-host wiring (`SeamHost` graft
 fail-closed / host-driven fallback). R16 was docs/QA truth
 only (full rollback = both R16 commits). Python bake
-verifier (`scripts/megadoom_catalog.py`) duplicate-key
-last-wins follow-up still open (fail-closed: device
-stricter than bake). R15: catalog unicode-escaped duplicate
+verifier duplicate-key last-wins follow-up closed R24
+(above); other Python JSON (`tools/qa`,
+`tools/corpus-oracle`) + Kotlin nested-manifest duplicates
+remain last-wins (fail-closed direction). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **684/684**, Python
-**111/111** (corpus-oracle 58 + QA 43 + scripts 10, CI
-`python-tools` derivation; R23 lane01 Python-verifier work
-flag-excluded, see above), E1M1 anchor `5eefbb22…` tic 1244
+physical lump bake. JVM suite **684/684** (not re-run
+locally R24; CI `jvm-suite`), Python
+**117/117** (corpus-oracle 58 + QA 43 + scripts 16, CI
+`python-tools` derivation), E1M1 anchor `5eefbb22…` tic 1244
 replay match (not re-run R23; no playsim diff), D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
 production_sources 65 derived via
@@ -264,7 +274,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23}.json`
+`docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
