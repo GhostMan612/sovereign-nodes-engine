@@ -1,5 +1,7 @@
 # Verification workspace
 
+**[Start here: Phase 01 priorities, test results and build checks](START-HERE.md)**
+
 Store test plans and curated reports here; raw logs and binaries remain local/ignored. Each result must specify hardware, OS, source commit, command, settings, actual output and reproducibility limits.
 
 **License:** Proprietary. Copyright (c) 2026 Toxic Creationz. All rights reserved.
