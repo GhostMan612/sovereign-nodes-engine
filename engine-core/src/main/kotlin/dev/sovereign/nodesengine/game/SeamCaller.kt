@@ -8,7 +8,8 @@ package dev.sovereign.nodesengine.game
  * cluster, with E2M5/E2M9/E2M8 kept singletons; Round 25 lane 01
  * to the E2M6+E2M7 Op3 graft, same singletons; Round 26 lane 01
  * to the E3M1+E3M2 Op3 final graft, E3M3/E3M8/E3M9 kept
- * single-map): the routing
+ * single-map; Round 28 lane 01 adds the E3 continuation guard,
+ * E3M3-E3M7 unassigned singletons, no new spec): the routing
  * decision between the
  * prepared stitched
  * clusters ([SeamHostSession], Round 17) and the existing
@@ -95,7 +96,11 @@ object SeamCaller {
      * roster ends at E3M2), so E3M3 starts as the single map,
      * as do the E3M8 boss finale and E3M9 secret map -- the E3
      * secret host is unverified in-repo and no secret leg is
-     * invented here (see [E3M1E3M2Cluster]). Each spec
+     * invented here (see [E3M1E3M2Cluster]). Round 28 adds no
+     * seventh spec: E3M3-E3M7 stay unassigned singletons under
+     * [E3ContinuationPlan] (no census/seam data to bake from),
+     * and [isConsecutiveCluster] refuses any prepared cluster
+     * starting there. Each spec
      * prepares independently fail-closed; one denied cluster
      * never unprepares the others.
      */
@@ -211,13 +216,24 @@ object SeamCaller {
      * denies a boss-exit map in any multi-origin lump. MAP-style
      * chapters keep the plain finale bound (no boss-singleton
      * plan exists for them here). Branch positions never stitch
-     * (branch lumps are host-loaded single maps).
+     * (branch lumps are host-loaded single maps). A cluster
+     * starting at an unassigned E3 continuation origin
+     * (E3M3-E3M7, Round 28) is also refused: the stitch plan
+     * roster ends at E3M2 with no E3M3+ census/seam/cluster
+     * assignment in-repo ([E3ContinuationPlan]), so those maps
+     * start as single maps until a later plan round assigns
+     * them -- a prepared E3M3+E3M4 lump would be an invented
+     * graft, and routing fails closed instead. The E3M1+E3M2
+     * cluster itself is unaffected (it starts at E3M1).
      */
     fun isConsecutiveCluster(
         position: CampaignPosition,
         origins: List<String>,
     ): Boolean {
         if (position.branch != null || origins.isEmpty()) return false
+        if (E3ContinuationPlan.isUnassigned(position.mapLumpName())) {
+            return false
+        }
         if (origins.distinct().size != origins.size) return false
         val finalIndex = position.mapIndex + origins.size - 1
         if (finalIndex > position.normalFinaleIndex) return false

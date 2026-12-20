@@ -267,6 +267,78 @@ class MegaDooMTest {
             (r as MegaDooMCatalog.Result.Ok).catalog.packs.map { it.id })
     }
 
+    @Test fun `catalog manifest rejects nested duplicate and unknown keys`() {
+        // Bake verifier rejects duplicate keys at EVERY level
+        // (megadoom_catalog.py object_pairs_hook); the device
+        // counter closed only envelope keys, so nested manifest/
+        // file duplicates resolved last-wins on device. Now the
+        // whole document is rescanned by decoded key set.
+        val good = catalogJson()
+        val bad = listOf(
+            // Manifest-level duplicates, either order: last-wins
+            // would boot a different pack/map/skill than verified.
+            good.replaceFirst("\"pack\":\"ultradoom-campaign\"",
+                "\"pack\":\"other-pack\",\"pack\":\"ultradoom-campaign\""),
+            good.replaceFirst("\"pack\":\"ultradoom-campaign\"",
+                "\"pack\":\"ultradoom-campaign\",\"pack\":\"other-pack\""),
+            good.replaceFirst("\"map\":\"E1M1\"",
+                "\"map\":\"E1M1\",\"map\":\"MAP01\""),
+            good.replaceFirst("\"skill\":2", "\"skill\":2,\"skill\":5"),
+            good.replaceFirst("\"files\":[", "\"files\":[],\"files\":["),
+            // Escaped twins at nested levels collide decoded.
+            good.replaceFirst("\"pack\":\"ultradoom-campaign\"",
+                "\"pac\\u006B\":\"other-pack\",\"pack\":\"ultradoom-campaign\""),
+            good.replaceFirst("\"attractTics\":0",
+                "\"attractTics\":0,\"attract\\u0054ics\":9"),
+            // File-entry duplicates: name/role/sha256, plain and
+            // escaped -- a second sha256 is exactly the hash the
+            // load gate would check, so ambiguity is fatal.
+            good.replaceFirst("\"name\":\"00-iwad.wad\"",
+                "\"name\":\"00-iwad.wad\",\"name\":\"01-pwad.wad\""),
+            good.replaceFirst("\"role\":\"iwad\"",
+                "\"role\":\"iwad\",\"role\":\"pwad\""),
+            good.replaceFirst("\"sha256\":\"",
+                "\"sha256\":\"${"0".repeat(64)}\",\"sha256\":\""),
+            good.replaceFirst("\"sha256\":\"",
+                "\"sha\\u003256\":\"${"0".repeat(64)}\",\"sha256\":\""),
+            // Unknown keys nested: never silently carried, incl.
+            // BYO-flavoured path fields at manifest/file level.
+            good.replaceFirst("\"pack\":\"ultradoom-campaign\"",
+                "\"pack\":\"ultradoom-campaign\",\"path\":\"/sdcard/x.wad\""),
+            good.replaceFirst("\"name\":\"00-iwad.wad\"",
+                "\"name\":\"00-iwad.wad\",\"path\":\"/sdcard/x.wad\""),
+            // Missing nested keys reject too (exact key sets).
+            good.replaceFirst("\"seed\":42,", ""),
+            good.replaceFirst("\"sha256\":\"", "\"x\":\""),
+        )
+        for (json in bad) {
+            assertTrue(MegaDooMCatalogManifest.parse(json)
+                is MegaDooMCatalog.Result.Err, "must reject: ${json.take(80)}")
+        }
+    }
+
+    @Test fun `catalog manifest key shaped string value is not a key`() {
+        // A string VALUE containing key-shaped text is data, not
+        // a duplicate: the old raw-text counter counted it and
+        // rejected; the rescan skips values as values.
+        val good = catalogJson()
+        val tricky = good.replaceFirst("\"attractFinalHash\":\"x\"",
+            "\"attractFinalHash\":\"\\\"version\\\":2,\\\"pack\\\":\\\"y\\\"\"")
+        val r = MegaDooMCatalogManifest.parse(tricky)
+        assertTrue(r is MegaDooMCatalog.Result.Ok, "tricky value: $r")
+        // Single escaped nested key is ordinary JSON, still parses.
+        val escaped = good.replaceFirst("\"pack\":\"baked-megawad\"",
+            "\"pac\\u006B\":\"baked-megawad\"")
+            .replaceFirst("\"name\":\"01-pwad.wad\"",
+                "\"nam\\u0065\":\"01-pwad.wad\"")
+        val r2 = MegaDooMCatalogManifest.parse(escaped)
+        assertTrue(r2 is MegaDooMCatalog.Result.Ok, "escaped nested: $r2")
+        // v1 file entry without role still parses (inference).
+        val v1 = good.replaceFirst("\"role\":\"iwad\",", "")
+        val r3 = MegaDooMCatalogManifest.parse(v1)
+        assertTrue(r3 is MegaDooMCatalog.Result.Ok, "v1 no-role: $r3")
+    }
+
     @Test fun `catalog manifest accepts pretty printed and reordered keys`() {
         val good = catalogJson()
         // Bake writes json.dump(indent=2): whitespace is not shape.

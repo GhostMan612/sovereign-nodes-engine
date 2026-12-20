@@ -1,0 +1,870 @@
+#!/usr/bin/env python3
+"""Deterministic auto-stitcher batch compiler (Round 28, lane A).
+
+Compiles the 196-map campaign census (175 chapter maps + 21 secret
+branches, mirroring Campaign.kt) into 30 Operation manifests with
+GREEN / YELLOW / RED seam buckets and an exact audit rule + reason
+for every seam whose graft is denied or deferred.
+
+Partition rule (deterministic, no hand list beyond the proven
+Op1-Op3 roster): Op1 = E1M1..E1M5+E1M9, Op2 = E1M6..E1M8+E2M1..E2M4,
+Op3 = E2M5..E2M9+E3M1+E3M2 exactly as the existing stitch plans.
+Every remaining chapter segment is split into ceil(n/7) Operations
+of balanced size (differ by at most one, larger first), in route
+order with verified secret legs inline (E1/E2 and the 32-map
+MAP15->MAP31->MAP32->MAP16 legs from CampaignMaps). Branch maps
+attach to their host map's Operation, so each of the 196 maps is
+in exactly one manifest. Op4-Op30 are this compiler's generated
+partition, NOT a transcription of any external Ops 4-30 document.
+
+Bucket contract (fail-closed; mirrors ClusterPlan hard breaks and
+SeamCorridor.planSeam gates):
+  GREEN  mainline seam whose supplied census geometry passes every
+         gate (exactly one inert trigger, one-sided vertical on the
+         source east edge, aligned destination west-edge entry wall,
+         floor step, clearance, non-secret portal, unsplit seg,
+         void gap, entry sector) and whose cluster linedef/span
+         caps are proven from supplied census counts.
+  YELLOW mainline seam that may graft but is unverified: geometry,
+         linedef census, or extents missing. Host-driven fallback
+         until a real-pack census audit supplies them.
+  RED    graft denied by rule: hard break (secret / secret-return /
+         skip / chapter / bridge / boss-exit / master branch),
+         Operation boundary, a failed geometry gate, seam score
+         below the planner floor, or a cluster cap exceeded.
+Every YELLOW/RED seam carries denials[] with a stable rule id, a
+human reason, and the evidence values the rule saw. GREEN seams
+carry an empty denials list. Nothing here claims a graft happened:
+GREEN means "eligible for SeamCorridor.graft to attempt", and the
+default built-in census (no geometry) yields zero GREEN by design.
+
+Input census (optional, real-pack opt-in, kept outside git): JSON
+{"maps": [{"id", "linedefs", "width", "height"}...],
+ "seams": [{"src", "dst", "seam_score", "geometry": {...}}...]}
+Unknown maps/seams/fields, duplicates, and wrong types fail closed.
+CI runs synthetic fixtures only; no WAD/music payload is read.
+
+Usage:
+  auto_stitch.py compile [--census FILE] --out DIR [--force]
+  auto_stitch.py check --out DIR
+"""
+import hashlib
+import json
+import math
+import os
+import sys
+
+SCHEMA = "sovereign-nodes-engine/auto-stitch/1"
+MAX_OP_ROUTE_MAPS = 7
+MAX_CLUSTER_LINEDEFS = 10_000      # ClusterPlan assumed cap
+COORD_SPAN_LIMIT = 65_536          # int16 coordinate span
+VOID_GAP = 512                     # StitchBake shelf void
+SEAM_SCORE_FLOOR = 70              # stitch PLAN planner floor
+# SeamCorridorOptions defaults.
+PORTAL_WIDTH = 128
+MIN_STUB = 32
+MIN_GAP = 256
+MAX_FLOOR_STEP = 24
+MIN_CLEARANCE = 64
+
+# Campaign.kt chapters, in locked story order: (id, title, mapCount).
+CHAPTERS = [
+    ("E1", "Knee-Deep in the Dead", 9),
+    ("E2", "The Shores of Hell", 9),
+    ("E3", "Inferno", 9),
+    ("E4", "Thy Flesh Consumed", 9),
+    ("E5", "SIGIL", 9),
+    ("E6", "SIGIL II", 9),
+    ("DOOM2", "Doom II: Hell on Earth", 32),
+    ("NRFTL", "No Rest for the Living", 9),
+    ("PLUTONIA", "The Plutonia Experiment", 32),
+    ("TNT", "TNT: Evilution", 32),
+    ("RUST", "Legacy of Rust", 16),
+]
+
+# Campaign.kt secretBranches: (name, wadFile, author, hostChapter,
+# hostMap, nestedIn). Host map keys use CampaignPosition.hostMapKey.
+BRANCHES = [
+    ("Attack", "ATTACK.WAD", "Tim Willits", "DOOM2", "MAP02", None),
+    ("The Combine", "COMBINE.WAD", "Christen Klie", "DOOM2", "MAP04", None),
+    ("The Catwalk", "CATWALK.WAD", "Christen Klie", "DOOM2", "MAP06", None),
+    ("The Fistula", "FISTULA.WAD", "Christen Klie", "DOOM2", "MAP08", None),
+    ("Subterra", "SUBTERRA.WAD", "Tom Mustaine", "DOOM2", "MAP09", None),
+    ("Subspace", "SUBSPACE.WAD", "Tom Mustaine", "DOOM2", "MAP11", None),
+    ("Canyon", "CANYON.WAD", "Tim Willits", "DOOM2", "MAP13", None),
+    ("The Garrison", "GARRISON.WAD", "Christen Klie", "DOOM2", "MAP14", None),
+    ("Paradox", "PARADOX.WAD", "Tom Mustaine", "DOOM2", "MAP17", None),
+    ("Virgil's Lead", "VIRGIL.WAD", "John Anderson (Dr. Sleep)",
+     "DOOM2", "MAP21", None),
+    ("Minos' Judgement", "MINOS.WAD", "John Anderson (Dr. Sleep)",
+     "DOOM2", "MAP22", None),
+    ("Nessus", "NESSUS.WAD", "John Anderson (Dr. Sleep)",
+     "DOOM2", "MAP25", None),
+    ("Geryon", "GERYON.WAD", "John Anderson (Dr. Sleep)",
+     "DOOM2", "MAP26", None),
+    ("Vesperas", "VESPERAS.WAD", "John Anderson (Dr. Sleep)",
+     "DOOM2", "MAP27", None),
+    ("Mephisto's Maosoleum", "MEPHISTO.WAD", "Sverre Andre Kvernmo",
+     "DOOM2", "MAP28", None),
+    ("Bloodsea Keep", "BLOODSEA.WAD", "Sverre Andre Kvernmo",
+     "DOOM2", "MAP29", None),
+    ("The Express Elevator to Hell", "TEETH.WAD",
+     "Sverre Andre Kvernmo", "NRFTL", "LEVEL4", None),
+    ("Bad Dream", "TEETH.WAD", "Sverre Andre Kvernmo",
+     "NRFTL", "LEVEL4", "The Express Elevator to Hell"),
+    ("Black Tower", "BLACKTWR.WAD", "Sverre Andre Kvernmo",
+     "PLUTONIA", "MAP29", None),
+    ("Titan Manor", "MANOR.WAD", "Jim Flynn", "TNT", "MAP20", None),
+    ("Trapped on Titan", "TTRAP.WAD", "Jim Flynn", "TNT", "MAP27", None),
+]
+
+# Verified secret legs only (CampaignMaps.secretLegs): chapter ->
+# [(hostIndex, secretIndex, returnIndex)]. Chapters absent here
+# fail closed: no secret host is invented for them.
+SECRET_LEGS = {
+    "E1": [(2, 8, 3)],
+    "E2": [(4, 8, 5)],
+    "DOOM2": [(14, 30, 15), (30, 31, 15)],
+    "PLUTONIA": [(14, 30, 15), (30, 31, 15)],
+    "TNT": [(14, 30, 15), (30, 31, 15)],
+}
+
+HARD_KIND_RULES = {
+    "secret": "H-SECRET",
+    "secret-return": "H-SECRET-RETURN",
+    "skip": "H-SKIP",
+    "chapter": "H-CHAPTER",
+    "bridge": "H-BRIDGE",
+    "boss-exit": "H-BOSS-EXIT",
+    "master": "H-MASTER",
+    "master-return": "H-MASTER-RETURN",
+    "secret-host-unverified": "A-SECRET-HOST-UNVERIFIED",
+}
+
+GEOMETRY_FIELDS = {
+    "trigger_count", "trigger_east_edge_vertical_one_sided",
+    "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
+    "portal_secret", "seg_unsplit", "void_gap",
+    "entry_sector_resolved", "portal_width", "min_stub",
+}
+GEOMETRY_REQUIRED = [
+    "trigger_count", "trigger_east_edge_vertical_one_sided",
+    "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
+    "portal_secret", "seg_unsplit", "void_gap",
+    "entry_sector_resolved",
+]
+
+
+class Fail(Exception):
+    pass
+
+
+def lump_name(chapter, index):
+    """CampaignMaps.mapName; SIGIL/NRFTL/RUST naming is assumed there."""
+    if chapter in ("E1", "E2", "E3", "E4", "E5", "E6"):
+        return "%sM%d" % (chapter, index + 1)
+    return "MAP%02d" % (index + 1)
+
+
+def finale_index(chapter, count):
+    """CampaignPosition.normalFinaleIndex."""
+    if chapter.startswith("E"):
+        return 7
+    if count == 32:
+        return 29
+    return count - 1
+
+
+def secret_indices(chapter, count):
+    if chapter.startswith("E"):
+        return {8}
+    if count == 32:
+        return {30, 31}
+    return set()
+
+
+def route_indices(chapter, count):
+    """Play order with verified secret legs inline after their host."""
+    legs = SECRET_LEGS.get(chapter, [])
+    inline_after = {}
+    secret = set()
+    for host, sec, _ret in legs:
+        inline_after.setdefault(host, []).append(sec)
+        secret.add(sec)
+    route = []
+
+    def emit(i):
+        route.append(i)
+        for sec in inline_after.get(i, []):
+            emit(sec)  # nested leg: MAP31 hosts MAP32
+
+    for i in range(count):
+        if i not in secret:
+            emit(i)
+    return route
+
+
+def build_roster():
+    """All 196 maps: chapter maps in route order, then branches."""
+    maps = {}
+    chapter_route = {}
+    for chapter, _title, count in CHAPTERS:
+        fin = finale_index(chapter, count)
+        secrets = secret_indices(chapter, count)
+        hosts = {h for h, _s, _r in SECRET_LEGS.get(chapter, [])}
+        route = []
+        for idx in route_indices(chapter, count):
+            lump = lump_name(chapter, idx)
+            mid = "%s:%s" % (chapter, lump)
+            role = ("secret" if idx in secrets else
+                    "finale" if idx == fin else
+                    "secret-host" if idx in hosts else "normal")
+            maps[mid] = {
+                "id": mid, "lump": lump, "chapter": chapter,
+                "index": idx, "role": role,
+                "linedefs": None, "width": None, "height": None,
+            }
+            route.append(mid)
+        chapter_route[chapter] = route
+    for name, wad, author, host_ch, host_map, nested in BRANCHES:
+        mid = "BRANCH:%s" % name
+        maps[mid] = {
+            "id": mid, "lump": wad, "chapter": host_ch,
+            "index": None,
+            "role": "nested-branch" if nested else "branch",
+            "branch_name": name, "author": author,
+            "host_chapter": host_ch, "host_map": host_map,
+            "nested_in": nested,
+            "linedefs": None, "width": None, "height": None,
+        }
+    return maps, chapter_route
+
+
+def balanced_chunks(seq):
+    """ceil(n/7) chunks, sizes differ by <=1, larger first."""
+    if not seq:
+        return []
+    n_ops = math.ceil(len(seq) / MAX_OP_ROUTE_MAPS)
+    base, extra = divmod(len(seq), n_ops)
+    chunks, pos = [], 0
+    for i in range(n_ops):
+        size = base + (1 if i < extra else 0)
+        chunks.append(seq[pos:pos + size])
+        pos += size
+    return chunks
+
+
+def partition_operations(chapter_route):
+    """30 Operations: Op1-Op3 exact, remainder balanced per segment."""
+    e1, e2, e3 = (chapter_route[c] for c in ("E1", "E2", "E3"))
+    ops = [e1[:6], e1[6:] + e2[:4], e2[4:] + e3[:2]]
+    segments = [e3[2:]] + [chapter_route[c] for c, _t, _n in CHAPTERS[3:]]
+    for seg in segments:
+        ops.extend(balanced_chunks(seg))
+    return ops
+
+
+def host_map_id(maps, branch):
+    """Resolve a branch hostMap key to a roster map id."""
+    for m in maps.values():
+        if m["chapter"] != branch["host_chapter"] or m["index"] is None:
+            continue
+        key = ("LEVEL%d" % (m["index"] + 1)
+               if branch["host_chapter"] == "NRFTL" else m["lump"])
+        if key == branch["host_map"]:
+            return m["id"]
+    raise Fail("branch %s host %s:%s not in roster"
+               % (branch["id"], branch["host_chapter"],
+                  branch["host_map"]))
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def load_census(path, maps):
+    """Strict census overlay; returns (map_fields, seam_fields)."""
+    if path is None:
+        return {}, {}
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+
+    def no_dupes(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise Fail("census: duplicate key %r" % k)
+            obj[k] = v
+        return obj
+
+    try:
+        data = json.loads(text, object_pairs_hook=no_dupes)
+    except (ValueError, Fail) as e:
+        raise Fail("census: %s" % e)
+    if not isinstance(data, dict) or set(data) - {"maps", "seams"}:
+        raise Fail("census: top level must be an object with maps/seams")
+    map_fields, seam_fields = {}, {}
+    for entry in data.get("maps", []):
+        if not isinstance(entry, dict) or \
+                set(entry) - {"id", "linedefs", "width", "height"}:
+            raise Fail("census map entry has unknown fields: %r" % entry)
+        mid = entry.get("id")
+        if mid not in maps:
+            raise Fail("census: unknown map id %r (fail closed)" % mid)
+        if mid in map_fields:
+            raise Fail("census: duplicate map %s" % mid)
+        fields = {}
+        for f in ("linedefs", "width", "height"):
+            v = entry.get(f)
+            if v is not None and not (_is_int(v) and v > 0):
+                raise Fail("census %s.%s must be a positive int or null"
+                           % (mid, f))
+            fields[f] = v
+        map_fields[mid] = fields
+    for entry in data.get("seams", []):
+        if not isinstance(entry, dict) or set(entry) - {
+                "src", "dst", "seam_score", "geometry"}:
+            raise Fail("census seam entry has unknown fields: %r" % entry)
+        src, dst = entry.get("src"), entry.get("dst")
+        if src not in maps or dst not in maps:
+            raise Fail("census: seam %r>%r names an unknown map"
+                       % (src, dst))
+        if (src, dst) in seam_fields:
+            raise Fail("census: duplicate seam %s>%s" % (src, dst))
+        score = entry.get("seam_score")
+        if score is not None and not (_is_int(score) and 0 <= score <= 100):
+            raise Fail("census seam %s>%s score must be int 0..100"
+                       % (src, dst))
+        geom = entry.get("geometry") or {}
+        if not isinstance(geom, dict) or set(geom) - GEOMETRY_FIELDS:
+            raise Fail("census seam %s>%s geometry has unknown fields"
+                       % (src, dst))
+        for f, v in geom.items():
+            if f in ("trigger_east_edge_vertical_one_sided",
+                     "dst_west_entry_wall", "portal_secret",
+                     "seg_unsplit", "entry_sector_resolved"):
+                if not isinstance(v, bool):
+                    raise Fail("census seam %s>%s %s must be bool"
+                               % (src, dst, f))
+            elif not _is_int(v):
+                raise Fail("census seam %s>%s %s must be int"
+                           % (src, dst, f))
+        seam_fields[(src, dst)] = {"seam_score": score, "geometry": geom}
+    return map_fields, seam_fields
+
+
+class Seam:
+    def __init__(self, src, dst, kind):
+        self.src, self.dst = src, dst
+        self.kinds = [kind]
+        self.operation = None        # owning Operation index (0-based)
+        self.boundary = False
+        self.denials = []            # {rule, reason, evidence}
+        self.bucket = None
+        self.cluster_join = False
+
+    @property
+    def id(self):
+        return "SEAM:%s>%s" % (self.src, self.dst)
+
+    @property
+    def kind(self):
+        # Hard kinds outrank mainline for the primary label.
+        for k in self.kinds:
+            if k in HARD_KIND_RULES:
+                return k
+        return self.kinds[0]
+
+    def deny(self, rule, reason, evidence=None):
+        self.denials.append({"rule": rule, "reason": reason,
+                             "evidence": evidence or {}})
+
+
+def seam_kind(maps, src, dst):
+    s, d = maps[src], maps[dst]
+    for chapter, legs in SECRET_LEGS.items():
+        for host, sec, ret in legs:
+            if s["chapter"] == chapter and d["chapter"] == chapter:
+                if s["index"] == host and d["index"] == sec:
+                    return "secret"
+                if s["index"] == sec and d["index"] == ret:
+                    return "secret-return"
+    if d["role"] == "secret":
+        return "secret-host-unverified"
+    if d["role"] == "finale":
+        return "boss-exit"
+    if s["chapter"] != d["chapter"]:
+        return "bridge" if s["role"] == "finale" else "chapter"
+    return "mainline"
+
+
+def build_seams(maps, chapter_route, ops, op_of):
+    seams = {}
+
+    def add(src, dst, kind, operation, boundary=False):
+        key = (src, dst)
+        if key not in seams:
+            seams[key] = Seam(src, dst, kind)
+            seams[key].operation = operation
+        seam = seams[key]
+        if kind not in seam.kinds:
+            seam.kinds.append(kind)
+        seam.boundary = seam.boundary or boundary
+        return seam
+
+    # Consecutive route seams inside each Operation.
+    for oi, route in enumerate(ops):
+        for src, dst in zip(route, route[1:]):
+            add(src, dst, seam_kind(maps, src, dst), oi)
+    # Operation-boundary seams (route continuation across manifests).
+    for oi in range(len(ops) - 1):
+        src, dst = ops[oi][-1], ops[oi + 1][0]
+        add(src, dst, seam_kind(maps, src, dst), oi, boundary=True)
+    # Verified secret-leg skip + non-consecutive return seams.
+    for chapter, legs in SECRET_LEGS.items():
+        by_index = {maps[m]["index"]: m for m in chapter_route[chapter]}
+        for host, sec, ret in legs:
+            # Skip = normal exit past the secret. The nested leg's
+            # host is itself a secret map (MAP31); its normal exit
+            # is the secret-return below, not a skip.
+            if host not in secret_indices(chapter, len(by_index)):
+                add(by_index[host], by_index[ret], "skip",
+                    op_of[by_index[host]])
+            add(by_index[sec], by_index[ret], "secret-return",
+                op_of[by_index[sec]])
+    # Finale chapter-exit seams not already present (finale followed
+    # in-route by an unverified secret map, e.g. E3M8 -> E4M1).
+    chapter_ids = [c for c, _t, _n in CHAPTERS]
+    for ci, chapter in enumerate(chapter_ids[:-1]):
+        route = chapter_route[chapter]
+        finale = next(m for m in route if maps[m]["role"] == "finale")
+        nxt = chapter_route[chapter_ids[ci + 1]][0]
+        if (finale, nxt) not in seams:
+            add(finale, nxt, "chapter", op_of[finale])
+    # Branch seams: host -> branch -> return (next route map after
+    # host); nested branch hangs off its parent branch.
+    branch_by_name = {m["branch_name"]: m for m in maps.values()
+                      if m["index"] is None}
+    for m in maps.values():
+        if m["index"] is not None:
+            continue
+        host = host_map_id(maps, m)
+        route = chapter_route[m["host_chapter"]]
+        ret = route[route.index(host) + 1]
+        if m["nested_in"]:
+            parent = branch_by_name[m["nested_in"]]["id"]
+            add(parent, m["id"], "master", op_of[m["id"]])
+        else:
+            add(host, m["id"], "master", op_of[m["id"]])
+        add(m["id"], ret, "master-return", op_of[m["id"]])
+    return seams
+
+
+def audit_geometry(seam, geom):
+    """Append geometry denials; returns 'fail'|'missing'|'pass'."""
+    missing = [f for f in GEOMETRY_REQUIRED if f not in geom]
+    if missing:
+        seam.deny("A-GEOMETRY-UNVERIFIED",
+                  "graft geometry unverified; missing census fields "
+                  + ", ".join(missing)
+                  + "; host-driven fallback until a real-pack audit "
+                    "supplies them",
+                  {"missing_fields": missing})
+        return "missing"
+    failed = False
+
+    def check(rule, ok, reason, evidence):
+        nonlocal failed
+        if not ok:
+            failed = True
+            seam.deny(rule, reason, evidence)
+
+    need = geom.get("portal_width", PORTAL_WIDTH) \
+        + 2 * geom.get("min_stub", MIN_STUB)
+    check("G-TRIGGER-COUNT", geom["trigger_count"] == 1,
+          "want exactly 1 recorded trigger line, have %d; host must "
+          "place/choose the portal" % geom["trigger_count"],
+          {"trigger_count": geom["trigger_count"]})
+    check("G-TRIGGER-EDGE",
+          geom["trigger_east_edge_vertical_one_sided"],
+          "trigger line is not a one-sided vertical wall on the "
+          "source east edge", {})
+    check("G-ENTRY-WALL", geom["dst_west_entry_wall"],
+          "no one-sided west-edge wall fronts the destination entry "
+          "sector", {})
+    check("G-Y-OVERLAP", geom["y_overlap"] >= need,
+          "portal y-overlap %d < need %d for a straight corridor"
+          % (geom["y_overlap"], need),
+          {"y_overlap": geom["y_overlap"], "need": need})
+    check("G-FLOOR-STEP", geom["floor_step"] <= MAX_FLOOR_STEP,
+          "floor step %d exceeds maxFloorStep %d"
+          % (geom["floor_step"], MAX_FLOOR_STEP),
+          {"floor_step": geom["floor_step"]})
+    check("G-CLEARANCE", geom["clearance"] >= MIN_CLEARANCE,
+          "corridor headroom %d < minClearance %d"
+          % (geom["clearance"], MIN_CLEARANCE),
+          {"clearance": geom["clearance"]})
+    check("G-PORTAL-SECRET", not geom["portal_secret"],
+          "portal sector is secret (special 9); never cut", {})
+    check("G-SEG-SPLIT", geom["seg_unsplit"],
+          "portal line seg is split or not side-0; want exactly 1 "
+          "unsplit side-0 seg", {})
+    check("G-VOID-GAP", geom["void_gap"] >= MIN_GAP,
+          "void gap %d < minGap %d" % (geom["void_gap"], MIN_GAP),
+          {"void_gap": geom["void_gap"]})
+    check("G-ENTRY-SECTOR", geom["entry_sector_resolved"],
+          "destination entry point resolves to no sector", {})
+    return "fail" if failed else "pass"
+
+
+def compile_all(census_path=None):
+    maps, chapter_route = build_roster()
+    map_fields, seam_fields = load_census(census_path, maps)
+    for mid, fields in map_fields.items():
+        maps[mid].update(fields)
+    ops = partition_operations(chapter_route)
+    op_of = {}
+    for oi, route in enumerate(ops):
+        for mid in route:
+            op_of[mid] = oi
+    branch_by_name = {m["branch_name"]: m for m in maps.values()
+                      if m["index"] is None}
+    for m in maps.values():
+        if m["index"] is None:
+            # Nested branch attaches with its parent (host op).
+            root = m
+            while root["nested_in"]:
+                root = branch_by_name[root["nested_in"]]
+            op_of[m["id"]] = op_of[host_map_id(maps, root)]
+    seams = build_seams(maps, chapter_route, ops, op_of)
+    for key in seam_fields:
+        if key not in seams:
+            raise Fail("census: seam %s>%s is not a campaign seam "
+                       "(fail closed)" % key)
+
+    # Bucket every seam.
+    for seam in seams.values():
+        hard = [k for k in seam.kinds if k in HARD_KIND_RULES]
+        for kind in hard:
+            seam.deny(HARD_KIND_RULES[kind],
+                      "%s seam %s>%s is a hard break; never grafted, "
+                      "never co-resident" % (kind, seam.src, seam.dst),
+                      {"kind": kind})
+        if seam.boundary:
+            seam.deny("O-BOUNDARY",
+                      "seam crosses an Operation boundary (OP%02d -> "
+                      "OP%02d); graft denied, host-driven crossing"
+                      % (seam.operation + 1, seam.operation + 2), {})
+        if hard or seam.boundary:
+            seam.bucket = "RED"
+            continue
+        fields = seam_fields.get((seam.src, seam.dst), {})
+        score = fields.get("seam_score")
+        if score is not None and score < SEAM_SCORE_FLOOR:
+            seam.deny("S-SCORE",
+                      "seam score %d below planner floor %d; demoted "
+                      "to virtual" % (score, SEAM_SCORE_FLOOR),
+                      {"seam_score": score})
+            seam.bucket = "RED"
+            continue
+        geom_result = audit_geometry(seam, fields.get("geometry") or {})
+        unverified = geom_result == "missing"
+        for mid in (seam.src, seam.dst):
+            if maps[mid]["linedefs"] is None:
+                seam.deny("A-CENSUS-UNVERIFIED",
+                          "%s linedef census unverified; cluster cap "
+                          "%d unproven" % (mid, MAX_CLUSTER_LINEDEFS),
+                          {"map": mid})
+                unverified = True
+            if maps[mid]["width"] is None or maps[mid]["height"] is None:
+                seam.deny("A-EXTENT-UNVERIFIED",
+                          "%s extents unverified; shelf span unproven"
+                          % mid, {"map": mid})
+                unverified = True
+        seam.bucket = ("RED" if geom_result == "fail" else
+                       "YELLOW" if unverified else "GREEN")
+
+    # Candidate clusters: greedy route grouping inside each Operation,
+    # splitting on RED seams and on proven cap overflow.
+    clusters_by_op = []
+    for oi, route in enumerate(ops):
+        clusters = [[route[0]]]
+        for src, dst in zip(route, route[1:]):
+            seam = seams[(src, dst)]
+            joined = clusters[-1] + [dst]
+            if seam.bucket == "RED":
+                clusters.append([dst])
+                continue
+            lines = [maps[m]["linedefs"] for m in joined]
+            widths = [maps[m]["width"] for m in joined]
+            heights = [maps[m]["height"] for m in joined]
+            if all(v is not None for v in lines) and \
+                    sum(lines) > MAX_CLUSTER_LINEDEFS:
+                seam.deny("C-LINEDEF-CAP",
+                          "joining %s would take the cluster to %d "
+                          "linedefs, over the %d assumed cap; cluster "
+                          "split here" % (dst, sum(lines),
+                                          MAX_CLUSTER_LINEDEFS),
+                          {"cluster_linedefs": sum(lines)})
+                seam.bucket = "RED"
+                clusters.append([dst])
+                continue
+            if all(v is not None for v in widths):
+                span_x = sum(widths) + VOID_GAP * (len(joined) - 1)
+                span_y = max(heights) if all(
+                    v is not None for v in heights) else None
+                if span_x > COORD_SPAN_LIMIT or \
+                        (span_y is not None
+                         and span_y > COORD_SPAN_LIMIT):
+                    seam.deny("C-SHELF-SPAN",
+                              "joining %s would take the shelf span "
+                              "to %dx%s, over the int16 span %d; "
+                              "cluster split here"
+                              % (dst, span_x, span_y, COORD_SPAN_LIMIT),
+                              {"span_x": span_x, "span_y": span_y})
+                    seam.bucket = "RED"
+                    clusters.append([dst])
+                    continue
+            seam.cluster_join = True
+            clusters[-1] = joined
+        # Branch maps are always singleton clusters in their host op.
+        branches = [m["id"] for m in maps.values()
+                    if m["index"] is None and op_of[m["id"]] == oi]
+        clusters.extend([b] for b in branches)
+        clusters_by_op.append(clusters)
+
+    return maps, ops, op_of, seams, clusters_by_op
+
+
+def seam_record(seam, op_of):
+    return {
+        "id": seam.id, "src": seam.src, "dst": seam.dst,
+        "kind": seam.kind, "kinds": seam.kinds,
+        "bucket": seam.bucket,
+        "operation": "OP%02d" % (seam.operation + 1),
+        "dst_operation": "OP%02d" % (op_of[seam.dst] + 1),
+        "operation_boundary": seam.boundary,
+        "cluster_join": seam.cluster_join,
+        "denials": seam.denials,
+    }
+
+
+def manifests(census_path=None):
+    maps, ops, op_of, seams, clusters_by_op = compile_all(census_path)
+    seam_list = sorted(seams.values(),
+                       key=lambda s: (s.operation, s.src, s.dst))
+    docs = {}
+    op_summaries = []
+    for oi, route in enumerate(ops):
+        op_id = "OP%02d" % (oi + 1)
+        branches = [m["id"] for m in maps.values()
+                    if m["index"] is None and op_of[m["id"]] == oi]
+        op_seams = [s for s in seam_list if s.operation == oi]
+        buckets = {b: sum(1 for s in op_seams if s.bucket == b)
+                   for b in ("GREEN", "YELLOW", "RED")}
+        cluster_docs = []
+        for ci, origins in enumerate(clusters_by_op[oi]):
+            lines = [maps[m]["linedefs"] for m in origins]
+            widths = [maps[m]["width"] for m in origins]
+            inside = [seams[(a, b)] for a, b in zip(origins, origins[1:])
+                      if (a, b) in seams]
+            bucket = ("SINGLETON" if len(origins) == 1 else
+                      "GREEN" if all(s.bucket == "GREEN" for s in inside)
+                      else "YELLOW")
+            cluster_docs.append({
+                "id": "%s-C%d" % (op_id, ci + 1),
+                "origins": origins, "bucket": bucket,
+                "linedefs": (sum(lines) if all(
+                    v is not None for v in lines) else None),
+                "shelf_span_x": (sum(widths) + VOID_GAP * (len(origins) - 1)
+                                 if all(v is not None for v in widths)
+                                 else None),
+            })
+        doc = {
+            "schema": SCHEMA, "operation": op_id,
+            "route_maps": route, "branch_maps": branches,
+            "maps": [maps[m] for m in route + branches],
+            "clusters": cluster_docs,
+            "seams": [seam_record(s, op_of) for s in op_seams],
+            "seam_buckets": buckets,
+            "claim_scope": "manifest only; GREEN = eligible for "
+                           "SeamCorridor.graft to attempt, no graft "
+                           "acceptance claimed; demo-sync parked",
+        }
+        docs["op-%02d.json" % (oi + 1)] = doc
+        op_summaries.append({
+            "operation": op_id, "file": "op-%02d.json" % (oi + 1),
+            "route_maps": len(route), "branch_maps": len(branches),
+            "maps": len(route) + len(branches),
+            "clusters": len(cluster_docs), "seam_buckets": buckets,
+        })
+
+    groups = {}
+    for seam in seam_list:
+        for denial in seam.denials:
+            g = groups.setdefault(denial["rule"], {
+                "rule": denial["rule"], "count": 0, "seams": [],
+                "buckets": {}})
+            g["count"] += 1
+            if seam.id not in g["seams"]:
+                g["seams"].append(seam.id)
+            g["buckets"][seam.bucket] = \
+                g["buckets"].get(seam.bucket, 0) + 1
+    totals = {
+        "maps": len(maps),
+        "chapter_maps": sum(1 for m in maps.values()
+                            if m["index"] is not None),
+        "branch_maps": sum(1 for m in maps.values()
+                           if m["index"] is None),
+        "operations": len(ops),
+        "clusters": sum(len(c) for c in clusters_by_op),
+        "seams": len(seam_list),
+        "seam_buckets": {b: sum(1 for s in seam_list if s.bucket == b)
+                         for b in ("GREEN", "YELLOW", "RED")},
+        "denials": sum(len(s.denials) for s in seam_list),
+    }
+    denial_doc = {
+        "schema": SCHEMA, "totals": totals,
+        "groups": [groups[r] for r in sorted(groups)],
+    }
+    docs["denial-report.json"] = denial_doc
+    index = {
+        "schema": SCHEMA, "totals": totals,
+        "operations": op_summaries,
+        "denial_groups": [{"rule": g["rule"], "count": g["count"]}
+                          for g in denial_doc["groups"]],
+        "claim_scope": "deterministic manifests only; no graft "
+                       "acceptance, no demo-sync claim (corpus 0/8, "
+                       "FULL 10823 parked, anchor untouched)",
+    }
+    docs["index.json"] = index
+    return docs, denial_doc
+
+
+def canonical(doc):
+    return (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()
+
+
+def denial_markdown(denial_doc):
+    t = denial_doc["totals"]
+    lines = [
+        "# Auto-stitch grouped graft-denial report", "",
+        "Maps %d (chapter %d + branch %d) | Operations %d | "
+        "Clusters %d | Seams %d | GREEN %d YELLOW %d RED %d | "
+        "Denial records %d" % (
+            t["maps"], t["chapter_maps"], t["branch_maps"],
+            t["operations"], t["clusters"], t["seams"],
+            t["seam_buckets"]["GREEN"], t["seam_buckets"]["YELLOW"],
+            t["seam_buckets"]["RED"], t["denials"]),
+        "", "| Rule | Count | Buckets |", "|---|---:|---|",
+    ]
+    for g in denial_doc["groups"]:
+        buckets = ", ".join("%s %d" % kv
+                            for kv in sorted(g["buckets"].items()))
+        lines.append("| %s | %d | %s |" % (g["rule"], g["count"], buckets))
+    lines.append("")
+    for g in denial_doc["groups"]:
+        lines.append("## %s (%d)" % (g["rule"], g["count"]))
+        lines.append("")
+        lines.extend("- %s" % s for s in g["seams"])
+        lines.append("")
+    return ("\n".join(lines)).encode()
+
+
+def cmd_compile(args):
+    census, out, force = None, None, False
+    it = iter(args)
+    for a in it:
+        if a == "--census":
+            census = next(it, None)
+        elif a == "--out":
+            out = next(it, None)
+        elif a == "--force":
+            force = True
+        else:
+            raise Fail("unknown argument %r" % a)
+    if not out:
+        raise Fail("compile requires --out DIR")
+    docs, denial_doc = manifests(census)
+    files = {name: canonical(doc) for name, doc in docs.items()}
+    files["denial-report.md"] = denial_markdown(denial_doc)
+    # Index hashes bind every other emitted file.
+    index = json.loads(files["index.json"])
+    index["files"] = {name: hashlib.sha256(data).hexdigest()
+                      for name, data in sorted(files.items())
+                      if name != "index.json"}
+    files["index.json"] = canonical(index)
+    if os.path.isdir(out) and os.listdir(out) and not force:
+        raise Fail("%s is not empty; pass --force to overwrite" % out)
+    os.makedirs(out, exist_ok=True)
+    for name, data in sorted(files.items()):
+        with open(os.path.join(out, name), "wb") as fh:
+            fh.write(data)
+    print(json.dumps({"out": out, "files": len(files),
+                      "totals": index["totals"]}, sort_keys=True))
+    return 0
+
+
+def cmd_check(args):
+    out = None
+    it = iter(args)
+    for a in it:
+        if a == "--out":
+            out = next(it, None)
+        else:
+            raise Fail("unknown argument %r" % a)
+    if not out:
+        raise Fail("check requires --out DIR")
+    with open(os.path.join(out, "index.json"), encoding="utf-8") as fh:
+        index = json.load(fh)
+    for name, digest in index["files"].items():
+        with open(os.path.join(out, name), "rb") as fh:
+            if hashlib.sha256(fh.read()).hexdigest() != digest:
+                raise Fail("%s hash mismatch" % name)
+    seen_maps, seam_count = [], 0
+    for summary in index["operations"]:
+        with open(os.path.join(out, summary["file"]),
+                  encoding="utf-8") as fh:
+            doc = json.load(fh)
+        seen_maps.extend(m["id"] for m in doc["maps"])
+        for seam in doc["seams"]:
+            seam_count += 1
+            if seam["bucket"] == "GREEN" and seam["denials"]:
+                raise Fail("%s GREEN with denials" % seam["id"])
+            if seam["bucket"] in ("YELLOW", "RED") \
+                    and not seam["denials"]:
+                raise Fail("%s %s without an audit denial"
+                           % (seam["id"], seam["bucket"]))
+            for denial in seam["denials"]:
+                if not denial.get("rule") or not denial.get("reason"):
+                    raise Fail("%s denial missing rule/reason"
+                               % seam["id"])
+    if len(seen_maps) != 196 or len(set(seen_maps)) != 196:
+        raise Fail("manifests cover %d maps (%d unique), want 196"
+                   % (len(seen_maps), len(set(seen_maps))))
+    if len(index["operations"]) != 30:
+        raise Fail("want 30 operations, have %d"
+                   % len(index["operations"]))
+    if seam_count != index["totals"]["seams"]:
+        raise Fail("seam count %d != index %d"
+                   % (seam_count, index["totals"]["seams"]))
+    print(json.dumps({"check": "PASS", "maps": 196, "operations": 30,
+                      "seams": seam_count}, sort_keys=True))
+    return 0
+
+
+def main(argv):
+    try:
+        if len(argv) >= 2 and argv[1] == "compile":
+            return cmd_compile(argv[2:])
+        if len(argv) >= 2 and argv[1] == "check":
+            return cmd_check(argv[2:])
+        print(__doc__, file=sys.stderr)
+        return 2
+    except (Fail, OSError) as e:
+        print("auto_stitch: %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

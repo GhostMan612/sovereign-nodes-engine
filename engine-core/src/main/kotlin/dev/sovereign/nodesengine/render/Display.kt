@@ -219,14 +219,24 @@ object OverlayScaler {
     fun scaleInto(src: FrameBuffer, dst: FrameBuffer, rect: PresentationRect) {
         // Lane09 perf: source-x LUT + direct row writes; mapping is
         // byte-identical to the per-pixel division form.
+        // R28 lane03 audit: clip the rect to dst. An offscreen or
+        // partially offscreen rect previously indexed outside the
+        // pixel array (crash) or wrapped into adjacent rows. The
+        // dx/dy ranges keep the original sampling phase, so in-bounds
+        // output is unchanged.
         if (rect.width <= 0 || rect.height <= 0) return
+        val dxFrom = maxOf(0, -rect.left)
+        val dxTo = minOf(rect.width, dst.width - rect.left)
+        val dyFrom = maxOf(0, -rect.top)
+        val dyTo = minOf(rect.height, dst.height - rect.top)
+        if (dxFrom >= dxTo || dyFrom >= dyTo) return
         val sxLut = IntArray(rect.width) { dx -> dx * src.width / rect.width }
         val sp = src.pixels; val dp = dst.pixels
-        for (dy in 0 until rect.height) {
+        for (dy in dyFrom until dyTo) {
             val sy = dy * src.height / rect.height
             val srcRow = sy * src.width
-            var dstIdx = (rect.top + dy) * dst.width + rect.left
-            for (dx in 0 until rect.width) {
+            var dstIdx = (rect.top + dy) * dst.width + rect.left + dxFrom
+            for (dx in dxFrom until dxTo) {
                 dp[dstIdx++] = sp[srcRow + sxLut[dx]]
             }
         }
@@ -243,27 +253,39 @@ object OverlayScaler {
             src.pixels.copyInto(dst.pixels)
             return
         }
+        if (barY !in 0 until src.height) return
         val scale = dst.height.toDouble() / src.height
         val barH = ((src.height - barY) * scale).roundToInt()
         val barW = (src.width * scale).roundToInt()
         if (barH <= 0 || barW <= 0) return
         val left = (dst.width - barW) / 2
         val top = dst.height - barH
+        // R28 lane03 audit: clip horizontally (and the bar top) to
+        // dst. On a surface narrower than 8:5 (NATIVE widescreen on
+        // 4:3 / split-screen / portrait) the height-scaled bar is
+        // wider than the frame, left goes negative, and the old code
+        // crashed in the message strip / wrapped bar rows into the
+        // row above. dx keeps its original phase, so the visible
+        // center crop samples exactly as the unclipped mapping did;
+        // at aspect >= 8:5 output is byte-identical to before.
+        val dxFrom = maxOf(0, -left)
+        val dxTo = minOf(barW, dst.width - left)
+        if (dxFrom >= dxTo) return
         val sxLut = IntArray(barW) { dx -> dx * src.width / barW }
         val sp = src.pixels; val dp = dst.pixels
-        for (dy in 0 until barH) {
+        for (dy in maxOf(0, -top) until barH) {
             val sy = barY + dy * (src.height - barY) / barH
             val srcRow = sy * src.width
-            var dstIdx = (top + dy) * dst.width + left
-            for (dx in 0 until barW) dp[dstIdx++] = sp[srcRow + sxLut[dx]]
+            var dstIdx = (top + dy) * dst.width + left + dxFrom
+            for (dx in dxFrom until dxTo) dp[dstIdx++] = sp[srcRow + sxLut[dx]]
         }
         // Message line (top strip) anchored top-left at same scale.
         val msgH = (16 * scale).roundToInt()
-        for (dy in 0 until msgH) {
+        for (dy in 0 until minOf(msgH, dst.height)) {
             val sy = dy * 16 / msgH
             val srcRow = sy * src.width
-            var dstIdx = dy * dst.width + left
-            for (dx in 0 until barW) {
+            var dstIdx = dy * dst.width + left + dxFrom
+            for (dx in dxFrom until dxTo) {
                 val px = sp[srcRow + sxLut[dx]]
                 if (px.toInt() != 0) dp[dstIdx] = px
                 dstIdx++

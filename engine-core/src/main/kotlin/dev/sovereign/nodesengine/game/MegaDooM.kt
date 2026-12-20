@@ -179,8 +179,8 @@ object MegaDooMCatalogManifest {
         // one pack set and boot as another. Parse the whole
         // document with the core JSON parser (trailing/prefix
         // garbage, missing commas, bad escapes all reject), then
-        // schema-check exact key sets; duplicate envelope keys
-        // reject below. No partial catalog, no fallback.
+        // schema-check exact key sets; duplicate keys at ANY
+        // level reject below. No partial catalog, no fallback.
         val root = when (val r = JsonParser.parse(json)) {
             is Id24Result.Err -> return err("invalid JSON: ${r.error}")
             is Id24Result.Ok -> r.value as? JsonValue.Obj
@@ -201,33 +201,23 @@ object MegaDooMCatalogManifest {
         if (entries.size > MegaDooM.MAX_BAKED_PACKS) {
             return err("${entries.size} packs > cap ${MegaDooM.MAX_BAKED_PACKS}")
         }
-        // Duplicate envelope keys: JsonParser is shared with ID24
-        // lumps and resolves duplicates last-wins (as json.load
-        // does); a baked catalog with a repeated catalog/version/
-        // packs/id/title/manifest key is ambiguous bake output,
-        // never a menu. Counting raw key occurrences is exact
-        // here: every string that can survive later validation
-        // (slug id, menu title, map, basename, sha256, role)
-        // forbids '"', so no legitimate value can contain a
-        // quoted-key pattern, and a hostile one fails closed.
-        // The count must be escape-aware (R15): JsonParser decodes
-        // \uXXXX in keys, so "vers\u0069on" IS "version" to the
-        // parser and to json.load, but a plain-text counter saw
-        // only the unescaped twin and let the duplicate through.
-        // envelopeKeyRegex matches each key letter spelled plain
-        // or as its \u escape, so every spelling counts; a single
-        // escaped key is ordinary JSON and still parses, a second
-        // occurrence in any spelling rejects.
-        for ((key, want) in listOf(
-            "catalog" to 1, "version" to 1, "packs" to 1,
-            "id" to entries.size, "title" to entries.size,
-            "manifest" to entries.size,
-        )) {
-            val seen = envelopeKeyRegex(key).findAll(json).count()
-            if (seen != want) {
-                return err("key '$key' occurs $seen times, want $want")
-            }
-        }
+        // Duplicate keys at any level: JsonParser is shared with
+        // ID24 lumps and resolves duplicates last-wins, while the
+        // bake verifier (megadoom_catalog.py object_pairs_hook)
+        // rejects a repeated key in EVERY object -- envelope,
+        // pack entry, embedded manifest, file entry. The R13/R15
+        // raw-text counter closed only the envelope keys, so a
+        // nested duplicate ("pack" twice, a file "sha256" twice)
+        // still resolved last-wins on device for a catalog the
+        // bake side would never verify: ambiguous bake output,
+        // never a menu. duplicateKey rescans the (already
+        // JsonParser-validated) text tracking each object's
+        // decoded key set, so an escaped twin ("vers\u0069on",
+        // "sha\u003256") collides with its plain spelling exactly
+        // as it does for JsonParser and json.load, a single
+        // escaped key stays ordinary JSON, and key-shaped text
+        // inside a string VALUE is never mistaken for a key.
+        duplicateKey(json)?.let { return err("duplicate key '$it'") }
         val packs = ArrayList<BakedPack>()
         for (entryValue in entries) {
             val entry = entryValue as? JsonValue.Obj
@@ -242,10 +232,32 @@ object MegaDooMCatalogManifest {
                 ?: return err("pack '$id' without title")
             val manifestValue = entry.fields["manifest"] as? JsonValue.Obj
                 ?: return err("pack '$id' manifest is not an object")
-            // Re-serialize the parsed manifest for PackManifest:
-            // duplicate keys inside it have already resolved
-            // last-wins, exactly as the bake verifier's json.load
-            // resolved them, instead of the old regex first-wins.
+            // Exact nested key sets, same law as the envelope:
+            // PackManifest's regex scan silently ignores unknown
+            // keys, so a smuggled "path" (or any future field the
+            // bake never wrote) inside the manifest or a file
+            // entry must reject here, never ride along. File
+            // "role" stays optional (v1 inference in PackManifest).
+            if (manifestValue.fields.keys != MANIFEST_KEYS) {
+                return err("pack '$id' manifest keys " +
+                    "${manifestValue.fields.keys} != $MANIFEST_KEYS")
+            }
+            val fileEntries = (manifestValue.fields["files"]
+                as? JsonValue.Arr)?.items
+                ?: return err("pack '$id' manifest files is not a list")
+            for (fileValue in fileEntries) {
+                val fileEntry = fileValue as? JsonValue.Obj
+                    ?: return err("pack '$id' file entry is not an object")
+                if (!fileEntry.fields.keys.containsAll(
+                        setOf("name", "sha256")) ||
+                    !FILE_KEYS.containsAll(fileEntry.fields.keys)) {
+                    return err("pack '$id' file entry keys " +
+                        "${fileEntry.fields.keys} != name/role/sha256")
+                }
+            }
+            // Re-serialize the parsed manifest for PackManifest.
+            // Duplicate keys inside it already rejected above --
+            // never last-wins, never the old regex first-wins.
             val manifest = when (val r =
                 PackManifest.parse(serialize(manifestValue))) {
                 is PackManifest.Result.Err ->
@@ -257,21 +269,121 @@ object MegaDooMCatalogManifest {
         return MegaDooMCatalog.create(packs)
     }
 
-    /** Raw-text pattern for one envelope [key] in any JSON
-     *  spelling: each letter plain or as its `\u00XX` escape
-     *  (hex digits either case; `\u` itself is lowercase-only in
-     *  JSON, and no other escape can spell a letter). The closing
-     *  quote anchors the match to the whole key, so a longer key
-     *  sharing a prefix never counts. Keys here are [a-z] only,
-     *  so the plain spelling needs no regex escaping. */
-    private fun envelopeKeyRegex(key: String): Regex {
-        val body = key.map { c ->
-            val hex = c.code.toString(16).padStart(4, '0').map { h ->
-                if (h in 'a'..'f') "[$h${h.uppercaseChar()}]" else "$h"
-            }.joinToString("")
-            "(?:$c|\\\\u$hex)"
-        }.joinToString("")
-        return Regex("\"$body\"\\s*:")
+    private val MANIFEST_KEYS = setOf(
+        "pack", "map", "skill", "seed",
+        "attractTics", "attractFinalHash", "files")
+    private val FILE_KEYS = setOf("name", "role", "sha256")
+
+    /**
+     * First duplicate object key in [json], decoded, at any
+     * nesting level -- or null. Runs only on text JsonParser
+     * already accepted (depth capped there at 64), so this is a
+     * key-set rescan mirroring its grammar and string decoding
+     * exactly, not a second validator; any rescan confusion
+     * still fails closed by returning a sentinel key. String
+     * values are skipped as values, never scanned for keys.
+     */
+    private fun duplicateKey(json: String): String? {
+        var pos = 0
+        fun skipWs() {
+            while (pos < json.length && json[pos] in " \t\r\n") pos++
+        }
+        // Decoded string at pos (opening quote), or null if the
+        // rescan loses sync with the validated grammar.
+        fun string(): String? {
+            if (pos >= json.length || json[pos] != '"') return null
+            pos++
+            val out = StringBuilder()
+            while (pos < json.length) {
+                val c = json[pos++]
+                when {
+                    c == '"' -> return out.toString()
+                    c == '\\' -> {
+                        if (pos >= json.length) return null
+                        when (val e = json[pos++]) {
+                            '"' -> out.append('"')
+                            '\\' -> out.append('\\')
+                            '/' -> out.append('/')
+                            'b' -> out.append('\b')
+                            'f' -> out.append('\u000C')
+                            'n' -> out.append('\n')
+                            'r' -> out.append('\r')
+                            't' -> out.append('\t')
+                            'u' -> {
+                                if (pos + 4 > json.length) return null
+                                val code = json.substring(pos, pos + 4)
+                                    .toIntOrNull(16) ?: return null
+                                out.append(code.toChar())
+                                pos += 4
+                            }
+                            else -> return null
+                        }
+                    }
+                    else -> out.append(c)
+                }
+            }
+            return null
+        }
+        // Returns the duplicate key, "" on rescan confusion, or
+        // null when this value holds no duplicate.
+        fun value(): String? {
+            skipWs()
+            if (pos >= json.length) return ""
+            return when (json[pos]) {
+                '{' -> {
+                    pos++
+                    val seen = HashSet<String>()
+                    skipWs()
+                    if (pos < json.length && json[pos] == '}') {
+                        pos++; return null
+                    }
+                    while (true) {
+                        skipWs()
+                        val key = string() ?: return ""
+                        if (!seen.add(key)) return key
+                        skipWs()
+                        if (pos >= json.length || json[pos] != ':') return ""
+                        pos++
+                        value()?.let { return it }
+                        skipWs()
+                        if (pos >= json.length) return ""
+                        when (json[pos]) {
+                            ',' -> pos++
+                            '}' -> { pos++; return null }
+                            else -> return ""
+                        }
+                    }
+                    @Suppress("UNREACHABLE_CODE") null
+                }
+                '[' -> {
+                    pos++
+                    skipWs()
+                    if (pos < json.length && json[pos] == ']') {
+                        pos++; return null
+                    }
+                    while (true) {
+                        value()?.let { return it }
+                        skipWs()
+                        if (pos >= json.length) return ""
+                        when (json[pos]) {
+                            ',' -> pos++
+                            ']' -> { pos++; return null }
+                            else -> return ""
+                        }
+                    }
+                    @Suppress("UNREACHABLE_CODE") null
+                }
+                '"' -> if (string() == null) "" else null
+                else -> { // number / true / false / null: no keys inside
+                    while (pos < json.length &&
+                        json[pos] !in ",}] \t\r\n") pos++
+                    null
+                }
+            }
+        }
+        val dup = value()
+        skipWs()
+        return if (dup == null && pos != json.length) "" else dup
     }
 
     /** Compact JSON for a parsed value (manifest hand-off only).

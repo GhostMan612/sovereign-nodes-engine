@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Synthetic tests for auto_stitch.py (Round 28 lane A).
+
+No real pack, no WAD/music payload: geometry/census fixtures are
+invented numbers exercising the audit gates only.
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import auto_stitch as az
+
+
+def good_geometry(**over):
+    geom = {
+        "trigger_count": 1,
+        "trigger_east_edge_vertical_one_sided": True,
+        "dst_west_entry_wall": True,
+        "y_overlap": 256,
+        "floor_step": 8,
+        "clearance": 128,
+        "portal_secret": False,
+        "seg_unsplit": True,
+        "void_gap": 512,
+        "entry_sector_resolved": True,
+    }
+    geom.update(over)
+    return geom
+
+
+def census_file(test, data):
+    fd, path = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    test.addCleanup(os.unlink, path)
+    return path
+
+
+def seam_between(seams, src, dst):
+    return seams[(src, dst)]
+
+
+class DefaultCensusTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.maps, cls.ops, cls.op_of, cls.seams, cls.clusters = \
+            az.compile_all()
+
+    def test_196_maps_30_operations_each_map_once(self):
+        self.assertEqual(len(self.maps), 196)
+        self.assertEqual(len(self.ops), 30)
+        route = [m for op in self.ops for m in op]
+        self.assertEqual(len(route), 175)
+        self.assertEqual(len(set(route)), 175)
+        branches = [m for m in self.maps.values() if m["index"] is None]
+        self.assertEqual(len(branches), 21)
+        self.assertTrue(all(m["id"] in self.op_of for m in branches))
+
+    def test_op1_op3_rosters_match_existing_plans(self):
+        self.assertEqual(self.ops[0], ["E1:E1M1", "E1:E1M2", "E1:E1M3",
+                                       "E1:E1M9", "E1:E1M4", "E1:E1M5"])
+        self.assertEqual(self.ops[1], ["E1:E1M6", "E1:E1M7", "E1:E1M8",
+                                       "E2:E2M1", "E2:E2M2", "E2:E2M3",
+                                       "E2:E2M4"])
+        self.assertEqual(self.ops[2], ["E2:E2M5", "E2:E2M9", "E2:E2M6",
+                                       "E2:E2M7", "E2:E2M8", "E3:E3M1",
+                                       "E3:E3M2"])
+
+    def test_op1_op3_clusters_match_existing_units(self):
+        self.assertEqual(self.clusters[0],
+                         [["E1:E1M1", "E1:E1M2", "E1:E1M3"],
+                          ["E1:E1M9"], ["E1:E1M4", "E1:E1M5"]])
+        self.assertEqual(self.clusters[1],
+                         [["E1:E1M6", "E1:E1M7"], ["E1:E1M8"],
+                          ["E2:E2M1", "E2:E2M2", "E2:E2M3", "E2:E2M4"]])
+        self.assertEqual(self.clusters[2],
+                         [["E2:E2M5"], ["E2:E2M9"],
+                          ["E2:E2M6", "E2:E2M7"], ["E2:E2M8"],
+                          ["E3:E3M1", "E3:E3M2"]])
+
+    def test_default_buckets_zero_green_exact_counts(self):
+        buckets = {b: sum(1 for s in self.seams.values()
+                          if s.bucket == b)
+                   for b in ("GREEN", "YELLOW", "RED")}
+        self.assertEqual(len(self.seams), 228)
+        self.assertEqual(buckets, {"GREEN": 0, "YELLOW": 115,
+                                   "RED": 113})
+
+    def test_every_denied_seam_has_rule_and_reason(self):
+        for seam in self.seams.values():
+            if seam.bucket in ("YELLOW", "RED"):
+                self.assertTrue(seam.denials, seam.id)
+            for denial in seam.denials:
+                self.assertTrue(denial["rule"])
+                self.assertTrue(denial["reason"])
+
+    def test_hard_break_rules(self):
+        cases = [
+            ("E1:E1M3", "E1:E1M9", "H-SECRET"),
+            ("E1:E1M9", "E1:E1M4", "H-SECRET-RETURN"),
+            ("E1:E1M3", "E1:E1M4", "H-SKIP"),
+            ("E1:E1M7", "E1:E1M8", "H-BOSS-EXIT"),
+            ("E1:E1M8", "E2:E2M1", "H-BRIDGE"),
+            ("DOOM2:MAP15", "DOOM2:MAP31", "H-SECRET"),
+            ("DOOM2:MAP31", "DOOM2:MAP32", "H-SECRET"),
+            ("DOOM2:MAP32", "DOOM2:MAP16", "H-SECRET-RETURN"),
+            ("DOOM2:MAP31", "DOOM2:MAP16", "H-SECRET-RETURN"),
+            ("DOOM2:MAP15", "DOOM2:MAP16", "H-SKIP"),
+            ("DOOM2:MAP02", "BRANCH:Attack", "H-MASTER"),
+            ("BRANCH:Attack", "DOOM2:MAP03", "H-MASTER-RETURN"),
+            ("E3:E3M8", "E3:E3M9", "A-SECRET-HOST-UNVERIFIED"),
+        ]
+        for src, dst, rule in cases:
+            seam = seam_between(self.seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertIn(rule, [d["rule"] for d in seam.denials],
+                          seam.id)
+
+    def test_nested_branch_attached_to_host_operation(self):
+        host_op = self.op_of["NRFTL:MAP04"]
+        self.assertEqual(
+            self.op_of["BRANCH:The Express Elevator to Hell"], host_op)
+        self.assertEqual(self.op_of["BRANCH:Bad Dream"], host_op)
+        seam = seam_between(
+            self.seams, "BRANCH:The Express Elevator to Hell",
+            "BRANCH:Bad Dream")
+        self.assertEqual(seam.bucket, "RED")
+
+    def test_operation_boundary_denied_with_rule(self):
+        seam = seam_between(self.seams, self.ops[0][-1], self.ops[1][0])
+        self.assertTrue(seam.boundary)
+        self.assertEqual(seam.bucket, "RED")
+        self.assertIn("O-BOUNDARY",
+                      [d["rule"] for d in seam.denials])
+
+    def test_yellow_mainline_lists_missing_geometry(self):
+        seam = seam_between(self.seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW")
+        rules = [d["rule"] for d in seam.denials]
+        self.assertIn("A-GEOMETRY-UNVERIFIED", rules)
+        self.assertEqual(rules.count("A-CENSUS-UNVERIFIED"), 2)
+        self.assertEqual(rules.count("A-EXTENT-UNVERIFIED"), 2)
+        geom = next(d for d in seam.denials
+                    if d["rule"] == "A-GEOMETRY-UNVERIFIED")
+        self.assertEqual(geom["evidence"]["missing_fields"],
+                         az.GEOMETRY_REQUIRED)
+
+
+class CensusAuditTest(unittest.TestCase):
+    def compile_with(self, data):
+        return az.compile_all(census_file(self, data))
+
+    def green_census(self, geom=None, score=89):
+        return {
+            "maps": [
+                {"id": "E1:E1M1", "linedefs": 486,
+                 "width": 2048, "height": 1536},
+                {"id": "E1:E1M2", "linedefs": 1033,
+                 "width": 3072, "height": 2048},
+            ],
+            "seams": [{"src": "E1:E1M1", "dst": "E1:E1M2",
+                       "seam_score": score,
+                       "geometry": geom or good_geometry()}],
+        }
+
+    def test_full_geometry_proof_is_green(self):
+        _m, _o, _oo, seams, _c = self.compile_with(self.green_census())
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "GREEN")
+        self.assertEqual(seam.denials, [])
+        self.assertTrue(seam.cluster_join)
+
+    def test_each_geometry_failure_is_red_with_exact_rule(self):
+        cases = [
+            ({"trigger_count": 0}, "G-TRIGGER-COUNT"),
+            ({"trigger_count": 2}, "G-TRIGGER-COUNT"),
+            ({"trigger_east_edge_vertical_one_sided": False},
+             "G-TRIGGER-EDGE"),
+            ({"dst_west_entry_wall": False}, "G-ENTRY-WALL"),
+            ({"y_overlap": 191}, "G-Y-OVERLAP"),
+            ({"floor_step": 25}, "G-FLOOR-STEP"),
+            ({"clearance": 63}, "G-CLEARANCE"),
+            ({"portal_secret": True}, "G-PORTAL-SECRET"),
+            ({"seg_unsplit": False}, "G-SEG-SPLIT"),
+            ({"void_gap": 255}, "G-VOID-GAP"),
+            ({"entry_sector_resolved": False}, "G-ENTRY-SECTOR"),
+        ]
+        for over, rule in cases:
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(good_geometry(**over)))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", rule)
+            self.assertIn(rule, [d["rule"] for d in seam.denials])
+            self.assertFalse(seam.cluster_join)
+
+    def test_partial_geometry_is_yellow_not_red(self):
+        geom = good_geometry()
+        del geom["y_overlap"]
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW")
+        denial = next(d for d in seam.denials
+                      if d["rule"] == "A-GEOMETRY-UNVERIFIED")
+        self.assertEqual(denial["evidence"]["missing_fields"],
+                         ["y_overlap"])
+
+    def test_low_seam_score_demotes_red(self):
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(score=69))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertIn("S-SCORE", [d["rule"] for d in seam.denials])
+
+    def test_linedef_cap_splits_cluster_red(self):
+        data = self.green_census()
+        data["maps"][0]["linedefs"] = 9000
+        data["maps"][1]["linedefs"] = 2000
+        _m, _o, _oo, seams, clusters = self.compile_with(data)
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        denial = next(d for d in seam.denials
+                      if d["rule"] == "C-LINEDEF-CAP")
+        self.assertEqual(denial["evidence"]["cluster_linedefs"], 11000)
+        self.assertIn(["E1:E1M1"], clusters[0])
+        self.assertIn(["E1:E1M2", "E1:E1M3"], clusters[0])
+
+    def test_shelf_span_splits_cluster_red(self):
+        data = self.green_census()
+        data["maps"][0]["width"] = 40000
+        data["maps"][1]["width"] = 40000
+        _m, _o, _oo, seams, _c = self.compile_with(data)
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertIn("C-SHELF-SPAN",
+                      [d["rule"] for d in seam.denials])
+
+    def test_unknown_map_or_seam_fails_closed(self):
+        with self.assertRaises(az.Fail):
+            self.compile_with({"maps": [{"id": "E9:E9M1",
+                                         "linedefs": 1}]})
+        with self.assertRaises(az.Fail):
+            self.compile_with({"seams": [{"src": "E1:E1M1",
+                                          "dst": "E1:E1M5"}]})
+        with self.assertRaises(az.Fail):
+            self.compile_with({"maps": [{"id": "E1:E1M1",
+                                         "linedefs": True}]})
+        with self.assertRaises(az.Fail):
+            self.compile_with({"maps": [{"id": "E1:E1M1",
+                                         "linedefs": 1, "bogus": 2}]})
+
+
+class ManifestEmitTest(unittest.TestCase):
+    def test_compile_check_roundtrip_deterministic(self):
+        with tempfile.TemporaryDirectory() as td:
+            out1, out2 = os.path.join(td, "a"), os.path.join(td, "b")
+            self.assertEqual(az.main(["auto_stitch", "compile",
+                                      "--out", out1]), 0)
+            self.assertEqual(az.main(["auto_stitch", "compile",
+                                      "--out", out2]), 0)
+            self.assertEqual(az.main(["auto_stitch", "check",
+                                      "--out", out1]), 0)
+            names = sorted(os.listdir(out1))
+            self.assertEqual(len(names), 33)  # 30 ops + index + 2 reports
+            for name in names:
+                with open(os.path.join(out1, name), "rb") as fh:
+                    a = fh.read()
+                with open(os.path.join(out2, name), "rb") as fh:
+                    self.assertEqual(a, fh.read(), name)
+            with open(os.path.join(out1, "index.json")) as fh:
+                index = json.load(fh)
+            self.assertEqual(index["totals"]["maps"], 196)
+            self.assertEqual(index["totals"]["operations"], 30)
+            with open(os.path.join(out1, "denial-report.json")) as fh:
+                report = json.load(fh)
+            grouped = sum(g["count"] for g in report["groups"])
+            self.assertEqual(grouped, index["totals"]["denials"])
+
+    def test_check_rejects_tampered_manifest(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(["auto_stitch", "compile",
+                                      "--out", out]), 0)
+            with open(os.path.join(out, "op-01.json"), "a") as fh:
+                fh.write(" ")
+            self.assertEqual(az.main(["auto_stitch", "check",
+                                      "--out", out]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
