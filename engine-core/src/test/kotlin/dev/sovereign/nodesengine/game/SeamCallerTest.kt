@@ -192,6 +192,35 @@ class SeamCallerTest {
     }
 
     @Test
+    fun `refused re-begin during intermission clears stale exit latch`() {
+        // Round 20 latch regression: cluster exit sets the latch;
+        // an explicit host re-start of the same lump during
+        // intermission (position already E1M4) refuses to bind.
+        // The refusal must drop the stale latch, or the re-started
+        // lump's exit is swallowed as AlreadyAdvanced and the
+        // campaign never advances.
+        val (shell, simulator) = shellInCluster()
+        shell.onLevelComplete(simulator)
+        assertEquals("E1M4", shell.position.mapLumpName())
+        assertEquals(GamePhase.INTERMISSION, shell.phase)
+        // Latch is live: a repeated exit event is recognised.
+        assertEquals(
+            AdvanceResult.AlreadyAdvanced,
+            shell.onLevelComplete(simulator),
+        )
+        // Explicit re-start of the same lump at E1M4 refuses.
+        assertFalse(shell.beginCluster(op1Opening, "E1M1"))
+        assertNull(shell.activeClusterOrigins)
+        // Its exit now takes the legacy single-step advance from
+        // the campaign position instead of AlreadyAdvanced.
+        val result = shell.onLevelComplete(sim())
+        assertTrue(result is AdvanceResult.NextMap)
+        assertEquals("E1M5", shell.position.mapLumpName())
+        assertEquals("E1M4", shell.lastIntermission?.mapName)
+        assertEquals(GamePhase.INTERMISSION, shell.phase)
+    }
+
+    @Test
     fun `save isolation preserved cluster save round trips SNSV v15`() {
         // Q5: no save-format change. A mid-cluster capture keeps
         // the merged lump name + first-origin position as its

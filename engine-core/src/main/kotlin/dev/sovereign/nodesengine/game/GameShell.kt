@@ -420,14 +420,22 @@ class GameStateMachine(
     /**
      * Bind the running simulator's lump as the active stitched
      * cluster (host calls after a successful stitch start or a
-     * cluster-save load). Refuses -- and binds nothing -- unless
-     * [origins] are the consecutive campaign maps starting at
-     * [position] ([SeamCaller.isConsecutiveCluster]); an explicit
-     * stitch start outside the campaign position therefore plays
-     * the lump but exits with the legacy single-step advance.
+     * cluster-save load). Refuses unless [origins] are the
+     * consecutive campaign maps starting at [position]
+     * ([SeamCaller.isConsecutiveCluster]); an explicit stitch
+     * start outside the campaign position therefore plays the
+     * lump but exits with the legacy single-step advance.
+     * Refusal is fail-closed: it also drops any stale cluster
+     * binding and exit latch, so an explicit re-start of the
+     * same lump during intermission (position already past the
+     * cluster, latch set) cannot have its exit swallowed as
+     * [AdvanceResult.AlreadyAdvanced] by the previous boundary.
      */
     fun beginCluster(origins: List<String>, lumpName: String): Boolean {
-        if (!SeamCaller.isConsecutiveCluster(position, origins)) return false
+        if (!SeamCaller.isConsecutiveCluster(position, origins)) {
+            endCluster()
+            return false
+        }
         activeClusterOrigins = origins
         clusterLumpName = lumpName
         clusterExitConsumed = false

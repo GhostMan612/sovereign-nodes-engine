@@ -816,8 +816,17 @@ class EngineHost(
         // Bind for cluster-exit advance; refuses (legacy
         // single-step exit) when the campaign position is not the
         // cluster's first origin -- explicit entry outside the
-        // campaign never silently rewrites the position.
-        shell.beginCluster(session.baked.spec.origins, session.baked.map.name)
+        // campaign never silently rewrites the position. Refusal
+        // must clear any stale binding/latch (e.g. explicit call
+        // during intermission after this lump's cluster exit):
+        // ignoring the Boolean would let the previous boundary's
+        // latch swallow this run's exit as AlreadyAdvanced.
+        if (!shell.beginCluster(
+                session.baked.spec.origins, session.baked.map.name,
+            )
+        ) {
+            shell.endCluster()
+        }
         applySeamHostEvents(
             built.simulator,
             session.onPlayerAt(
