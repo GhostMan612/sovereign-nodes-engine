@@ -149,7 +149,7 @@ fix, landed under Glenn's go-ahead despite flag
 `call_01a293793a7e72bfb8495490f1701847`): `beginCluster`
 refusal is fail-closed — `GameShell` drops any stale binding/
 exit latch and `EngineHost.startStitchCluster` now checks the
-Boolean and `endCluster()`s on refusal like the other three
+Boolean and `endCluster()`s on refusal like the other two
 call sites, so an explicit re-start during intermission
 cannot have its exit swallowed as `AlreadyAdvanced`; +1 test,
 suite 666 → 667. R19 base `2b5fbf0`

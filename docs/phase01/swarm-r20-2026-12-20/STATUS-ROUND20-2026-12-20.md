@@ -15,7 +15,7 @@ git/CI/prune).
   `beginCluster` refusal clears stale exit latch — the R19
   lane02 latch fix, now landed.
   - Defect: `EngineHost.startStitchCluster` ignored the
-    `beginCluster` Boolean — the only one of four call sites
+    `beginCluster` Boolean — the only one of three call sites
     to do so. Explicit host-API `startStitchCluster()` during
     intermission (position E1M4, latch set, lump retained)
     fell back to the opening session, `beginCluster` refused
@@ -23,7 +23,7 @@ git/CI/prune).
     → that lump's exit returned `AlreadyAdvanced`, campaign
     never advanced.
   - `EngineHost.startStitchCluster`: checks the Boolean; on
-    refusal `shell.endCluster()` — mirrors the other three
+    refusal `shell.endCluster()` — mirrors the other two
     call sites. Explicit entry outside campaign position
     still plays the lump and exits legacy single-step;
     position never silently rewritten.
@@ -32,7 +32,7 @@ git/CI/prune).
     (`endCluster()`) before returning false, so no caller can
     retain a previous boundary's latch by ignoring the
     result. No caller probes `beginCluster` speculatively
-    expecting a live binding to survive (all four host call
+    expecting a live binding to survive (all three host call
     sites + tests checked by builder).
   - +1 regression test: refused re-begin during intermission
     clears stale exit latch (cluster exit to E1M4/

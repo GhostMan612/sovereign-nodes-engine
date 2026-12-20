@@ -15,7 +15,7 @@
   "d5_full": 10823,
   "date": "2026-12-20",
   "decisions_applied": [
-    "Lane01 latch patch integrated (R19 lane02 latch fix landed under Glenn go-ahead despite flag call_01a293793a7e72bfb8495490f1701847): EngineHost.startStitchCluster checks beginCluster Boolean and endCluster() on refusal mirroring other three call sites; GameShell.beginCluster refusal fail-closed drops stale binding/exit latch; +1 regression test refused re-begin during intermission clears stale latch E1M4->E1M5 legacy single-step; SNSV untouched",
+    "Lane01 latch patch integrated (R19 lane02 latch fix landed under Glenn go-ahead despite flag call_01a293793a7e72bfb8495490f1701847): EngineHost.startStitchCluster checks beginCluster Boolean and endCluster() on refusal mirroring other two call sites; GameShell.beginCluster refusal fail-closed drops stale binding/exit latch; +1 regression test refused re-begin during intermission clears stale latch E1M4->E1M5 legacy single-step; SNSV untouched",
     "Explicit entry outside campaign position still plays lump, exits legacy single-step, position never silently rewritten; real-pack/device UNTESTED"
   ],
   "decisions_new": [
