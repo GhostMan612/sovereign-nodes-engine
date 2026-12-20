@@ -41,7 +41,14 @@ import dev.sovereign.nodesengine.game.PlayerCarryover
 import dev.sovereign.nodesengine.game.ProductionSaveLoad
 import dev.sovereign.nodesengine.game.SaveCodec
 import dev.sovereign.nodesengine.game.SaveGame
+import dev.sovereign.nodesengine.game.SeamHost
+import dev.sovereign.nodesengine.game.SeamHostEvent
+import dev.sovereign.nodesengine.game.SeamHostMode
+import dev.sovereign.nodesengine.game.SeamHostPrepareResult
+import dev.sovereign.nodesengine.game.SeamHostSession
 import dev.sovereign.nodesengine.game.SeamPhase
+import dev.sovereign.nodesengine.game.StitchBake
+import dev.sovereign.nodesengine.game.StitchClusterSpec
 import dev.sovereign.nodesengine.game.VirtualSeamTransit
 import dev.sovereign.nodesengine.game.SaveSlots
 import dev.sovereign.nodesengine.game.Screens
@@ -102,6 +109,18 @@ class EngineHost(
      *  once into the next map, and persisted in saves taken inside
      *  the chamber via the SNSV "seam" extension blob. */
     var seam: VirtualSeamTransit? = null
+        private set
+    /** Seam-host session for the Op1 opening cluster (Round 17):
+     *  prepared fail-closed at pack install (grafted corridors, or
+     *  host-driven fallback with denial reasons kept). Null when
+     *  the baked pack carries no E1M1+E1M2+E1M3 to stitch. Its
+     *  automap binding attaches only while the cluster lump itself
+     *  is running (merged-lump line indices). */
+    var seamHost: SeamHostSession? = null
+        private set
+    /** Last seam checkpoint origin surfaced by the seam host;
+     *  checkpoint saving itself stays an explicit host action. */
+    var seamCheckpointOrigin: String? = null
         private set
     private var lastRegistries: EngineRegistries? = null
     /** ArenaPad trials by padId (Round3 production caller). Owned
@@ -293,6 +312,9 @@ class EngineHost(
         audio = AudioEngine(merged, audioSettings)
         sim = null
         seam = null
+        seamHost = null
+        seamCheckpointOrigin = null
+        automap.stitch = null
         lastRegistries = null
         arenaTrials = emptyMap()
         arenaPadDenial = null
@@ -338,11 +360,23 @@ class EngineHost(
         }
         attractBytes = loaded.attractBytes
         packManifest = loaded.manifest
+        // Seam-host prepare (Round 17): graft fail-closed over the
+        // baked pack's own maps; a pack without the Op1 opening
+        // maps simply has no session. Never blocks pack install.
+        prepareStitchCluster()
         shell.config = shell.config.copy(skill = loaded.manifest.skill)
         refreshSlotLabels()
         status = "UltraDooM ${UltraDooM.VERSION} pack ${loaded.manifest.pack}: " +
             loaded.lumpCounts.joinToString("+") { "${it.first}=${it.second}" } +
-            " lumps, ${loaded.overriddenLumps} overridden"
+            " lumps, ${loaded.overriddenLumps} overridden" +
+            (seamHost?.let { session ->
+                when (session.mode) {
+                    SeamHostMode.GRAFTED ->
+                        "; seam corridors grafted (${session.corridors.size})"
+                    SeamHostMode.HOST_DRIVEN_FALLBACK ->
+                        "; seam host-driven fallback (graft denied)"
+                }
+            } ?: "")
     }
 
     /** MegaDooM (Round 4): install the baked catalog + screen.
@@ -536,7 +570,29 @@ class EngineHost(
     ): BuiltMap? {
         val currentWad = wad ?: run { status = "No WAD loaded"; return null }
         return when (val result = MapLoader.load(currentWad, mapName)) {
-            is MapResult.Ok -> {
+            is MapResult.Ok -> buildSimulatorForMap(
+                result.map, mapName, seed, config, position, carryover,
+                directorCarryIn)
+            is MapResult.Err -> {
+                status = "Map error: ${result.error}"
+                null
+            }
+        }
+    }
+
+    /** Build a simulator over an already-loaded [map] (single map
+     *  or stitched cluster lump). [mapName] keys music/UMAPINFO. */
+    private fun buildSimulatorForMap(
+        map: dev.sovereign.nodesengine.wad.MapData,
+        mapName: String,
+        seed: Int,
+        config: FrontDoorConfig,
+        position: CampaignPosition,
+        carryover: PlayerCarryover,
+        directorCarryIn: Int = 0,
+    ): BuiltMap? {
+        val currentWad = wad ?: run { status = "No WAD loaded"; return null }
+        return run {
                 val regs = registries(
                     config.profile, config.effectiveMode, commitShell = false)
                 // ArenaPad gate denial fails the build closed: no
@@ -546,7 +602,7 @@ class EngineHost(
                     return null
                 }
                 val simulator = Simulator(
-                    result.map, regs, seed,
+                    map, regs, seed,
                     skill = config.skill,
                     profile = config.profile,
                     settings = config.settings,
@@ -579,10 +635,110 @@ class EngineHost(
                 BuiltMap(simulator, regs, MusicChanger(
                     musInfo, mapName, defaultLump, simulator.musicChangersBySector,
                 ), mapName, config.profile, pendingArenaTrials)
+        }
+    }
+
+    /**
+     * Prepare the seam host over [spec] from the installed baked
+     * pack's maps (Round 17). Missing maps clear the session
+     * (pack has no such cluster); bake denial keeps the previous
+     * session and reports in [status]. Graft denial is not a failure --
+     * the session carries the host-driven fallback.
+     */
+    fun prepareStitchCluster(
+        spec: StitchClusterSpec = StitchBake.op1OpeningSpec(),
+    ): Boolean {
+        val currentWad = wad ?: run { status = "No WAD loaded"; return false }
+        val maps = mutableMapOf<String, dev.sovereign.nodesengine.wad.MapData>()
+        for (origin in spec.origins) {
+            val loaded = MapLoader.load(currentWad, origin)
+            if (loaded !is MapResult.Ok) {
+                // Pack without this cluster (e.g. MegaDooM entry):
+                // no session, no status pollution at boot.
+                seamHost = null
+                return false
             }
-            is MapResult.Err -> {
-                status = "Map error: ${result.error}"
-                null
+            maps[origin] = loaded.map
+        }
+        return when (val result = SeamHost.prepareBaked(spec, maps)) {
+            is SeamHostPrepareResult.Denied -> {
+                status = "Seam host denied: " +
+                    result.reasons.firstOrNull().orEmpty()
+                false
+            }
+            is SeamHostPrepareResult.Ready -> {
+                seamHost = result.session
+                true
+            }
+        }
+    }
+
+    /**
+     * Start playing the prepared stitched cluster lump itself
+     * (explicit host entry; campaign/menu flow still starts single
+     * maps). Attaches the seam automap binding, drops any virtual
+     * seam transit, and observes the spawn position. Real-pack /
+     * device acceptance of this path is UNTESTED (Round 17).
+     */
+    fun startStitchCluster(seed: Int = 1): Boolean {
+        val session = seamHost ?: run {
+            if (!prepareStitchCluster()) return false
+            seamHost ?: return false
+        }
+        val built = buildSimulatorForMap(
+            session.baked.map, session.baked.spec.origins.first(), seed,
+            shell.config, shell.position, shell.carryover,
+            directorCarryIn = shell.directorCarryIn,
+        ) ?: return false
+        commitSimulator(built)
+        seam = null
+        applySeamHostEvents(
+            built.simulator,
+            session.onPlayerAt(
+                built.simulator.xUnits.toInt(), built.simulator.yUnits.toInt()),
+        )
+        status = when (session.mode) {
+            SeamHostMode.GRAFTED ->
+                "Playing ${session.baked.spec.name} (seam corridors grafted)"
+            SeamHostMode.HOST_DRIVEN_FALLBACK ->
+                "Playing ${session.baked.spec.name} (seam host-driven fallback)"
+        }
+        return true
+    }
+
+    /** Apply seam-host duties to the running simulator: fallback
+     *  teleport, key reset, checkpoint surfacing. No-op unless
+     *  the simulator is running the session's lump. */
+    private fun applySeamHostEvents(
+        simulator: Simulator,
+        events: List<SeamHostEvent>,
+    ) {
+        val session = seamHost ?: return
+        if (simulator.map.name != session.baked.map.name) return
+        for (event in events) {
+            when (event.kind) {
+                SeamHostEvent.Kind.HOST_DRIVEN_CROSSING -> {
+                    val lx = event.landingX ?: continue
+                    val ly = event.landingY ?: continue
+                    simulator.xRaw = lx shl 16
+                    simulator.yRaw = ly shl 16
+                    simulator.momXRaw = 0
+                    simulator.momYRaw = 0
+                    applySeamHostEvents(
+                        simulator, session.onPlayerAt(lx, ly))
+                }
+                SeamHostEvent.Kind.ORIGIN_ENTERED -> {
+                    if (event.keyReset) {
+                        simulator.keysHeld.clear()
+                        simulator.keyKindsHeld.clear()
+                    }
+                    if (event.checkpoint) {
+                        seamCheckpointOrigin = event.origin
+                        status = "Seam checkpoint: ${event.origin}"
+                    }
+                }
+                SeamHostEvent.Kind.SEAM_APPROACHED,
+                SeamHostEvent.Kind.CORRIDOR_ENTERED -> Unit
             }
         }
     }
@@ -605,6 +761,10 @@ class EngineHost(
         }
         sim = built.simulator
         musicChanger = built.changer
+        // Seam automap binding only over its own merged lump.
+        automap.stitch = seamHost
+            ?.takeIf { it.baked.map.name == built.simulator.map.name }
+            ?.binding
         val currentWad = wad
         if (currentWad != null) {
             val defaultLump = MusicCatalog.lumpForMap(built.mapName)
@@ -756,6 +916,17 @@ class EngineHost(
                         engine.deckOnTic(simulator)
                         engine.renderToSink(
                             engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
+                    }
+                    seamHost?.takeIf {
+                        it.baked.map.name == simulator.map.name
+                    }?.let { session ->
+                        applySeamHostEvents(
+                            simulator,
+                            session.onPlayerAt(
+                                simulator.xUnits.toInt(),
+                                simulator.yUnits.toInt(),
+                            ),
+                        )
                     }
                     if (simulator.levelComplete) {
                         onLevelComplete(simulator)
