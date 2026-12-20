@@ -123,10 +123,13 @@ The anchor hash has no computed counterpart in the packet: only its
 remains manual/log evidence.
 
 Round templates: `docs/qa/qa-template-round<N>.json` (current:
-round9, base `952b38d`, suite_base 613/613, production_sources base
-60 — derive the head value with `counts`) —
+round11, base `fe1ee2c` = R10 head, suite_base 614/614,
+production_sources base 60 — derive the head value with `counts`) —
 integrator fills real head/counts; placeholders are never filed.
+Note: the filed R10 record (`2026-12-19_swarm-r10.json`) is a thin
+same-commit record (short anchor, no head/base/rollback); it
+validates with 1 warning. R11 must follow the head rule above in
+full — do not copy the R10 shape.
 
-Python counts (CI `python-tools` derivation, R9): corpus-oracle
-58 (was 44, +14 lane03 R9) + QA 43 + scripts 10 = 111 total
-(was 97).
+Python counts (CI `python-tools` derivation, R9–R11 base):
+corpus-oracle 58 + QA 43 + scripts 10 = 111 total.

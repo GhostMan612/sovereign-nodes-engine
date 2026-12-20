@@ -679,6 +679,9 @@ object Renderer {
             // No SKYDEFS = exact M1 sky path (golden frames hold).
             val skyDef = skyDefs?.skyForFlat(plane.flat)
                 ?: plane.skyTexture?.let { skyDefs?.skyNamed(it) }
+            // SVULSKY1 (R11 lane03) is the last-resort sky for
+            // original-assets-only packs with no SKY1-SKY4 lump; it
+            // can never shadow a commercial/episode sky.
             // Episode sky (lane07): the map's own episode sky wins over
             // first-present, which always picked SKY1 in a full IWAD and
             // showed the E1 sky on every episode. Transfer/SKYDEFS
@@ -687,7 +690,7 @@ object Renderer {
             val skyTex = plane.skyTexture?.let { gfx.texture(it) }
                 ?: skyDef?.let { gfx.texture(it.name) }
                 ?: episodeSky?.takeIf { gfx.hasTexture(it) }?.let { gfx.texture(it) }
-                ?: listOf("SKY1", "SKY2", "SKY3", "SKY4")
+                ?: listOf("SKY1", "SKY2", "SKY3", "SKY4", "SVULSKY1")
                     .firstOrNull { gfx.hasTexture(it) }?.let { gfx.texture(it) }
                 ?: Surface.checker("SKY")
             val fire = if (skyDef?.type == 1 && skyDef.firePalette.isNotEmpty()) {

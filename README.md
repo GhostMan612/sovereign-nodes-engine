@@ -142,30 +142,35 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R6 (18–19 Dec 2026) — current state
-Six swarm rounds integrated on draft PR #11. WO-R3 requires all four
-GitHub Actions jobs green on its final head before merge. See the
-[current decision queue](docs/phase01/swarm-r6-2026-12-19/DECISION-QUEUE.md).
-R6 base `af0ebb7` (QA record naming R5
-integration `8dfa96d`, suite 506/506); R6 integrates the R5
-flag-skipped MegaDooM lane (spec eval-injection fix + headless
-Freedoom bake proof) plus Swarm B lanes 01–08 (UD02 "Second Bell"
-source, SVUL expansion/music spec, ID24 Legacy alias 3007–3014,
-save/replay fuzz hardening, renderer decor eyes fix, Director
-balance retune, Android static-audit fixes minus the deleted
-MediaPlayerDeck, docs truth refresh); Swarm B lane09 hardened
-the swarm harness to v0.4.1 (51/51) on its own track. JVM suite
-**537/537** (517 core/vanilla/ext + 20 tools-wad), E1M1 anchor
-`5eefbb22…` replay match, D5 FULL **10823 parked**, corpus
-**0/8 — demo-sync NOT claimed**. R5: sovereign OGG Deck A on-bus
-replaced MediaPlayerDeck (fail-closed to classic, true-peak
-limiter last; device UNTESTED), GothicDM arena MAP05/host MAP24
-gate-denied as shipped, stitch E2M1–E2M4, Greenwar2 pad. BYO/SAF
-dead branch removed R4 (grep-verified; personal baked build
-straight to menu is the only path; no WAD/music/pack payload in
-git). The R6 VM had no SDK. The `android-compile` job checks the
-personal Android shell and the missing-pack guard. Device acceptance
-requires a signed personal release: BLU B160V with Freedoom1,
-then BLU with OP1 after Phase A passes, then Moto G 2025. Status/decision
-queue: `docs/phase01/swarm-r6-2026-12-19/`; QA record:
-`docs/qa/runs/2026-12-19_swarm-r6.json`.
+## Swarm rounds R1–R11 (18–19 Dec 2026) — current state
+Eleven swarm rounds integrated on draft PR #11; R11 base `fe1ee2c`
+(R10 Android cold-start) + lane03 SVUL in-engine render proof
+(SVULSKY1 sky fallback, expansion proof), lane05 device
+acceptance package refresh, lane06 docs/QA. Lane01 stitch,
+lane02 renderer, lane04 megadoom flag-excluded untouched.
+JVM suite **618/618**, Python **111/111** (corpus-oracle
+58 + QA 43 + scripts 10, CI `python-tools` derivation), CI 4/4 on
+the R10 head (parent-reported; recheck on the R11 head), E1M1 anchor
+`5eefbb22…` tic 1244 replay match, D5 FULL **10823 parked**, corpus
+**0/8 — demo-sync NOT claimed**, production_sources derived via
+`review_packet.py counts` (see R11 QA record; @Test 614 → 618). Device **UNTESTED**: laptop Freedoom bake →
+signed personal release → BLU B160V, then Moto G 2025 acceptance
+still owed; CI `android-compile` is compile evidence only.
+
+Round history (dated STATUS/QA records are the evidence; do not
+rewrite them): R6 suite 537/537 (MegaDooM lane + Swarm B); **R7
+fixed Q5** — strict save isolation, SNSV v15, Director state
+stripped/rejected inert (suite 602/602); R8 Director carry/species
++ QA numeric cross-check (production_sources 59 → 60 correction,
+suite 613/613); R9 corpus-oracle strictness (Python 97 → 111,
+corpus stays 0/8, equivalence `accepted: false`); R10 Android
+cold-start (suite 613 → 614); R11 SVUL/device/docs above
+(suite 614 → 618, three lanes flag-excluded). BYO/SAF dead branch removed R4
+(grep-verified; personal baked build straight to menu is the only
+path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
+MAP24 gate-denied as shipped (txt unhashed). Latest status:
+`docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md`
+(prep: `STATUS-ROUND11-PREP-2026-12-19.md` same folder);
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json`
+(D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
+Glenn's call after CI green on the final head + independent review.

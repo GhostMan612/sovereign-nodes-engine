@@ -1,20 +1,29 @@
 # Sovereign Nodes Engine · Phase 01
 
-**First fix: save isolation.** In a synthetic strict save, one Director decision and one fired trigger survived serialization and changed the simulation hash at tic 5. The clean control continued for 350 commands with matching hashes. Both runs reproduced the same seven failing assertions.
+**Current state (R11, base `fe1ee2c`, draft PR #11):** JVM suite
+**618/618**, Python **111/111** (corpus-oracle 58 + QA 43 + scripts
+10), CI 4/4 on the R10 head (parent-reported; recheck on the R11
+head), E1M1 anchor `5eefbb22…` tic 1244 replay match, D5 FULL
+**10823 parked**, corpus **0/8 — demo-sync NOT claimed**, device
+**UNTESTED** (laptop bake → BLU B160V → Moto G 2025 owed).
+**Q5 is fixed (R7):** strict save isolation, SNSV v15, Director
+state stripped/rejected inert — the Q5 diagnostic record below is
+historical evidence, not an open failure. No BYO/import/SAF:
+personal baked build straight to menu is the only path.
 
 | Start with | Where to look |
 |---|---|
-| Reproduce the failure | [Q5 cases and results](docs/qa/runs/2026-12-19_wo-r3-q5-diagnostic.json) · [Existing save tests](engine-core/src/test/kotlin/dev/sovereign/nodesengine/game/SaveSeamHardeningTest.kt) |
+| Latest status | [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
+| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
+| Q5 history (fixed R7) | [Q5 diagnostic (historical)](docs/qa/runs/2026-12-19_wo-r3-q5-diagnostic.json) · [R7 status](docs/phase01/swarm-r7-2026-12-19/STATUS-ROUND7-2026-12-19.md) |
 | Trace the state | [SaveCodec](engine-core/src/main/kotlin/dev/sovereign/nodesengine/game/SaveGame.kt) · [Simulator](engine-core/src/main/kotlin/dev/sovereign/nodesengine/sim/Simulator.kt) |
-| Schedule the next fixes | [Android test order](blueprints/phases/SNE-PH01-ANDROID-ADVERSARIAL-MASTERPLAN-R6.md) · [WO-R3 decisions](docs/phase01/swarm-r6-2026-12-19/DECISION-QUEUE.md) |
-| Check the baseline | [R6 integration record](docs/qa/runs/2026-12-19_swarm-r6.json) · [Q6 build verification](docs/qa/runs/2026-12-19_wo-r3-q6.json) · [Reconciliation](verification/SNE-PH01-RECONCILIATION.md) |
 
 ## Build and review
 
 Use JDK 21 and the checked-in Gradle wrapper. Run `./gradlew test` (Windows: `gradlew.bat test`) with the JVM placeholder in place. The [workflow](.github/workflows/ci.yml) compiles the Android shell separately, checks packaging order for both personal variants and confirms that missing assets block packaging.
 
-The Q6 build passed 537 existing JVM tests and 84 Python tests locally. The ten additional Q5 diagnostics ran separately. Keep their failures open until the fixes and regression tests land together. Recheck `hygiene-and-cleanroom`, `jvm-suite`, `python-tools` and `android-compile` on the final [PR #11](https://github.com/GhostMan612/sovereign-nodes-engine/pull/11) head before merging.
+Before merging [PR #11](https://github.com/GhostMan612/sovereign-nodes-engine/pull/11): all four jobs (`hygiene-and-cleanroom`, `jvm-suite`, `python-tools`, `android-compile`) green on the final head, independent review (builder ≠ reviewer), and Glenn's merge call. Derive QA numbers with `python3 tools/qa/review_packet.py counts` — never hand-count — and file the D15 QA JSON in the follow-up commit naming the integration head (see `docs/qa/README.md`).
 
-After saves, test audio when the simulator changes, then stitched automaps and ArenaPad persistence. Hardware acceptance requires a signed personal release: BLU B160V with Freedoom1, then BLU with OP1 after Phase A passes, then Moto G 2025. Record the tested integration in a [D15 follow-up](docs/qa/README.md).
+Hardware acceptance requires a signed personal release: BLU B160V with Freedoom1, then BLU with OP1 after Phase A passes, then Moto G 2025. Record the tested integration in a [D15 follow-up](docs/qa/README.md).
 
 Follow the [clean-room protocol](docs/clean-room/PROTOCOL.md). Keep game data, personal packs, device captures, saves and signing material outside version control. The [license](LICENSE) covers the original project work.
