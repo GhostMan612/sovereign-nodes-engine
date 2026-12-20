@@ -142,8 +142,25 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R28 (18–20 Dec 2026) — current state
-Twenty-eight swarm rounds on draft PR #11; R28 base `8a8acd3`
+## Swarm rounds R1–R29 (18–20 Dec 2026) — current state
+Twenty-nine swarm rounds on draft PR #11; R29 base `9f27276`
+(R28 head, feat `d23d63b`, Glenn go-ahead despite flag
+`call_01a295955df876bb856f3983cafe9afc`) integrates lane01
+geometry: trigger assemblies (proof same special/kind +
+front/back sector + collinear + contiguous, fail-closed,
+explicit spec choice only, never nearest/longest) and
+per-seam GRAFTED → VOID_AIRLOCK → HOST_DRIVEN_FALLBACK
+degradation; void airlock is append-only, REJECT-isolated,
+labelled **NOT GRAFTED** everywhere, GREEN stays
+true-graft-only (new YELLOW-AIRLOCK auto-stitch bucket).
+Freedoom 0.13.0 smoke integrator-run **pass 68, fail 0,
+notPresent 128**: **grafted 0/9, void-airlock 7/9,
+fallback 2/9** (E2M3>E2M4 5 assemblies + E3M1>E3M2 4
+non-contiguous lines need explicit spec choices, not
+guessed); auto-stitch GREEN 0 / YELLOW 115 /
+YELLOW-AIRLOCK 0 / RED 113, 696 denials. +10 tests suite
+746 → **756/756** integrator-run, Python 135 →
+**138/138**; R29 head device-UNTESTED. R28 base `8a8acd3`
 (R27 head, feat `151f56c`) integrates Lane A deterministic
 auto-stitcher (`scripts/auto_stitch.py` compile/check, 33
 deterministic files; default census 196 maps / 30 Operations /
@@ -318,15 +335,15 @@ remain last-wins (fail-closed direction). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **746/746** (integrator-run R28; gated census/smoke
+physical lump bake. JVM suite **756/756** (integrator-run R29; gated census/smoke
 early-return pass-no-pack in CI, Freedoom smoke 68 pass
-lane-run, 0 failed), Python **135/135** (corpus-oracle 58 +
-QA 43 + scripts 34, CI `python-tools` derivation), E1M1 anchor
-`5eefbb22…` tic 1244 replay match (not re-run R28; no playsim
+integrator-run, 0 failed), Python **138/138** (corpus-oracle 58 +
+QA 43 + scripts 37, CI `python-tools` derivation), E1M1 anchor
+`5eefbb22…` tic 1244 replay match (not re-run R29; no playsim
 diff), D5 FULL **10823 parked**, corpus **0/8 — demo-sync
 parked, not closed, NOT claimed**, no DNA headers,
 production_sources 66 derived via `review_packet.py counts`
-(@Test 723 → 746).
+(@Test 746 → 756).
 Device truth (corrected 20 Dec 2026): an earlier APK
 WAS installed and tested by Glenn — the joystick/button layout
 and the Doomguy-photo start/escape menu were configured
@@ -339,9 +356,11 @@ GRAFT DENIED (OP1-E1M1-E1M3 reasons=2, OP1-E1M4-E1M5
 reasons=1, OP2-E1M6-E1M7 reasons=1, OP2-E2M1-E2M4
 reasons=3): fail-closed fallback proven on device, physical
 graft NOT yet accepted on a real pack. Changes since that
-screenshot build, including the R27 head, are device-UNTESTED;
-R27 denial reasons surface on pause/readout and E2/E3 fallback
-crossing is armed, graft geometry remains plan-level (above).
+screenshot build, including the R29 head, are device-UNTESTED;
+R27 denial reasons surface on pause/readout, E2/E3 fallback
+crossing is armed, and R29 void-airlock seams (7/9, labelled
+NOT GRAFTED) await a device walk; graft geometry remains
+plan-level (above).
 Laptop Freedoom bake → signed personal release
 → BLU B160V, then Moto G 2025 acceptance of the current head
 still owed (package:
@@ -360,7 +379,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r28-2026-12-20/STATUS-ROUND28-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28}.json`
+`docs/phase01/swarm-r29-2026-12-20/STATUS-ROUND29-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
