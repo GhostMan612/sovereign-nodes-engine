@@ -1359,6 +1359,182 @@ object E2M5E2M8E2M9Plan {
         )
 }
 
+/**
+ * The E3M1+E3M2 cluster plan (Round 26 lane 01: sixth physical
+ * cluster, stitch plan CLUSTER E3M1+E3M2 -- the last cluster in
+ * the Op1-Op3 planner output, plan_op1_op3.json / PLAN section 2).
+ * The plan shape is TWO origins, not E3M1-E3M3: the planner
+ * roster ends at E3M2 (no E3M3 census, seam score, or cluster
+ * assignment exists in the in-repo plan), so E3M3 is NOT grafted
+ * here -- extending the lump to it would invent census/seam
+ * facts. E3M3 starts as the single map after this cluster's
+ * exit until a later plan round assigns it.
+ *
+ * Route shape: entered by the bridge airlock E2M8->E3M1 (the
+ * same seam object [E2M5E2M8E2M9Plan.E2M8Boss] exits through,
+ * virtual with next-world sky-landmark vista), internal graft
+ * E3M1->E3M2 physical (atlas score 77 in the plan, above the
+ * 70 graft floor; vista slit to sky/landmark only; demote to
+ * virtual chamber on gate failure, per Ops). Exit E3M2->E3M3
+ * has NO seam in the plan JSON (the roster ends at E3M2); it is
+ * declared here as a chapter break -- virtual, vista to
+ * sky-landmark only -- mirroring the two existing chapter
+ * breaks (E1M5->E1M6, E2M4->E2M5), and is labelled
+ * pattern-inferred, not a plan fact. It is never physical: a
+ * graft into unplanned E3M3 would preview a map no plan has
+ * assigned.
+ *
+ * Hard breaks around E3, as far as in-repo data verifies them:
+ * E3M8 is the boss finale (boss-exit trigger documented in
+ * Simulator/Mbf21 and the clean-room source log; campaign
+ * normal finale index 7 for E chapters), so [validate] guards
+ * it exactly like E1M8/E2M8 and the routing guard already
+ * refuses any E-chapter cluster reaching the finale. E3M9 is
+ * the secret map by the same episode shape as E1M9/E2M9 and is
+ * guarded as a secret map. The secret HOST is NOT verified
+ * in-repo: no plan seam names an E3 secret leg, and the live
+ * campaign advance table is the pre-existing simplified table
+ * (E-chapter map index 2 -> secret index 8, return to index 3)
+ * that already does not route the declared E2M5->E2M9 leg
+ * (recorded Glenn call, R23/R25, unchanged here). No E3 secret
+ * host (E3M6 or otherwise) is asserted in this plan; wiring
+ * per-episode secret legs is the separate all-episode
+ * campaign-data change. This cluster is safe under either
+ * table: internal origin E3M1's authored exit lines (incl. any
+ * secret exit) go inert as seam triggers at bake, and final
+ * origin E3M2 (index 1) has no secret-exit target in the
+ * campaign table, so the cluster exit advances to single-map
+ * E3M3 either way and can never invent E3M9.
+ *
+ * Census grounding (aggregate counts only, plan_op1_op3.json /
+ * stitch PLAN, no payload): E3M1 = 208 linedefs / 39 sectors,
+ * E3M2 = 494 / 68; cluster 702 linedefs, 107 sectors -- the
+ * smallest cluster yet. NOT in the available metadata,
+ * therefore NOT asserted here: per-origin secret-sector counts
+ * ([secretSectorsByOrigin] null = UNVERIFIED, not zero),
+ * computer-area-map placement ([computerMapOrigins] null),
+ * flag census, key placement, shelf extents (span 0 =
+ * unmeasured, span gate inert until bake), and max authored
+ * tag. Secret tags must still be derived from sector specials
+ * at bake time, never from ML_SECRET, exactly as in the
+ * earlier clusters.
+ */
+object E3M1E3M2Cluster {
+    val origins = listOf("E3M1", "E3M2")
+    const val LINEDEFS = 702 // 208 + 494, census
+    const val SECTORS = 107 // 39 + 68
+    val linedefsByOrigin = mapOf("E3M1" to 208, "E3M2" to 494)
+    val sectorsByOrigin = mapOf("E3M1" to 39, "E3M2" to 68)
+    /** Per-origin secret census UNVERIFIED in available metadata:
+     *  null, not empty/zero -- zero would assert "no secrets". */
+    val secretSectorsByOrigin: Map<String, Int>? = null
+    /** Computer-map placement UNVERIFIED: null, not empty. */
+    val computerMapOrigins: Set<String>? = null
+    /** Shelf span UNVERIFIED (no extents in available metadata);
+     *  0 = unmeasured, the int16 span gate stays inert until bake. */
+    const val SHELF_SPAN_X = 0
+    const val SHELF_SPAN_Y = 0
+
+    /** Same seam object the E2M8 boss singleton exits through:
+     *  one definition, so the two plans cannot drift apart. */
+    val entrySeam = E2M5E2M8E2M9Plan.E2M8Boss.exitSeam
+    val internalSeam =
+        ClusterSeam("E3M1", "E3M2", kind = "mainline", physical = true, vista = true)
+    /** Chapter break into unplanned E3M3: virtual, vista to
+     *  sky-landmark only. Pattern-inferred (no E3M2 seam in the
+     *  plan JSON; see class doc) -- never physical, E3M3 is
+     *  never in [origins]. */
+    val exitSeam =
+        ClusterSeam("E3M2", "E3M3", kind = "chapter", physical = false, vista = true)
+    val seams = listOf(entrySeam, internalSeam, exitSeam)
+
+    data class EntryResult(
+        val firstEntry: Boolean,
+        /** Keys reset on EVERY entry/crossing, first or repeat. */
+        val keyReset: Boolean,
+        /** True only when this entry armed the checkpoint; a repeat
+         *  entry must not clobber the snapshot already taken. */
+        val checkpointArmed: Boolean,
+    )
+
+    /**
+     * Enter the cluster via the bridge seam. The caller supplies
+     * a FRESH [MaskState]: reveal/computer-map/secret state from
+     * E2M8 (and the whole E2 half of Op3) must not carry across
+     * the bridge airlock. Idempotent on repeat entry (backtrack,
+     * death-restore): reveal state and the original checkpoint
+     * are preserved, keys still reset. Returns null for any seam
+     * that is not the legal entry (internal seam, chapter exit,
+     * a physical bridge graft).
+     */
+    fun enterCluster(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via != entrySeam) return null
+        val first = state.enterOrigin("E3M1")
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /**
+     * Cross the internal graft seam into E3M2. Legal only from an
+     * entered E3M1, so E3M2 reveal state can never be armed by
+     * skipping the first origin. Keys reset on every crossing,
+     * repeat included; the E3M2 checkpoint arms only on first
+     * entry. Backtracking into E3M1 is not a seam crossing: the
+     * host calls [MaskState.enterOrigin] directly and no key
+     * reset fires. Returns null for a non-internal seam or an
+     * unentered source.
+     */
+    fun crossInternalSeam(
+        state: MaskState,
+        via: ClusterSeam,
+        checkpointAlreadyArmed: Boolean,
+    ): EntryResult? {
+        if (via != internalSeam) return null
+        if (!state.entered(via.src)) return null
+        state.approachSeam(via.id)
+        val first = state.enterOrigin(via.dst)
+        return EntryResult(
+            firstEntry = first,
+            keyReset = via.keyReset,
+            checkpointArmed = first && !checkpointAlreadyArmed,
+        )
+    }
+
+    /**
+     * May the player leave through the chapter break right now?
+     * Eligibility requires E3M2 entered AND current: having
+     * visited E3M2 and backtracked to E3M1 does not arm the
+     * exit, and no other seam (entry, internal, a grafted
+     * variant of the chapter break) is ever eligible. Pure
+     * query -- entering E3M3 is the single-map start's call on
+     * fresh state, so this cluster's reveal state cannot leak
+     * into the unplanned next map.
+     */
+    fun exitEligible(state: MaskState, via: ClusterSeam): Boolean =
+        via == exitSeam && state.currentOrigin == "E3M2" &&
+            state.entered("E3M2")
+
+    /** Bake gates for this cluster as planned. Empty = may bake
+     *  (span gate inert while extents are unmeasured, see above).
+     *  Hard-break guards name all three episodes' secret/boss
+     *  pairs: E3M9/E3M8 join the E1/E2 pairs the earlier
+     *  clusters pass, so a spec smuggling any of them in denies. */
+    fun validate(): List<String> = ClusterPlan.validate(
+        origins = origins, linedefs = LINEDEFS,
+        shelfSpanX = SHELF_SPAN_X, shelfSpanY = SHELF_SPAN_Y,
+        seams = seams,
+        secretMaps = setOf("E1M9", "E2M9", "E3M9"),
+        bossExitMaps = setOf("E1M8", "E2M8", "E3M8"),
+    )
+}
+
 /** Bake gates for a cluster plan. Empty result = plan may be baked. */
 object ClusterPlan {
     const val MAX_CLUSTER_LINEDEFS = 10_000 // assumed cap, pending BLOCKMAP measurement
