@@ -142,40 +142,48 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R18 (18–20 Dec 2026) — current state
-Eighteen swarm rounds on draft PR #11; R18 base `b0b872b`
-(R17 QA head) integrates lane01 seam-caller on Glenn's
-go-ahead naming the flagged step: new pure `SeamCaller.kt`
-fail-closed routing + `GameShell` cluster binding with
-cluster-exit advance exactly once (`AlreadyAdvanced` on a
-repeated exit; secret exit E1M3→E1M9→E1M4) + `EngineHost`
-`startCampaignEntry` menu/touch routing to
-`startStitchCluster` (falls closed to single-map) +
-cluster-save load routing, SNSV v15 untouched, + 7 tests,
-suite 649 → 656. Seam menu/campaign caller is now
-**WIRED**; only the Op1 opening cluster (E1M1–E1M3) routes
-— after its exit the next map starts single until a future
-round prepares E1M4+E1M5. Real-pack graft/menu acceptance
-and device remain **UNTESTED** (laptop bake must report
-GRAFTED vs fallback + reasons; no BLU B160V / Moto G run).
-R18 lane02 docs was flag-excluded untouched (clone wrong
-base); docs/QA done by integrator. R17: seam-host wiring
-(`SeamHost` graft fail-closed / host-driven fallback).
-R16 was docs/QA truth only (full rollback = both R16
-commits). Python bake verifier
-(`scripts/megadoom_catalog.py`) duplicate-key last-wins
-follow-up still open (fail-closed: device stricter than
-bake). R15: catalog unicode-escaped duplicate envelope keys
-reject in any spelling. R14: renderer audit + seam corridor
-graft (642/642); R13: renderer audit + MegaDooM catalog
-strict parse (632/632); R12: stitch physical lump bake.
-JVM suite **656/656**, Python **111/111** (corpus-oracle
-58 + QA 43 + scripts 10, CI `python-tools` derivation), E1M1 anchor
-`5eefbb22…` tic 1244 replay match, D5 FULL **10823 parked**, corpus
-**0/8 — demo-sync NOT claimed**, production_sources 65 derived via
-`review_packet.py counts` (@Test 649 → 656). Device **UNTESTED**: laptop Freedoom bake →
-signed personal release → BLU B160V, then Moto G 2025 acceptance
-still owed; CI `android-compile` is compile evidence only.
+## Swarm rounds R1–R19 (18–20 Dec 2026) — current state
+Nineteen swarm rounds on draft PR #11; R19 base `2b5fbf0`
+(R18 QA head) integrates lane01 cluster: E1M4+E1M5 cluster
+preparation/routing — `SeamCaller.campaignClusterSpecs`
+(opening E1M1+E1M2+E1M3 + rejoin E1M4+E1M5; E1M9 secret
+singleton excluded, returns to E1M4 where the rejoin
+routes), `routeStartPrepared` exact-consecutive fail-closed,
+continuation position authoritative (E1M4 fallback never
+E1M1); `EngineHost.seamHosts` per-spec sessions,
+`prepareCampaignClusters` both clusters independently
+fail-closed at pack install, `startCampaignEntry` routes
+E1M1 or E1M4, `enterSeamNext` builds the rejoin lump on
+cluster-first-origin arrival (denial → single E1M4, both
+failing restores READY seam, `enterNext()` exactly once),
+cluster-save load resolves either lump, SNSV untouched,
++ 10 tests, suite 656 → 666. R18: seam menu/campaign caller
+WIRED (opening cluster). Real-pack graft/menu acceptance
+(incl. OP1-E1M4-E1M5 graft/fallback, boot cost ×2,
+mid-rejoin save/load) and device remain **UNTESTED** (laptop
+bake must report GRAFTED vs fallback + reasons per cluster;
+no BLU B160V / Moto G run). R19 lane02 latch fix was
+flag-excluded untouched (flag
+`call_01a293018810776db3e933ee5217f9c5`; resume needs
+Glenn's go-ahead naming that call); docs/QA done by
+integrator. R17: seam-host wiring (`SeamHost` graft
+fail-closed / host-driven fallback). R16 was docs/QA truth
+only (full rollback = both R16 commits). Python bake
+verifier (`scripts/megadoom_catalog.py`) duplicate-key
+last-wins follow-up still open (fail-closed: device
+stricter than bake). R15: catalog unicode-escaped duplicate
+envelope keys reject in any spelling. R14: renderer audit +
+seam corridor graft (642/642); R13: renderer audit +
+MegaDooM catalog strict parse (632/632); R12: stitch
+physical lump bake. JVM suite **666/666**, Python
+**111/111** (corpus-oracle 58 + QA 43 + scripts 10, CI
+`python-tools` derivation), E1M1 anchor `5eefbb22…` tic 1244
+replay match, D5 FULL **10823 parked**, corpus **0/8 —
+demo-sync NOT claimed**, production_sources 65 derived via
+`review_packet.py counts` (@Test 656 → 666). Device
+**UNTESTED**: laptop Freedoom bake → signed personal release
+→ BLU B160V, then Moto G 2025 acceptance still owed; CI
+`android-compile` is compile evidence only.
 
 Round history (dated STATUS/QA records are the evidence; do not
 rewrite them): R6 suite 537/537 (MegaDooM lane + Swarm B); **R7
@@ -189,7 +197,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18}.json`
+`docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
