@@ -244,6 +244,33 @@ object StitchBake {
     )
 
     /**
+     * Op2 second unit (Round 23 lane 02): E2M1+E2M2+E2M3+E2M4
+     * graft, entered by the virtual bridge airlock E1M8->E2M1
+     * (the same seam object the E1M8 boss singleton exits
+     * through) and exited by the virtual chapter break
+     * E2M4->E2M5 into Op3 ([E2M1E2M4Cluster] plan). E2M5 is the
+     * secret host singleton and E2M9 the secret map / E2M8 the
+     * boss singleton: none is co-resident, grafted, or previewed
+     * -- none has a cluster spec here and each starts as the
+     * single map; only the hard-break guards name the secret /
+     * boss maps (both episodes' pairs, exactly as
+     * [E2M1E2M4Cluster.validate] passes them), so a spec that
+     * tried to smuggle any of them in would deny at bake.
+     * Internal origins' authored exit lines (incl. any secret
+     * exit in E2M3) go inert as seam triggers at bake; only the
+     * final origin E2M4's exit lines stay live, and E2M4 has no
+     * secret-exit target in the campaign table, so the cluster
+     * exit advances to single-map E2M5 either way.
+     */
+    fun op2E2M1E2M4Spec(): StitchClusterSpec = StitchClusterSpec(
+        name = "OP2-E2M1-E2M4",
+        origins = E2M1E2M4Cluster.origins,
+        seams = E2M1E2M4Cluster.seams,
+        secretMaps = setOf("E1M9", "E2M9"),
+        bossExitMaps = setOf("E1M8", "E2M8"),
+    )
+
+    /**
      * Bake all of Op1 as its three units, in route order. The
      * aggregate [Op1StitchPlan] gate runs first; if it fails, every
      * unit is denied with those reasons and nothing is baked.

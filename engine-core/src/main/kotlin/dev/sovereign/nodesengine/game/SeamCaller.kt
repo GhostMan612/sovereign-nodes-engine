@@ -4,7 +4,9 @@ package dev.sovereign.nodesengine.game
  * Menu/campaign seam caller (UltraDooM Round 18, lane 01; Round 19
  * lane 01 extends preparation/routing to the E1M4+E1M5 rejoin
  * cluster; Round 21 lane 01 to the E1M6+E1M7 cluster, with E1M8
- * kept a boss singleton): the routing decision between the
+ * kept a boss singleton; Round 23 lane 02 to the E2M1-E2M4
+ * cluster, with E2M5/E2M9/E2M8 kept singletons): the routing
+ * decision between the
  * prepared stitched
  * clusters ([SeamHostSession], Round 17) and the existing
  * single-map start, plus the campaign position a cluster exit
@@ -64,21 +66,26 @@ object SeamCaller {
 
     /**
      * Every campaign cluster the host prepares at pack install, in
-     * route order (Round 19; E1M6+E1M7 added Round 21): the Op1
-     * opening E1M1+E1M2+E1M3, the rejoin E1M4+E1M5, and the Op2
-     * E1M6+E1M7 graft. The two hard-break singletons are
-     * deliberately absent: E1M9 is entered by secret exit as a
-     * single map and returns to E1M4, where the rejoin cluster
-     * then routes, and E1M8 is the boss singleton entered by the
-     * virtual boss-exit break from E1M7 as a single map -- neither
-     * is ever walked into as a corridor or co-resident with a
-     * cluster. Each spec prepares independently fail-closed; one
-     * denied cluster never unprepares the others.
+     * route order (Round 19; E1M6+E1M7 added Round 21;
+     * E2M1-E2M4 added Round 23): the Op1 opening
+     * E1M1+E1M2+E1M3, the rejoin E1M4+E1M5, and the Op2
+     * E1M6+E1M7 and E2M1+E2M2+E2M3+E2M4 grafts. The hard-break
+     * singletons are deliberately absent: E1M9 is entered by
+     * secret exit as a single map and returns to E1M4, where the
+     * rejoin cluster then routes; E1M8 is the boss singleton
+     * entered by the virtual boss-exit break from E1M7 as a
+     * single map, and its bridge exit lands on E2M1, where the
+     * E2M1-E2M4 cluster then routes; E2M5 (secret host), E2M9
+     * (secret), and E2M8 (boss) likewise start as single maps --
+     * none is ever walked into as a corridor or co-resident with
+     * a cluster. Each spec prepares independently fail-closed;
+     * one denied cluster never unprepares the others.
      */
     fun campaignClusterSpecs(): List<StitchClusterSpec> = listOf(
         StitchBake.op1OpeningSpec(),
         StitchBake.op1RejoinSpec(),
         StitchBake.op2E1M6E1M7Spec(),
+        StitchBake.op2E2M1E2M4Spec(),
     )
 
     /**
@@ -130,9 +137,10 @@ object SeamCaller {
      * (campaign start position) honours the manifest: stitch only
      * the cluster the manifest starts in. A continuation position
      * (E1M4 after the opening cluster or the E1M9 secret return,
-     * E1M6 after the rejoin cluster) is authoritative campaign
-     * state -- the manifest entry map must not drag it back to
-     * E1M1 or block the rejoin / E1M6+E1M7 stitch.
+     * E1M6 after the rejoin cluster, E2M1 after the E1M8 bridge)
+     * is authoritative campaign state -- the manifest entry map
+     * must not drag it back to E1M1 or block the rejoin /
+     * E1M6+E1M7 / E2M1-E2M4 stitch.
      */
     fun mayStitchEntry(
         position: CampaignPosition,
@@ -149,8 +157,9 @@ object SeamCaller {
      * Single-map fallback for a campaign/menu entry: the manifest
      * entry map only for a fresh entry that declares one,
      * otherwise the campaign position's own map -- an unprepared
-     * or denied E1M4+E1M5 cluster falls back to E1M4 single and
-     * E1M6+E1M7 to E1M6 single, never back to the manifest's E1M1.
+     * or denied E1M4+E1M5 cluster falls back to E1M4 single,
+     * E1M6+E1M7 to E1M6 single, and E2M1-E2M4 to E2M1 single,
+     * never back to the manifest's E1M1.
      */
     fun entrySingleMap(
         position: CampaignPosition,
