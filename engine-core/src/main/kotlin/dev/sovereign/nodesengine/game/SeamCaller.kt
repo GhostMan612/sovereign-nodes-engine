@@ -1,0 +1,99 @@
+package dev.sovereign.nodesengine.game
+
+/**
+ * Menu/campaign seam caller (UltraDooM Round 18, lane 01): the
+ * routing decision between the prepared stitched cluster
+ * ([SeamHostSession], Round 17) and the existing single-map start,
+ * plus the campaign position a cluster exit advances from.
+ *
+ * Defaults (Phoenix-chosen under Glenn's "you choose"): a campaign
+ * entry whose position is the first origin of a prepared cluster
+ * routes through the stitch; anything else -- no prepared cluster,
+ * a branch position, origins that are not the consecutive campaign
+ * maps starting here -- fails closed to the single-map start, so
+ * play is never blocked by the seam layer. A cluster exit advances
+ * the campaign from the cluster's FINAL origin (the internal exits
+ * were inert seam triggers; only the final origin's exit lines are
+ * live), through the existing [CampaignAdvance] path: normal exit
+ * lands on the map after the cluster, secret exit on the secret
+ * target of the final origin (E1M3 -> E1M9), finale-ending cluster
+ * crosses the chapter boundary with its usual carryover toll.
+ *
+ * Pure decision logic over [CampaignPosition]; no playsim, save, or
+ * host state is touched here. Exactly-once advance is the shell's
+ * latch (GameStateMachine.onLevelComplete); this object only says
+ * where an exit advances FROM.
+ */
+object SeamCaller {
+
+    sealed interface StartRoute {
+        /** Start the prepared stitched cluster lump. */
+        data class Stitch(val origins: List<String>) : StartRoute
+
+        /** Existing single-map start; [reason] is for status/log. */
+        data class SingleMap(val mapName: String, val reason: String) : StartRoute
+    }
+
+    /**
+     * Route a campaign/menu entry at [position]. [preparedOrigins]
+     * is the prepared seam-host session's spec origins, or null
+     * when no cluster is prepared (pack without the maps, bake
+     * denied): single-map, never an error.
+     */
+    fun routeStart(
+        position: CampaignPosition,
+        preparedOrigins: List<String>?,
+    ): StartRoute {
+        val single = position.mapLumpName()
+        if (preparedOrigins.isNullOrEmpty()) {
+            return StartRoute.SingleMap(single, "no stitch cluster prepared")
+        }
+        if (!isConsecutiveCluster(position, preparedOrigins)) {
+            return StartRoute.SingleMap(
+                single,
+                "prepared cluster ${preparedOrigins.first()}.." +
+                    "${preparedOrigins.last()} does not start at $single",
+            )
+        }
+        return StartRoute.Stitch(preparedOrigins)
+    }
+
+    /**
+     * True iff [origins] are exactly the consecutive campaign maps
+     * starting at [position], all inside the normal (non-secret)
+     * span of the chapter. A cluster reaching past the finale into
+     * the secret map (E1M8+E1M9 shape) is refused: the secret map
+     * is entered by secret exit, never walked into as a corridor.
+     * Branch positions never stitch (branch lumps are host-loaded
+     * single maps).
+     */
+    fun isConsecutiveCluster(
+        position: CampaignPosition,
+        origins: List<String>,
+    ): Boolean {
+        if (position.branch != null || origins.isEmpty()) return false
+        if (origins.distinct().size != origins.size) return false
+        val finalIndex = position.mapIndex + origins.size - 1
+        if (finalIndex > position.normalFinaleIndex) return false
+        return origins.indices.all { i ->
+            origins[i] == CampaignMaps.mapName(
+                position.chapter.id, position.mapIndex + i,
+            )
+        }
+    }
+
+    /**
+     * The position a cluster exit advances from: [position] rebased
+     * to the cluster's final origin, trophies/branches/NG+ intact.
+     * Null when [origins] is not a consecutive cluster at
+     * [position] -- the caller then advances from [position]
+     * itself (legacy single-step), never guessing a rebase.
+     */
+    fun clusterExitPosition(
+        position: CampaignPosition,
+        origins: List<String>,
+    ): CampaignPosition? {
+        if (!isConsecutiveCluster(position, origins)) return null
+        return position.copy(mapIndex = position.mapIndex + origins.size - 1)
+    }
+}

@@ -41,6 +41,7 @@ import dev.sovereign.nodesengine.game.PlayerCarryover
 import dev.sovereign.nodesengine.game.ProductionSaveLoad
 import dev.sovereign.nodesengine.game.SaveCodec
 import dev.sovereign.nodesengine.game.SaveGame
+import dev.sovereign.nodesengine.game.SeamCaller
 import dev.sovereign.nodesengine.game.SeamHost
 import dev.sovereign.nodesengine.game.SeamHostEvent
 import dev.sovereign.nodesengine.game.SeamHostMode
@@ -314,6 +315,7 @@ class EngineHost(
         seam = null
         seamHost = null
         seamCheckpointOrigin = null
+        shell.endCluster()
         automap.stitch = null
         lastRegistries = null
         arenaTrials = emptyMap()
@@ -481,17 +483,49 @@ class EngineHost(
             is ProductionSaveLoad.Result.Err -> return "Load error: ${r.error}"
             is ProductionSaveLoad.Result.Ok -> r.prepared
         }
-        val candidate = buildSimulator(
-            save.mapName, save.seed,
-            config = save.config.copy(demo = shell.config.demo),
-            position = save.position,
-            carryover = prepared.carryover,
-        ) ?: return status
+        // Cluster save (Round 18): the save's map is the merged
+        // lump name, which no WAD directory carries; rebuild from
+        // the prepared seam-host lump instead. SNSV format is
+        // untouched (v15): mapName + first-origin position are
+        // already the routing key. No prepared cluster (different
+        // pack) fails closed through the single-map path below.
+        val clusterSession = seamHost?.takeIf {
+            it.baked.map.name == save.mapName
+        }
+        val candidate = if (clusterSession != null) {
+            buildSimulatorForMap(
+                clusterSession.baked.map,
+                clusterSession.baked.spec.origins.first(),
+                save.seed,
+                save.config.copy(demo = shell.config.demo),
+                save.position,
+                prepared.carryover,
+            )
+        } else {
+            buildSimulator(
+                save.mapName, save.seed,
+                config = save.config.copy(demo = shell.config.demo),
+                position = save.position,
+                carryover = prepared.carryover,
+            )
+        } ?: return status
         SaveCodec.apply(save, candidate.simulator)?.let {
             return "Load error: $it"
         }
         ProductionSaveLoad.commit(shell, prepared)
         commitSimulator(candidate)
+        // Rebind the cluster only if the restored position is its
+        // first origin (mid-cluster save); an intermission save
+        // taken after the cluster exit stays unbound, its boundary
+        // already consumed and carried by the seam transit.
+        if (clusterSession == null ||
+            !shell.beginCluster(
+                clusterSession.baked.spec.origins,
+                clusterSession.baked.map.name,
+            )
+        ) {
+            shell.endCluster()
+        }
         seam = prepared.seam
         refreshSlotLabels()
         status = prepared.seam?.let { "Loaded seam ${it.fromMap} -> ${it.toMap}" }
@@ -540,11 +574,12 @@ class EngineHost(
             onMenuAction(MenuAction.CONFIRM)
             return true
         }
+        val beforeTap = shell.phase
         val handled = shell.onTouchTap((nx * 320).toInt(), (ny * 200).toInt())
         drainShellEvents()
-        if (shell.phase == GamePhase.PLAYING && sim == null) {
-            startMap(packManifest?.map ?: shell.position.mapLumpName(),
-                packManifest?.seed ?: 1)
+        if (shell.phase == GamePhase.PLAYING &&
+            (sim == null || beforeTap == GamePhase.SKILL_SELECT)) {
+            startCampaignEntry()
         }
         return handled
     }
@@ -674,11 +709,14 @@ class EngineHost(
     }
 
     /**
-     * Start playing the prepared stitched cluster lump itself
-     * (explicit host entry; campaign/menu flow still starts single
-     * maps). Attaches the seam automap binding, drops any virtual
-     * seam transit, and observes the spawn position. Real-pack /
-     * device acceptance of this path is UNTESTED (Round 17).
+     * Start playing the prepared stitched cluster lump itself.
+     * Campaign/menu entry routes here via [startCampaignEntry]
+     * when the position is the cluster's first origin (Round 18);
+     * explicit host entry remains. Attaches the seam automap
+     * binding, drops any virtual seam transit, binds the shell
+     * cluster (exit advance rebases to the final origin), and
+     * observes the spawn position. Real-pack / device acceptance
+     * of this path is UNTESTED.
      */
     fun startStitchCluster(seed: Int = 1): Boolean {
         val session = seamHost ?: run {
@@ -692,6 +730,11 @@ class EngineHost(
         ) ?: return false
         commitSimulator(built)
         seam = null
+        // Bind for cluster-exit advance; refuses (legacy
+        // single-step exit) when the campaign position is not the
+        // cluster's first origin -- explicit entry outside the
+        // campaign never silently rewrites the position.
+        shell.beginCluster(session.baked.spec.origins, session.baked.map.name)
         applySeamHostEvents(
             built.simulator,
             session.onPlayerAt(
@@ -783,12 +826,36 @@ class EngineHost(
         status = "Playing ${built.mapName}"
     }
 
+    /**
+     * Campaign/menu entry (Round 18 seam caller): when a stitch
+     * cluster is prepared and the campaign position is its first
+     * origin, start the cluster lump; otherwise -- not prepared,
+     * wrong position, cluster build denied -- fall closed to the
+     * existing single-map start. The seam layer never blocks play.
+     */
+    fun startCampaignEntry(): Boolean {
+        val seed = packManifest?.seed ?: 1
+        val single = packManifest?.map ?: shell.position.mapLumpName()
+        val route = SeamCaller.routeStart(
+            shell.position, seamHost?.baked?.spec?.origins,
+        )
+        if (route is SeamCaller.StartRoute.Stitch &&
+            (packManifest?.map == null ||
+                packManifest?.map == route.origins.first()) &&
+            startStitchCluster(seed)
+        ) {
+            return true
+        }
+        return startMap(single, seed)
+    }
+
     fun startMap(mapName: String, seed: Int = 1): Boolean {
         val built = buildSimulator(
             mapName, seed, shell.config, shell.position, shell.carryover,
             directorCarryIn = shell.directorCarryIn)
             ?: return false
         commitSimulator(built)
+        shell.endCluster()
         // A direct map start is not a seam entry: any pending
         // transit belongs to the previous boundary and is dropped
         // only once the new map is actually running.
@@ -826,6 +893,9 @@ class EngineHost(
         val fromMap = simulator.map.name
         val exitHash = simulator.stateHash()
         val result = shell.onLevelComplete(simulator)
+        // Repeated cluster-exit event: boundary already advanced
+        // and tolled exactly once; leave seam/carryover untouched.
+        if (result is AdvanceResult.AlreadyAdvanced) return
         seam = null
         // Simulator construction truth, not possibly-reconfigured
         // shell config: capture() normalizes the save to sim
@@ -875,6 +945,7 @@ class EngineHost(
         }
         commitSimulator(built)
         seam = null
+        shell.endCluster()
         return true
     }
 
@@ -991,9 +1062,9 @@ class EngineHost(
         if (before == GamePhase.ATTRACT) { attract = null; sim = null }
         shell.onAction(action)
         drainShellEvents()
-        if (before != GamePhase.PLAYING && shell.phase == GamePhase.PLAYING && sim == null) {
-            startMap(packManifest?.map ?: shell.position.mapLumpName(),
-                packManifest?.seed ?: 1)
+        if (before != GamePhase.PLAYING && shell.phase == GamePhase.PLAYING &&
+            (sim == null || before == GamePhase.SKILL_SELECT)) {
+            startCampaignEntry()
         }
         if (shell.phase == GamePhase.PLAYING &&
             (before == GamePhase.INTERMISSION || before == GamePhase.FINALE)) {

@@ -142,6 +142,24 @@ class GameStateMachine(
      *  recorded value, exactly like [carryover]. */
     var directorCarryIn: Int = 0
         private set
+    /** Stitched cluster currently being played (Round 18 seam
+     *  caller): origins in shelf order, bound by the host via
+     *  [beginCluster] only after the cluster lump is actually
+     *  running. While set, [position] still names the FIRST origin
+     *  (save headers, chapter select, and the seam checkpoint all
+     *  keep reading one record); the exit advance rebases to the
+     *  final origin exactly once. Null = single-map play. */
+    var activeClusterOrigins: List<String>? = null
+        private set
+    /** Merged lump name of the active/last cluster; the identity a
+     *  repeated exit event is recognised by. */
+    private var clusterLumpName: String? = null
+    /** Cluster-exit latch: set when the cluster boundary advanced,
+     *  so a repeated exit event from the same lump returns
+     *  [AdvanceResult.AlreadyAdvanced] instead of advancing the
+     *  campaign a second time. Cleared by [beginCluster],
+     *  [endCluster], new game, and save restore. */
+    private var clusterExitConsumed: Boolean = false
     private var phaseBeforePause: GamePhase = GamePhase.PLAYING
     private var attractTics: Int = 0
     /** DEMOLOOP attract sequence (M9); null = placeholder attract. */
@@ -285,6 +303,7 @@ class GameStateMachine(
                     settings = config.settings,
                 )
                 directorCarryIn = 0 // new game: Hell does not remember
+                endCluster() // host rebinds if the entry routes stitch
                 phase = GamePhase.PLAYING
             }
             GamePhase.PLAYING -> when (action) {
@@ -399,14 +418,54 @@ class GameStateMachine(
     }
 
     /**
+     * Bind the running simulator's lump as the active stitched
+     * cluster (host calls after a successful stitch start or a
+     * cluster-save load). Refuses -- and binds nothing -- unless
+     * [origins] are the consecutive campaign maps starting at
+     * [position] ([SeamCaller.isConsecutiveCluster]); an explicit
+     * stitch start outside the campaign position therefore plays
+     * the lump but exits with the legacy single-step advance.
+     */
+    fun beginCluster(origins: List<String>, lumpName: String): Boolean {
+        if (!SeamCaller.isConsecutiveCluster(position, origins)) return false
+        activeClusterOrigins = origins
+        clusterLumpName = lumpName
+        clusterExitConsumed = false
+        return true
+    }
+
+    /** Single-map play resumes (host map start / load / attract):
+     *  drop any cluster binding and its exit latch. */
+    fun endCluster() {
+        activeClusterOrigins = null
+        clusterLumpName = null
+        clusterExitConsumed = false
+    }
+
+    /**
      * Level exited in the simulator: record intermission, advance the
      * campaign, compute carryover for the next map. Returns the advance
      * result; host loads position.mapLumpName() and applies [carryover].
+     *
+     * Cluster exit (Round 18): while a stitched cluster is active the
+     * advance runs from the cluster's final origin, so the campaign
+     * lands on the map AFTER the cluster (secret exit: the final
+     * origin's secret target) instead of replaying origin two. The
+     * boundary advances exactly once: a repeated exit event from the
+     * same lump returns [AdvanceResult.AlreadyAdvanced] and changes
+     * nothing -- no second advance, toll, or carry recompute.
      */
     fun onLevelComplete(sim: Simulator): AdvanceResult {
-        lastIntermission = IntermissionStats.from(sim, position.mapLumpName())
+        if (clusterExitConsumed && sim.map.name == clusterLumpName) {
+            return AdvanceResult.AlreadyAdvanced
+        }
+        val cluster = activeClusterOrigins
+        val exitPosition = cluster?.let {
+            SeamCaller.clusterExitPosition(position, it)
+        } ?: position
+        lastIntermission = IntermissionStats.from(sim, exitPosition.mapLumpName())
         // UMAPINFO partime overrides the par table (M9).
-        umapInfo?.mapNamed(position.mapLumpName())?.parTimeSeconds?.let { par ->
+        umapInfo?.mapNamed(exitPosition.mapLumpName())?.parTimeSeconds?.let { par ->
             lastIntermission = lastIntermission?.copy(
                 parTics = par * Simulator.TICS_PER_SECOND)
         }
@@ -421,7 +480,12 @@ class GameStateMachine(
             position = position.copy(
                 trophies = position.trophies + sim.directorTrophyNames)
         }
-        val result = CampaignAdvance.advance(position, sim.secretExit)
+        // Re-derive from the trophy-merged position so the rebase
+        // carries trophies/branch state into the advance.
+        val advanceFrom = cluster?.let {
+            SeamCaller.clusterExitPosition(position, it)
+        } ?: position
+        val result = CampaignAdvance.advance(advanceFrom, sim.secretExit)
         // Carry consumption wiring (lane07): the exit ledger's
         // capped carry becomes the next map's recorded carry-in.
         // Inert maps fed no MAP_EXIT, so this is zero for them.
@@ -453,6 +517,16 @@ class GameStateMachine(
                 directorCarryIn = 0 // no next map; NG+ starts clean
                 phase = GamePhase.INTERMISSION
             }
+            // Unreachable: CampaignAdvance never returns this; the
+            // latch above is its only producer.
+            AdvanceResult.AlreadyAdvanced -> Unit
+        }
+        if (cluster != null) {
+            // Boundary consumed: unbind the cluster, keep the lump
+            // identity + latch so a repeated exit event from the
+            // same lump is recognised until the next map binds.
+            activeClusterOrigins = null
+            clusterExitConsumed = true
         }
         return result
     }
@@ -527,6 +601,9 @@ class GameStateMachine(
         this.directorCarryIn =
             dev.sovereign.nodesengine.core.DirectorFairness
                 .carryInPoints(directorCarryIn)
+        // A restored save is single-map until the host proves the
+        // save's lump is the prepared cluster and rebinds it.
+        endCluster()
         this.phase = phase
     }
 

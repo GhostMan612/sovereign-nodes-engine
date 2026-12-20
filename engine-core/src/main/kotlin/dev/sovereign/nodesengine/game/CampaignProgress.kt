@@ -183,6 +183,11 @@ sealed interface AdvanceResult {
     data class EnterBranch(val position: CampaignPosition) : AdvanceResult
     data class ReturnFromBranch(val position: CampaignPosition) : AdvanceResult
     data object CampaignComplete : AdvanceResult
+
+    /** Repeated exit event for a boundary already advanced past
+     *  (cluster-exit idempotency, Round 18): no position, carryover,
+     *  or phase change; the host must not re-toll or re-enter. */
+    data object AlreadyAdvanced : AdvanceResult
 }
 
 object CampaignAdvance {
