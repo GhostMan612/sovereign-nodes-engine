@@ -1,0 +1,50 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "04ab2cb29c6e21749fff681273fb85218feb8025",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R15; python verifier last-wins follow-up still open (fail-closed direction)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Lane01 latch patch integrated (R19 lane02 latch fix landed under Glenn go-ahead despite flag call_01a293793a7e72bfb8495490f1701847): EngineHost.startStitchCluster checks beginCluster Boolean and endCluster() on refusal mirroring other three call sites; GameShell.beginCluster refusal fail-closed drops stale binding/exit latch; +1 regression test refused re-begin during intermission clears stale latch E1M4->E1M5 legacy single-step; SNSV untouched",
+    "Explicit entry outside campaign position still plays lump, exits legacy single-step, position never silently rewritten; real-pack/device UNTESTED"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance + laptop real-pack bake both-cluster GRAFTED vs fallback report (incl. OP1-E1M4-E1M5 graft, boot cost x2, mid-rejoin save/load, explicit startStitchCluster during intermission on real pack)",
+    "Python catalog verifier duplicate hardening (object_pairs_hook) follow-up"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "flag_note": "Glenn go-ahead despite flag call_01a293793a7e72bfb8495490f1701847 authorized latch inventory/read/implement/test/integrate/reviewer/Drive/git/CI/prune Round 20; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "fe64ecf198957334756faefab79cc0b11a41eda7",
+  "lanes_integrated": [
+    "lane01-latch"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added",
+  "pr": 11,
+  "production_sources": 65,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert fe64ecf198957334756faefab79cc0b11a41eda7 plus R20 docs/QA commit",
+  "run": "swarm-r20-integration",
+  "status": "pass",
+  "suite": "667/667",
+  "suite_base": "666/666",
+  "suite_first_run": "667/667 integrator manual kotlinc/JUnit run in shared clone (595 core + 34 vanilla + 8 ext + 30 tools-wad); EngineHost JVM typecheck with AudioTrackSink stub exit 0; counts derived review_packet.py counts base 04ab2cb -> head fe64ecf @Test 666->667 production_sources 65->65; anchor unchanged no playsim/sim/renderer/save diff"
+}
