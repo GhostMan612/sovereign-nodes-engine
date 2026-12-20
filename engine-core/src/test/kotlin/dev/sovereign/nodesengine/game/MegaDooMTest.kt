@@ -194,6 +194,64 @@ class MegaDooMTest {
         }
     }
 
+    @Test fun `catalog manifest rejects ambiguous envelope shapes`() {
+        val good = catalogJson()
+        val bad = listOf(
+            // Trailing/prefix data: the old regex scan ignored
+            // both; the bake verifier's json.load rejects both.
+            "$good garbage",
+            "$good{}",
+            "garbage $good",
+            // Duplicate envelope keys: first-wins on device vs
+            // last-wins at bake verify could boot a pack set
+            // other than the one that was verified.
+            good.replace("\"version\":1", "\"version\":1,\"version\":2"),
+            good.replace("\"version\":1", "\"version\":2,\"version\":1"),
+            good.replace("\"catalog\":\"megadoom\"",
+                "\"catalog\":\"other\",\"catalog\":\"megadoom\""),
+            good.dropLast(1) + ",\"packs\":[]}",
+            good.replace("\"packs\":[", "\"packs\":[],\"packs\":["),
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"baked-megawad\",\"id\":\"other-pack\""),
+            good.replace("\"title\":\"BAKED MEGAWAD\"",
+                "\"title\":\"BAKED MEGAWAD\",\"title\":\"OTHER\""),
+            good.replaceFirst("\"manifest\":",
+                "\"manifest\":{},\"manifest\":"),
+            // Unknown keys, incl. BYO-flavoured path fields, are
+            // never silently carried at either level.
+            good.dropLast(1) + ",\"path\":\"/sdcard/x.wad\"}",
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"baked-megawad\",\"path\":\"/sdcard/x.wad\""),
+            // Invalid JSON the regex scan tolerated.
+            good.replace("\"version\":1,", "\"version\":1"),
+            good.replaceFirst("{", "{,"),
+        )
+        for (json in bad) {
+            assertTrue(MegaDooMCatalogManifest.parse(json)
+                is MegaDooMCatalog.Result.Err, "must reject: ${json.take(60)}")
+        }
+    }
+
+    @Test fun `catalog manifest accepts pretty printed and reordered keys`() {
+        val good = catalogJson()
+        // Bake writes json.dump(indent=2): whitespace is not shape.
+        val pretty = good.replace(",", ",\n  ")
+        val r = MegaDooMCatalogManifest.parse(pretty)
+        assertTrue(r is MegaDooMCatalog.Result.Ok, "pretty: $r")
+        assertEquals(listOf("ultradoom-campaign", "baked-megawad"),
+            (r as MegaDooMCatalog.Result.Ok).catalog.packs.map { it.id })
+        // Key order is JSON, not bake order, at both levels.
+        val campaignJson = manifestJson("ultradoom-campaign",
+            listOf(Triple("00-iwad.wad", "iwad", SyntheticMapWad.room())))
+        val reordered = "{\"version\":1,\"packs\":[{\"manifest\":" +
+            "$campaignJson,\"title\":\"ULTRADOOM CAMPAIGN\"," +
+            "\"id\":\"ultradoom-campaign\"}],\"catalog\":\"megadoom\"}"
+        val r2 = MegaDooMCatalogManifest.parse(reordered)
+        assertTrue(r2 is MegaDooMCatalog.Result.Ok, "reordered: $r2")
+        assertEquals("ultradoom-campaign",
+            (r2 as MegaDooMCatalog.Result.Ok).catalog.default.id)
+    }
+
     @Test fun `screen model nav wrap active marker and events`() {
         val screen = MegaDooMScreen(catalog(), "ultradoom-campaign")
         assertEquals(listOf("* ULTRADOOM CAMPAIGN  E1M1  1 WAD",

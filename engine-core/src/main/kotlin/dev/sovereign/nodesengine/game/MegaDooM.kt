@@ -1,5 +1,9 @@
 package dev.sovereign.nodesengine.game
 
+import dev.sovereign.nodesengine.core.Id24Result
+import dev.sovereign.nodesengine.core.JsonParser
+import dev.sovereign.nodesengine.core.JsonValue
+
 /**
  * MegaDooM loader mode (naming locked 14 Dec 2026: UltraDooM =
  * campaign mode, MegaDooM = WAD-loader/megawad mode, one APK).
@@ -167,51 +171,77 @@ object MegaDooMCatalogManifest {
         if (json.length > MegaDooM.MAX_CATALOG_BYTES) {
             return err("${json.length} bytes > cap ${MegaDooM.MAX_CATALOG_BYTES}")
         }
-        val marker = Regex("\"catalog\"\\s*:\\s*\"([^\"]*)\"").find(json)
-            ?.groupValues?.get(1)
+        // Strict JSON envelope (R13): the previous regex scan was
+        // first-key-wins and ignored everything after the packs
+        // list, while the bake verifier (megadoom_catalog.py,
+        // json.load) is last-key-wins and rejects trailing data.
+        // A hand-edited/corrupt catalog could therefore verify as
+        // one pack set and boot as another. Parse the whole
+        // document with the core JSON parser (trailing/prefix
+        // garbage, missing commas, bad escapes all reject), then
+        // schema-check exact key sets; duplicate envelope keys
+        // reject below. No partial catalog, no fallback.
+        val root = when (val r = JsonParser.parse(json)) {
+            is Id24Result.Err -> return err("invalid JSON: ${r.error}")
+            is Id24Result.Ok -> r.value as? JsonValue.Obj
+                ?: return err("root is not an object")
+        }
+        if (root.fields.keys != setOf("catalog", "version", "packs")) {
+            return err("keys ${root.fields.keys} != catalog/version/packs")
+        }
+        val marker = (root.fields["catalog"] as? JsonValue.Str)?.value
         if (marker != "megadoom") return err("bad marker '$marker'")
-        val version = Regex("\"version\"\\s*:\\s*(-?\\d+)").find(json)
-            ?.groupValues?.get(1)?.toIntOrNull()
-        if (version != MegaDooM.CATALOG_VERSION) {
+        val version = (root.fields["version"] as? JsonValue.Num)?.value
+        if (version != MegaDooM.CATALOG_VERSION.toDouble()) {
             return err("unsupported version $version")
         }
-        // Pack entries: objects carrying "id" ... "manifest": {...}.
-        // Brace-match each entry so embedded manifest file objects
-        // ({"name":...}) are never mistaken for pack entries.
-        val entries = ArrayList<String>()
-        var i = json.indexOf("\"packs\"")
-        if (i < 0) return err("no packs")
-        i = json.indexOf('[', i)
-        if (i < 0) return err("packs is not a list")
-        i++
-        while (true) {
-            while (i < json.length && (json[i].isWhitespace() || json[i] == ',')) i++
-            if (i >= json.length) return err("unterminated packs list")
-            if (json[i] == ']') break
-            if (json[i] != '{') return err("pack entry is not an object")
-            val end = matchBrace(json, i) ?: return err("unterminated pack entry")
-            entries += json.substring(i, end + 1)
-            i = end + 1
-            if (entries.size > MegaDooM.MAX_BAKED_PACKS) {
-                return err("${entries.size} packs > cap ${MegaDooM.MAX_BAKED_PACKS}")
+        val entries = (root.fields["packs"] as? JsonValue.Arr)?.items
+            ?: return err("packs is not a list")
+        if (entries.isEmpty()) return err("empty packs list")
+        if (entries.size > MegaDooM.MAX_BAKED_PACKS) {
+            return err("${entries.size} packs > cap ${MegaDooM.MAX_BAKED_PACKS}")
+        }
+        // Duplicate envelope keys: JsonParser is shared with ID24
+        // lumps and resolves duplicates last-wins (as json.load
+        // does); a baked catalog with a repeated catalog/version/
+        // packs/id/title/manifest key is ambiguous bake output,
+        // never a menu. Counting raw key occurrences is exact
+        // here: every string that can survive later validation
+        // (slug id, menu title, map, basename, sha256, role)
+        // forbids '"', so no legitimate value can contain a
+        // quoted-key pattern, and a hostile one fails closed.
+        for ((key, want) in listOf(
+            "catalog" to 1, "version" to 1, "packs" to 1,
+            "id" to entries.size, "title" to entries.size,
+            "manifest" to entries.size,
+        )) {
+            val seen = Regex("\"$key\"\\s*:").findAll(json).count()
+            if (seen != want) {
+                return err("key '$key' occurs $seen times, want $want")
             }
         }
-        if (entries.isEmpty()) return err("empty packs list")
         val packs = ArrayList<BakedPack>()
-        for (entry in entries) {
-            fun field(key: String): String? = Regex(
-                "\"$key\"\\s*:\\s*\"([^\"]*)\"").find(entry)?.groupValues?.get(1)
-            val id = field("id") ?: return err("pack entry without id")
-            val title = field("title") ?: return err("pack '$id' without title")
-            val mStart = entry.indexOf("\"manifest\"")
-            if (mStart < 0) return err("pack '$id' without manifest")
-            val brace = entry.indexOf('{', mStart)
-            if (brace < 0) return err("pack '$id' manifest is not an object")
-            val mEnd = matchBrace(entry, brace)
-                ?: return err("pack '$id' manifest unterminated")
+        for (entryValue in entries) {
+            val entry = entryValue as? JsonValue.Obj
+                ?: return err("pack entry is not an object")
+            if (entry.fields.keys != setOf("id", "title", "manifest")) {
+                return err("pack entry keys ${entry.fields.keys} " +
+                    "!= id/title/manifest")
+            }
+            val id = (entry.fields["id"] as? JsonValue.Str)?.value
+                ?: return err("pack entry without id")
+            val title = (entry.fields["title"] as? JsonValue.Str)?.value
+                ?: return err("pack '$id' without title")
+            val manifestValue = entry.fields["manifest"] as? JsonValue.Obj
+                ?: return err("pack '$id' manifest is not an object")
+            // Re-serialize the parsed manifest for PackManifest:
+            // duplicate keys inside it have already resolved
+            // last-wins, exactly as the bake verifier's json.load
+            // resolved them, instead of the old regex first-wins.
             val manifest = when (val r =
-                PackManifest.parse(entry.substring(brace, mEnd + 1))) {
-                is PackManifest.Result.Err -> return err("pack '$id': ${r.message}")
+                PackManifest.parse(serialize(manifestValue))) {
+                is PackManifest.Result.Err ->
+                    return err("pack '$id': ${r.message}")
                 is PackManifest.Result.Ok -> r.manifest
             }
             packs += BakedPack(id, title, manifest)
@@ -219,27 +249,37 @@ object MegaDooMCatalogManifest {
         return MegaDooMCatalog.create(packs)
     }
 
-    /** Index of the '}' matching the '{' at [start], string-aware;
-     *  null if unterminated. Catalog strings carry no escapes
-     *  (id/title shapes forbid quote and backslash), but a stray
-     *  backslash still cannot desync the scan into accepting. */
-    private fun matchBrace(s: String, start: Int): Int? {
-        var depth = 0
-        var inString = false
-        var i = start
-        while (i < s.length) {
-            val c = s[i]
-            if (inString) {
-                if (c == '\\') i++
-                else if (c == '"') inString = false
-            } else when (c) {
-                '"' -> inString = true
-                '{' -> depth++
-                '}' -> if (--depth == 0) return i
-            }
-            i++
+    /** Compact JSON for a parsed value (manifest hand-off only).
+     *  Integral numbers emit without a fraction so PackManifest's
+     *  integer fields read back exact; strings escape quote,
+     *  backslash and controls. */
+    private fun serialize(value: JsonValue): String = when (value) {
+        is JsonValue.Obj -> value.fields.entries.joinToString(
+            ",", "{", "}") { e ->
+            serialize(JsonValue.Str(e.key)) + ":" + serialize(e.value)
         }
-        return null
+        is JsonValue.Arr -> value.items.joinToString(
+            ",", "[", "]") { serialize(it) }
+        is JsonValue.Str -> buildString {
+            append('"')
+            for (c in value.value) when (c) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c < ' ') append("\\u%04x".format(c.code))
+                    else append(c)
+            }
+            append('"')
+        }
+        is JsonValue.Num ->
+            if (value.value % 1.0 == 0.0 &&
+                value.value in -9.0e15..9.0e15) {
+                value.value.toLong().toString()
+            } else value.value.toString()
+        is JsonValue.Bool -> value.value.toString()
+        JsonValue.Null -> "null"
     }
 }
 

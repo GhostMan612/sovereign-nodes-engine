@@ -392,6 +392,32 @@ object LinedefAudit {
             val openingFloor = maxOf(sec0.floorHeight, sec1.floorHeight)
             val openingCeil = minOf(sec0.ceilingHeight, sec1.ceilingHeight)
             val opening = openingCeil - openingFloor
+            if (opening <= 0) {
+                // Closed two-sided line (shut door, lift face, step
+                // past the ceiling): the renderer draws it as a
+                // solid wall, face = middle texture, falling back
+                // to upper (Renderer closedTexName; door faces
+                // legitimately live on upper with middle="-").
+                // Both absent renders the missing-texture checker,
+                // but every check below is guarded by opening > 0
+                // and MISSING_MIDDLE only covers one-sided lines,
+                // so a textureless closed door audited clean.
+                // Only flag a side a viewer can stand in: the door
+                // sector itself (ceiling == floor) sees no face.
+                for ((sideName, side, own) in listOf(
+                    Triple("front", side0, sec0), Triple("back", side1, sec1),
+                )) {
+                    if (own.ceilingHeight > own.floorHeight &&
+                        !present(side.middleTexture) && !present(side.upperTexture)
+                    ) {
+                        findings += Finding(i, "MISSING_CLOSED_FACE",
+                            "$sideName closed opening (floor $openingFloor ceil $openingCeil), " +
+                                "middle='${side.middleTexture}' upper='${side.upperTexture}' " +
+                                "renders as hole/checker")
+                    }
+                }
+                continue
+            }
             // Intentional barriers: impassable two-sided lines and door
             // lines legitimately carry an opaque middle over an opening
             // (decorative walls, door faces). The bug class is a

@@ -81,6 +81,61 @@ class EyesTest {
     }
 
     @Test
+    fun `audit flags closed two-sided line with no face texture`() {
+        // R13 lane01: a shut door (back sector ceiling == floor,
+        // opening 0) renders as a solid wall whose face is the
+        // middle texture, falling back to upper. Both "-" renders
+        // the missing-texture checker, but every audit check was
+        // guarded by opening > 0 and MISSING_MIDDLE only covered
+        // one-sided lines, so it audited clean.
+        fun closedMap(
+            frontMiddle: String, frontUpper: String,
+            backMiddle: String = "-", backUpper: String = "-",
+            backFloor: Int = 0, backCeil: Int = 0,
+        ): MapData {
+            val sectors = listOf(
+                Sector(0, 128, "FLOOR", "CEIL", 192, 0, 0),
+                Sector(backFloor, backCeil, "FLOOR", "CEIL", 192, 0, 0),
+            )
+            val sidedefs = listOf(
+                Sidedef(0, 0, frontUpper, "-", frontMiddle, 0),
+                Sidedef(0, 0, backUpper, "-", backMiddle, 1),
+            )
+            return MapData(
+                name = "E1M1",
+                things = listOf(Thing(0, 0, 0, 1, 7)),
+                linedefs = listOf(Linedef(0, 1, 4, 1, 0, 0, 1)),
+                sidedefs = sidedefs,
+                vertexes = listOf(Vertex(0, -128), Vertex(0, 128)),
+                segs = emptyList(), subsectors = emptyList(), nodes = emptyList(),
+                sectors = sectors, rejectSize = 0, blockmap = null,
+            )
+        }
+        // Textureless shut door: one finding, front side only — the
+        // door sector itself (ceiling == floor) sees no face.
+        val bare = LinedefAudit.audit(closedMap("-", "-"))
+        assertEquals(1, bare.count { it.kind == "MISSING_CLOSED_FACE" && it.line == 0 },
+            "bare closed door flagged once: $bare")
+        assertTrue(bare.single { it.kind == "MISSING_CLOSED_FACE" }.detail.startsWith("front"),
+            "front side only: $bare")
+        // Door face on upper with middle="-" is the legitimate
+        // authored form; face on middle is equally fine.
+        assertFalse(LinedefAudit.audit(closedMap("-", "DOOR1"))
+            .any { it.kind == "MISSING_CLOSED_FACE" }, "upper door face clean")
+        assertFalse(LinedefAudit.audit(closedMap("DOOR1", "-"))
+            .any { it.kind == "MISSING_CLOSED_FACE" }, "middle door face clean")
+        // Opening < 0 (back floor above front ceiling): both
+        // sectors are standable, both faces render, both flag.
+        val stepped = LinedefAudit.audit(
+            closedMap("-", "-", backFloor = 160, backCeil = 192))
+        assertEquals(2, stepped.count { it.kind == "MISSING_CLOSED_FACE" },
+            "both faces of a past-ceiling step flagged: $stepped")
+        // An open doorway is not a closed face.
+        assertFalse(LinedefAudit.audit(roomMap("-"))
+            .any { it.kind == "MISSING_CLOSED_FACE" }, "open doorway clean")
+    }
+
+    @Test
     fun `stuck detector fires once per cooldown while moving`() {
         val d = StuckDetector(windowTics = 70, minDisplacement = 8.0, cooldownTics = 70)
         var firedAt = -1
