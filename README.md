@@ -142,11 +142,22 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R15 (18–20 Dec 2026) — current state
-Fifteen swarm rounds integrated on draft PR #11; R15 base
-`859277d` + lane01 catalog unicode-escaped duplicate envelope
-keys reject in any spelling (single escaped key parses).
-Lane02 seam flag-stopped + lane03 docs flag-excluded untouched.
+## Swarm rounds R1–R16 (18–20 Dec 2026) — current state
+Sixteen swarm rounds on draft PR #11; R16 base/head `cdb1409`
+(R15 docs head) is docs/QA truth fixes only, no code change,
+suite unchanged 643/643. R16 lane01 seam-host FLAG-STOPPED
+(`call_01a292b1d2a4713b9619f4dcc347c347`) excluded untouched —
+seam corridor host wiring + real-pack acceptance remain
+UNWIRED/UNTESTED (carried R14/R15); resume only on Glenn's
+fresh go-ahead naming that step. R16 lane02: push CI run
+50602545544 Maven Central 429 cleared on plain failed-jobs
+rerun attempt 2 SUCCESS; PR MERGEABLE/CLEAN, 8/8 checks pass
+at `cdb1409`. Python bake verifier (`scripts/megadoom_catalog.py`)
+duplicate-key last-wins follow-up still open (fail-closed:
+device stricter than bake). R15 base `859277d` + lane01 catalog
+unicode-escaped duplicate envelope keys reject in any spelling
+(single escaped key parses); R15 lane02 seam flag-stopped +
+lane03 docs flag-excluded untouched.
 R14: renderer audit (sky both-sides, yOffset coverage,
 translucent 260) + seam corridor graft (suite 642/642);
 R13: renderer audit closed-face + MegaDooM catalog strict
