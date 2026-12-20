@@ -142,13 +142,12 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R12 (18–19 Dec 2026) — current state
+## Swarm rounds R1–R12 (18–20 Dec 2026) — current state
 Twelve swarm rounds integrated on draft PR #11; R12 base `068b202`
 + lane01 stitch physical lump bake (StitchBake, Op1 units).
 Lane02 renderer errored, lane04 megadoom flag-excluded untouched.
 JVM suite **629/629**, Python **111/111** (corpus-oracle
-58 + QA 43 + scripts 10, CI `python-tools` derivation), CI 4/4 on
-the R10 head (parent-reported; recheck on the R11 head), E1M1 anchor
+58 + QA 43 + scripts 10, CI `python-tools` derivation), CI 4/4 on the R12 head, E1M1 anchor
 `5eefbb22…` tic 1244 replay match, D5 FULL **10823 parked**, corpus
 **0/8 — demo-sync NOT claimed**, production_sources derived via
 `review_packet.py counts` (see R11 QA record; @Test 614 → 618). Device **UNTESTED**: laptop Freedoom bake →
