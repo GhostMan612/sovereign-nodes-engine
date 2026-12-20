@@ -142,8 +142,26 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R25 (18–20 Dec 2026) — current state
-Twenty-five swarm rounds on draft PR #11; R25 base `da30d8a`
+## Swarm rounds R1–R26 (18–20 Dec 2026) — current state
+Twenty-six swarm rounds on draft PR #11; R26 base `f95f41f`
+(R25 QA head) integrates lane01 E3 cluster only: sixth
+physical cluster E3M1+E3M2 (`OP3-E3M1-E3M2`; stitch plan ends
+there — no E3M3 census/seam in-repo, E3M3 not grafted, Glenn
+plan change if wanted; E3M8 boss / E3M9 secret guarded
+singletons, no E3 secret leg asserted), 6 clusters route
+order, +13 tests suite 698 → 711 integrator-run, Python
+117/117 integrator-run; integrated under Glenn go-ahead
+despite flags `call_01a294f56e21755eb5505710c971d8e6` +
+`call_01a2950c1689712181e841dadc50b90c`. **R26 lane02
+(secret-exit table) is flag-excluded**: NEW flag
+`call_01a2950f5daa779ca5b229a255778493`; not read/applied/
+pruned — pending Glenn's fresh go-ahead naming that flag.
+Device (Glenn screenshot 20 Dec 2026): current build on
+device, all four shown clusters HOST-DRIVEN FALLBACK —
+GRAFT DENIED; fail-closed fallback proven on device,
+physical graft NOT yet accepted on a real pack, denial-fix
+is the next device lane; R26 head itself device-UNTESTED.
+R25 base `da30d8a`
 (R24 QA head) integrates lane01 E2 span plan-shape + lane02
 device-truth docs: fifth physical cluster E2M6+E2M7
 (`OP3-E2M6-E2M7`, double-rejoin entry, E2M5 secret-host
@@ -243,8 +261,8 @@ failing restores READY seam, `enterNext()` exactly once),
 cluster-save load resolves either lump, SNSV untouched,
 + 10 tests, suite 656 → 666. R18: seam menu/campaign caller
 WIRED (opening cluster). Real-pack graft/menu acceptance
-(incl. five clusters OP1-E1M4-E1M5 + OP2-E1M6-E1M7 +
-OP2-E2M1-E2M4 + OP3-E2M6-E2M7 graft/fallback, boot cost ×5,
+(incl. six clusters OP1-E1M4-E1M5 + OP2-E1M6-E1M7 +
+OP2-E2M1-E2M4 + OP3-E2M6-E2M7 + OP3-E3M1-E3M2 graft/fallback, boot cost ×6,
 mid-cluster save/load, E1M8 boss-death exit, E2M5 host exit) and
 current-head device remain **UNTESTED** (laptop
 bake must report GRAFTED vs fallback + reasons per cluster;
@@ -259,20 +277,26 @@ remain last-wins (fail-closed direction). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **698/698** (integrator-run R25), Python
+physical lump bake. JVM suite **711/711** (integrator-run R26), Python
 **117/117** (corpus-oracle 58 + QA 43 + scripts 16, CI
 `python-tools` derivation), E1M1 anchor `5eefbb22…` tic 1244
 replay match (not re-run R23; no playsim diff), D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
 production_sources 65 derived via
-`review_packet.py counts` (@Test 684 → 698).
+`review_packet.py counts` (@Test 698 → 711).
 Device truth (corrected 20 Dec 2026): an earlier APK
 WAS installed and tested by Glenn — the joystick/button layout
 and the Doomguy-photo start/escape menu were configured
 from that device testing, and the BLU load was slow/choppy
 on 16 Dec 2026 (`docs/phase01/BLU-LOWEND-LAYOUT-PERF.md`).
-Changes since that build, including the current head, are
-device-UNTESTED.
+Glenn screenshot 20 Dec 2026 14:05 CST shows a current build
+running on device (tier=STANDARD, mode=RETRO, DEMO, HUD
+50/100) with all four shown clusters HOST-DRIVEN FALLBACK —
+GRAFT DENIED (OP1-E1M1-E1M3 reasons=2, OP1-E1M4-E1M5
+reasons=1, OP2-E1M6-E1M7 reasons=1, OP2-E2M1-E2M4
+reasons=3): fail-closed fallback proven on device, physical
+graft NOT yet accepted on a real pack. Changes since that
+screenshot build, including the R26 head, are device-UNTESTED.
 Laptop Freedoom bake → signed personal release
 → BLU B160V, then Moto G 2025 acceptance of the current head
 still owed (package:
@@ -291,7 +315,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24}.json`
+`docs/phase01/swarm-r26-2026-12-20/STATUS-ROUND26-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24,25,26}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
