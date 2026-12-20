@@ -444,10 +444,16 @@ fun DemoScreen(host: EngineHost, input: InputState) {
     // governor, not snapshot state: poll it into state or the
     // tier/mode readout below never updates after first compose.
     var mode by remember { mutableStateOf(host.displaySettings.mode) }
+    // R22 lane02: seam GRAFTED/fallback readout, polled like
+    // tier/mode (plain host state, not snapshot state).
+    var seamStatus by remember {
+        mutableStateOf(host.seamStatusLines.joinToString("\n"))
+    }
     LaunchedEffect(host) {
         while (true) {
             phase = host.shell.phase
             mode = host.displaySettings.mode
+            seamStatus = host.seamStatusLines.joinToString("\n")
             delay(250)
         }
     }
@@ -472,6 +478,16 @@ fun DemoScreen(host: EngineHost, input: InputState) {
         // R2 BLU proof: tier/mode readout so the RETRO auto-profile
         // can be verified on device. Small, translucent,
         // overlay-only; governor mode changes show on recompose.
+        // R22 lane02 debug HUD: per-cluster seam mode readable
+        // on device (GRAFTED vs host-driven fallback), same
+        // translucent overlay treatment as tier/mode.
+        Text(
+            seamStatus,
+            color = Color.White.copy(alpha = 0.55f),
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
         Text(
             "tier=${host.deviceTier} mode=$mode",
             color = Color.White.copy(alpha = 0.55f),

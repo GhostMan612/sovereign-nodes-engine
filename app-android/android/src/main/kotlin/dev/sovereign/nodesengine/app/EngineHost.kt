@@ -1,5 +1,6 @@
 package dev.sovereign.nodesengine.app
 
+import android.util.Log
 import dev.sovereign.nodesengine.audio.AudioEngine
 import dev.sovereign.nodesengine.audio.AudioSettings
 import dev.sovereign.nodesengine.audio.BakedMusicCatalog
@@ -132,6 +133,25 @@ class EngineHost(
 
     private fun seamHostForLump(lumpName: String): SeamHostSession? =
         seamHosts.values.firstOrNull { it.baked.map.name == lumpName }
+
+    /** R22 lane02 status surface: one honest line per prepared
+     *  cluster (GRAFTED corridors=N / HOST-DRIVEN FALLBACK /
+     *  no cluster prepared), campaign order. Rendered on the
+     *  main/pause menus and the debug HUD readout; the full
+     *  denial reasons go to the log via [logSeamStatus]. */
+    val seamStatusLines: List<String>
+        get() = SeamHost.statusLines(seamHosts.values)
+
+    /** Log every prepared cluster's mode + evidence (corridor
+     *  seam ids / graft denial reasons verbatim). Logging must
+     *  never crash or block the host: fail-closed to silence. */
+    private fun logSeamStatus(where: String) {
+        runCatching {
+            for (line in SeamHost.logLines(seamHosts.values)) {
+                Log.i(LOG_TAG, "seam-status [$where] $line")
+            }
+        }
+    }
 
     /** Prepared session routing exactly at [position], if any:
      *  stitch only when its origins are the consecutive campaign
@@ -411,6 +431,7 @@ class EngineHost(
                             "host-driven fallback (graft denied)"
                 }
             }
+        logSeamStatus("pack-install")
     }
 
     /** MegaDooM (Round 4): install the baked catalog + screen.
@@ -762,10 +783,19 @@ class EngineHost(
             is SeamHostPrepareResult.Denied -> {
                 status = "Seam host denied (${spec.name}): " +
                     result.reasons.firstOrNull().orEmpty()
+                runCatching {
+                    Log.i(LOG_TAG, "seam-status [prepare] " +
+                        "SEAM ${spec.name}: DENIED - " +
+                        result.reasons.joinToString("; "))
+                }
                 false
             }
             is SeamHostPrepareResult.Ready -> {
                 seamHosts = seamHosts + (spec.name to result.session)
+                runCatching {
+                    Log.i(LOG_TAG, "seam-status [prepare] " +
+                        result.session.logLine())
+                }
                 true
             }
         }
@@ -841,6 +871,7 @@ class EngineHost(
             SeamHostMode.HOST_DRIVEN_FALLBACK ->
                 "Playing ${session.baked.spec.name} (seam host-driven fallback)"
         }
+        logSeamStatus("cluster-start")
         return true
     }
 
@@ -1079,6 +1110,7 @@ class EngineHost(
                     SeamHostMode.HOST_DRIVEN_FALLBACK ->
                         "(seam host-driven fallback)"
                 }
+            logSeamStatus("seam-enter-next")
         } else {
             shell.endCluster()
         }
@@ -1244,6 +1276,7 @@ class EngineHost(
             }
             GamePhase.MAIN_MENU -> screen {
                 Screens.drawMenu(it, if (isDemo) "ULTRADOOM" else "SOVEREIGN NODES", shell.mainMenuItems, shell.menuCursor)
+                Screens.drawSeamStatus(it, seamStatusLines)
             }
             GamePhase.LOAD_MENU -> screen {
                 Screens.drawMenu(it, "LOAD GAME", shell.slotLabels, shell.menuCursor)
@@ -1338,6 +1371,8 @@ class EngineHost(
                                 val overlay = FrameBuffer()
                                 Screens.drawMenu(overlay, "PAUSED",
                                     shell.pauseMenuItems, shell.menuCursor)
+                                Screens.drawSeamStatus(
+                                    overlay, seamStatusLines)
                                 val rect = Presentation.layout(
                                     frame.width, frame.height, 320, 200,
                                     displaySettings.copy(
@@ -1377,6 +1412,7 @@ class EngineHost(
     }
 
     companion object {
+        const val LOG_TAG = "SovereignNodes"
         const val MAX_CATCH_UP_TICS = 4
         val SKILLS = listOf(
             "I'M TOO YOUNG TO DIE", "HEY, NOT TOO ROUGH", "HURT ME PLENTY",

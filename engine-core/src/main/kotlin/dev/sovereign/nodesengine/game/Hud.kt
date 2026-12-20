@@ -592,6 +592,20 @@ object Screens {
         }
     }
 
+    /**
+     * Seam-host status strip (R22 lane02): up to three
+     * [SeamHost.statusLines] in the bottom margin of a 320x200
+     * menu frame (below the last 7-row menu entry at y=160),
+     * so GRAFTED vs host-driven fallback is readable on device
+     * instead of inferred from behaviour. Cosmetic only; lines
+     * beyond three are dropped, never wrapped over menu rows.
+     */
+    fun drawSeamStatus(fb: FrameBuffer, lines: List<String>) {
+        lines.take(3).forEachIndexed { i, line ->
+            Hud.drawText(fb, 8, 178 + i * 7, line.take(76), Hud.DIM)
+        }
+    }
+
     /** UltraDooM splash (WO-D2): original text mark, no id art. */
     fun drawSplash(fb: FrameBuffer) {
         Hud.fillRect(fb, 0, 0, 320, 200, 0)

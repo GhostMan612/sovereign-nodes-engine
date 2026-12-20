@@ -83,6 +83,31 @@ sealed interface SeamHostPrepareResult {
 
 object SeamHost {
     /**
+     * Honest status surface (R22 lane02): one short HUD-safe line
+     * per prepared cluster, in caller (campaign) order. No
+     * prepared cluster is said out loud -- single-map -- never
+     * rendered as blank, which would read as "grafted, nothing
+     * to report". Pure formatting; no playsim/SNSV state read.
+     */
+    fun statusLines(sessions: Collection<SeamHostSession>): List<String> =
+        if (sessions.isEmpty()) {
+            listOf("SEAM: NO CLUSTER PREPARED - SINGLE-MAP")
+        } else {
+            sessions.map { it.statusLine() }
+        }
+
+    /** Full one-line-per-cluster log form of [statusLines]:
+     *  grafted corridor seam ids, fallback denial reasons
+     *  verbatim (newlines flattened so each cluster stays one
+     *  log line). */
+    fun logLines(sessions: Collection<SeamHostSession>): List<String> =
+        if (sessions.isEmpty()) {
+            listOf("SEAM: NO CLUSTER PREPARED - SINGLE-MAP")
+        } else {
+            sessions.map { it.logLine() }
+        }
+
+    /**
      * Bake [spec] from [maps] (keyed by origin name), then prepare
      * the seam host over the lump. Missing origin maps and bake
      * denials deny whole; graft denial is the fallback, not an error.
@@ -198,6 +223,56 @@ class SeamHostSession internal constructor(
 ) {
     val corridors: List<SeamCorridorInfo> get() = grafted?.corridors.orEmpty()
     val state: MaskState get() = binding.state
+
+    /**
+     * Short status line for menu/debug-HUD surfaces (R22 lane02;
+     * until now [mode] reached only `EngineHost.status`, which
+     * no UI/log rendered outside the fatal-pack screen).
+     * Uppercase TinyFont charset, at most 76 chars (320-wide
+     * frame at 4px/char from x=8). Fail-closed wording: a
+     * session whose fields contradict its mode (GRAFTED with
+     * denial reasons / no graft / no corridors, fallback with
+     * a graft attached) never claims GRAFTED -- it reports
+     * INCONSISTENT and says to treat it as fallback.
+     */
+    fun statusLine(): String {
+        val name = baked.spec.name.uppercase().map { ch ->
+            if (ch in 'A'..'Z' || ch in '0'..'9' || ch == '-') ch else '-'
+        }.joinToString("")
+        val line = when {
+            mode == SeamHostMode.GRAFTED && grafted != null &&
+                corridors.isNotEmpty() && denialReasons.isEmpty() ->
+                "SEAM $name: GRAFTED CORRIDORS=${corridors.size}"
+            mode == SeamHostMode.HOST_DRIVEN_FALLBACK &&
+                grafted == null && denialReasons.isNotEmpty() ->
+                "SEAM $name: HOST-DRIVEN FALLBACK - GRAFT DENIED" +
+                    " REASONS=${denialReasons.size}"
+            mode == SeamHostMode.HOST_DRIVEN_FALLBACK &&
+                grafted == null ->
+                "SEAM $name: HOST-DRIVEN FALLBACK - NO DENIAL REASON"
+            else ->
+                "SEAM $name: INCONSISTENT STATE - TREAT AS FALLBACK"
+        }
+        return line.take(76)
+    }
+
+    /** [statusLine] plus the evidence behind it, for the host
+     *  log: corridor seam ids when grafted, denial reasons
+     *  verbatim when fallback/inconsistent. One physical line. */
+    fun logLine(): String {
+        val detail = when {
+            mode == SeamHostMode.GRAFTED && grafted != null &&
+                corridors.isNotEmpty() && denialReasons.isEmpty() ->
+                " seams=" + corridors.joinToString(",") { it.seamId }
+            denialReasons.isNotEmpty() ->
+                " denial: " + denialReasons.joinToString("; ") {
+                    it.replace(Regex("\\s+"), " ").trim()
+                }
+            else -> " mode=$mode corridors=${corridors.size}" +
+                " grafted=${grafted != null}"
+        }
+        return statusLine() + detail
+    }
 
     /** Origin the player was last observed inside, if any. */
     var currentOrigin: String? = null
