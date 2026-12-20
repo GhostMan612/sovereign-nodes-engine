@@ -1,6 +1,33 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R27, base `5ec979e`, draft PR #11):**
+**Current state (R28, base `8a8acd3`, draft PR #11):**
+Lane A deterministic auto-stitcher, Lane B 196-map headless
+smoke gate, and Lane C R28 prep (E3 continuation guards,
+`OverlayScaler` clipping, MegaDooM nested duplicate keys)
+integrated; feat `151f56c`. Auto-stitch default census:
+196 maps, 30 Operations, 81 clusters, 228 seams —
+**GREEN 0 / YELLOW 115 / RED 113, 696 denial records**
+(no geometry supplied, no graft claim; Op4–Op30 are a
+generated balanced partition, **not** Glenn's Ops 4–30
+tables). Smoke Freedoom 0.13.0 lane-run: **pass 68,
+fail 0, notPresent 128** of 196 (35 idle tics;
+NO_EXIT_LINE ×3 boss finales advisory). **Graft still
+denied** — all 6 clusters fallback 2/1/1/3/1/1, all 9
+seam denials at the trigger gate (`CORRIDOR-TRIGGER-LINE`
+×7 + `CORRIDOR-TRIGGER-COUNT` ×2); R29 trigger placement
+is Glenn's plan call, fallback crossable. Stale E3 secret
+comments fixed doc-only to the R27 per-chapter
+`secretLegs` table (E3 fail-closed). JVM suite
+**746/746** integrator-run (723 + 8 smoke + 15 prep,
+0 failed/skipped; gated census/smoke pass-no-pack in CI),
+Python **135/135** integrator-run (58 + 43 + 34), anchor
+`5eefbb22…` tic 1244 (not re-run; no playsim diff), D5
+FULL **10823 parked**, corpus **0/8 — demo-sync parked,
+not closed, NOT claimed**, no DNA headers,
+production_sources 66; SNSV untouched. R28 head
+device-UNTESTED (R27 retest still owed).
+
+**R27 (base `5ec979e`):**
 Lane A secret-exit leg table + HUD alignment and Lane B
 graft-denial census/fixes/detail integrated under Glenn
 go-ahead despite flags
@@ -56,8 +83,8 @@ personal baked build straight to menu is the only path.
 
 | Start with | Where to look |
 |---|---|
-| Latest status | [R27 status](docs/phase01/swarm-r27-2026-12-20/STATUS-ROUND27-2026-12-20.md) · [R26 status](docs/phase01/swarm-r26-2026-12-20/STATUS-ROUND26-2026-12-20.md) · [R25 status](docs/phase01/swarm-r25-2026-12-20/STATUS-ROUND25-2026-12-20.md) · [R24 status](docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md) · [R23 status](docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md) · [R22 status](docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md) · [R21 status](docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md) · [R20 status](docs/phase01/swarm-r20-2026-12-20/STATUS-ROUND20-2026-12-20.md) · [R19 status](docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md) · [R18 status](docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md) · [R17 status](docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md) · [R16 status](docs/phase01/swarm-r16-2026-12-20/STATUS-ROUND16-2026-12-20.md) · [R15 status](docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md) · [R14 status](docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md) · [R13 status](docs/phase01/swarm-r13-2026-12-20/STATUS-ROUND13-2026-12-20.md) · [R12 status](docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md) · [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
-| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R27 run](docs/qa/runs/2026-12-20_swarm-r27.json) · [R26 run](docs/qa/runs/2026-12-20_swarm-r26.json) · [R25 run](docs/qa/runs/2026-12-20_swarm-r25.json) · [R24 run](docs/qa/runs/2026-12-20_swarm-r24.json) · [R23 run](docs/qa/runs/2026-12-20_swarm-r23.json) · [R22 run](docs/qa/runs/2026-12-20_swarm-r22.json) · [R21 run](docs/qa/runs/2026-12-20_swarm-r21.json) · [R20 run](docs/qa/runs/2026-12-20_swarm-r20.json) · [R19 run](docs/qa/runs/2026-12-20_swarm-r19.json) · [R18 run](docs/qa/runs/2026-12-20_swarm-r18.json) · [R17 run](docs/qa/runs/2026-12-20_swarm-r17.json) · [R16 run](docs/qa/runs/2026-12-20_swarm-r16.json) · [R15 run](docs/qa/runs/2026-12-20_swarm-r15.json) · [R14 run](docs/qa/runs/2026-12-20_swarm-r14.json) · [R13 run](docs/qa/runs/2026-12-20_swarm-r13.json) · [R12 run](docs/qa/runs/2026-12-20_swarm-r12.json) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
+| Latest status | [R28 status](docs/phase01/swarm-r28-2026-12-20/STATUS-ROUND28-2026-12-20.md) · [R27 status](docs/phase01/swarm-r27-2026-12-20/STATUS-ROUND27-2026-12-20.md) · [R26 status](docs/phase01/swarm-r26-2026-12-20/STATUS-ROUND26-2026-12-20.md) · [R25 status](docs/phase01/swarm-r25-2026-12-20/STATUS-ROUND25-2026-12-20.md) · [R24 status](docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md) · [R23 status](docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md) · [R22 status](docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md) · [R21 status](docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md) · [R20 status](docs/phase01/swarm-r20-2026-12-20/STATUS-ROUND20-2026-12-20.md) · [R19 status](docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md) · [R18 status](docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md) · [R17 status](docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md) · [R16 status](docs/phase01/swarm-r16-2026-12-20/STATUS-ROUND16-2026-12-20.md) · [R15 status](docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md) · [R14 status](docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md) · [R13 status](docs/phase01/swarm-r13-2026-12-20/STATUS-ROUND13-2026-12-20.md) · [R12 status](docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md) · [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
+| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R28 run](docs/qa/runs/2026-12-20_swarm-r28.json) · [R27 run](docs/qa/runs/2026-12-20_swarm-r27.json) · [R26 run](docs/qa/runs/2026-12-20_swarm-r26.json) · [R25 run](docs/qa/runs/2026-12-20_swarm-r25.json) · [R24 run](docs/qa/runs/2026-12-20_swarm-r24.json) · [R23 run](docs/qa/runs/2026-12-20_swarm-r23.json) · [R22 run](docs/qa/runs/2026-12-20_swarm-r22.json) · [R21 run](docs/qa/runs/2026-12-20_swarm-r21.json) · [R20 run](docs/qa/runs/2026-12-20_swarm-r20.json) · [R19 run](docs/qa/runs/2026-12-20_swarm-r19.json) · [R18 run](docs/qa/runs/2026-12-20_swarm-r18.json) · [R17 run](docs/qa/runs/2026-12-20_swarm-r17.json) · [R16 run](docs/qa/runs/2026-12-20_swarm-r16.json) · [R15 run](docs/qa/runs/2026-12-20_swarm-r15.json) · [R14 run](docs/qa/runs/2026-12-20_swarm-r14.json) · [R13 run](docs/qa/runs/2026-12-20_swarm-r13.json) · [R12 run](docs/qa/runs/2026-12-20_swarm-r12.json) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
 | Q5 history (fixed R7) | [Q5 diagnostic (historical)](docs/qa/runs/2026-12-19_wo-r3-q5-diagnostic.json) · [R7 status](docs/phase01/swarm-r7-2026-12-19/STATUS-ROUND7-2026-12-19.md) |
 | Trace the state | [SaveCodec](engine-core/src/main/kotlin/dev/sovereign/nodesengine/game/SaveGame.kt) · [Simulator](engine-core/src/main/kotlin/dev/sovereign/nodesengine/sim/Simulator.kt) |
 

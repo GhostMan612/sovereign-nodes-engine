@@ -142,8 +142,27 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R27 (18–20 Dec 2026) — current state
-Twenty-seven swarm rounds on draft PR #11; R27 base `5ec979e`
+## Swarm rounds R1–R28 (18–20 Dec 2026) — current state
+Twenty-eight swarm rounds on draft PR #11; R28 base `8a8acd3`
+(R27 head, feat `151f56c`) integrates Lane A deterministic
+auto-stitcher (`scripts/auto_stitch.py` compile/check, 33
+deterministic files; default census 196 maps / 30 Operations /
+81 clusters / 228 seams — **GREEN 0, YELLOW 115, RED 113, 696
+denial records**, zero GREEN by design without supplied
+geometry; Op4–Op30 generated balanced partition, **not**
+Glenn's Ops 4–30 tables), Lane B 196-map headless smoke gate
+(`MapSmoke`, 35 idle tics; Freedoom 0.13.0 lane-run **pass 68,
+fail 0, notPresent 128**, NO_EXIT_LINE ×3 boss finales
+advisory; **graft still denied** — 6 clusters fallback
+2/1/1/3/1/1, `CORRIDOR-TRIGGER-LINE` ×7 +
+`CORRIDOR-TRIGGER-COUNT` ×2, next rule layer unreached behind
+the trigger gate, fallback crossable), and Lane C R28 prep
+(E3 continuation guards, `OverlayScaler` clipping, MegaDooM
+nested duplicate-key rejection; stale E3 secret comments
+fixed doc-only to R27 per-chapter `secretLegs`, E3
+fail-closed). +23 tests suite 723 → **746/746**
+integrator-run (0 failed/skipped), Python 117 → **135/135**
+integrator-run; R28 head device-UNTESTED. R27 base `5ec979e`
 (R26 QA head) integrates Lane A (secret-exit leg table +
 HUD alignment) and Lane B (graft-denial census/fixes/detail)
 under Glenn go-ahead despite flags
@@ -299,13 +318,15 @@ remain last-wins (fail-closed direction). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **723/723** (integrator-run R27 722 + gated census; census 1/1 Lane B Freedoom, early-return pass-no-pack in CI, 0 failed), Python
-**117/117** (corpus-oracle 58 + QA 43 + scripts 16, CI
-`python-tools` derivation), E1M1 anchor `5eefbb22…` tic 1244
-replay match (not re-run R27; no playsim diff), D5 FULL
-**10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
-production_sources 65 derived via
-`review_packet.py counts` (@Test 711 → 723).
+physical lump bake. JVM suite **746/746** (integrator-run R28; gated census/smoke
+early-return pass-no-pack in CI, Freedoom smoke 68 pass
+lane-run, 0 failed), Python **135/135** (corpus-oracle 58 +
+QA 43 + scripts 34, CI `python-tools` derivation), E1M1 anchor
+`5eefbb22…` tic 1244 replay match (not re-run R28; no playsim
+diff), D5 FULL **10823 parked**, corpus **0/8 — demo-sync
+parked, not closed, NOT claimed**, no DNA headers,
+production_sources 66 derived via `review_packet.py counts`
+(@Test 723 → 746).
 Device truth (corrected 20 Dec 2026): an earlier APK
 WAS installed and tested by Glenn — the joystick/button layout
 and the Doomguy-photo start/escape menu were configured
@@ -339,7 +360,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r27-2026-12-20/STATUS-ROUND27-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27}.json`
+`docs/phase01/swarm-r28-2026-12-20/STATUS-ROUND28-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
