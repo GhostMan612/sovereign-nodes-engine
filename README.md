@@ -142,19 +142,20 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R14 (18–20 Dec 2026) — current state
-Fourteen swarm rounds integrated on draft PR #11; R14 base
-`189f21f` + lane01 renderer audit (sky both-sides, yOffset
-coverage, translucent 260) + lane03 seam corridor graft
-(fail-closed walkable stitch corridors). Lane02 catalog +
-lane04 docs flag-excluded untouched. R13: renderer audit
-closed-face + MegaDooM catalog strict parse (suite 632/632);
-R12: stitch physical lump bake (StitchBake, Op1 units).
-JVM suite **642/642**, Python **111/111** (corpus-oracle
+## Swarm rounds R1–R15 (18–20 Dec 2026) — current state
+Fifteen swarm rounds integrated on draft PR #11; R15 base
+`859277d` + lane01 catalog unicode-escaped duplicate envelope
+keys reject in any spelling (single escaped key parses).
+Lane02 seam flag-stopped + lane03 docs flag-excluded untouched.
+R14: renderer audit (sky both-sides, yOffset coverage,
+translucent 260) + seam corridor graft (suite 642/642);
+R13: renderer audit closed-face + MegaDooM catalog strict
+parse (suite 632/632); R12: stitch physical lump bake.
+JVM suite **643/643**, Python **111/111** (corpus-oracle
 58 + QA 43 + scripts 10, CI `python-tools` derivation), E1M1 anchor
 `5eefbb22…` tic 1244 replay match, D5 FULL **10823 parked**, corpus
 **0/8 — demo-sync NOT claimed**, production_sources 63 derived via
-`review_packet.py counts` (@Test 632 → 642). Device **UNTESTED**: laptop Freedoom bake →
+`review_packet.py counts` (@Test 642 → 643). Device **UNTESTED**: laptop Freedoom bake →
 signed personal release → BLU B160V, then Moto G 2025 acceptance
 still owed; CI `android-compile` is compile evidence only.
 
@@ -170,7 +171,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md`;
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14}.json`
+`docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r{12,13,14,15}.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.
