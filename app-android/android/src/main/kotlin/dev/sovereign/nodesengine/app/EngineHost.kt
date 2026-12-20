@@ -112,11 +112,12 @@ class EngineHost(
     var seam: VirtualSeamTransit? = null
         private set
     /** Seam-host sessions by cluster spec name (Round 17 opening
-     *  cluster; Round 19 adds the E1M4+E1M5 rejoin): each prepared
-     *  fail-closed at pack install (grafted corridors, or
-     *  host-driven fallback with denial reasons kept), each
-     *  independently -- a pack missing E1M5 still prepares the
-     *  opening cluster, and vice versa. A session's automap
+     *  cluster; Round 19 adds the E1M4+E1M5 rejoin; Round 21 the
+     *  E1M6+E1M7 graft -- E1M8 boss / E1M9 secret singletons never
+     *  get a session): each prepared fail-closed at pack install
+     *  (grafted corridors, or host-driven fallback with denial
+     *  reasons kept), each independently -- a pack missing E1M5
+     *  or E1M7 still prepares the other clusters. A session's automap
      *  binding attaches only while its own cluster lump is
      *  running (merged-lump line indices). */
     var seamHosts: Map<String, SeamHostSession> = emptyMap()
@@ -389,7 +390,8 @@ class EngineHost(
         }
         attractBytes = loaded.attractBytes
         packManifest = loaded.manifest
-        // Seam-host prepare (Round 17 opening, Round 19 rejoin):
+        // Seam-host prepare (Round 17 opening, Round 19 rejoin,
+        // Round 21 E1M6+E1M7):
         // graft fail-closed over the baked pack's own maps; a pack
         // without a cluster's maps simply has no session for it.
         // Never blocks pack install.
@@ -717,10 +719,11 @@ class EngineHost(
 
     /**
      * Prepare every campaign cluster (Round 19: opening
-     * E1M1+E1M2+E1M3 and rejoin E1M4+E1M5) from the installed
-     * baked pack, each independently fail-closed. Returns how
-     * many clusters are prepared; a denied/missing cluster never
-     * unprepares the other and never blocks pack install or play
+     * E1M1+E1M2+E1M3 and rejoin E1M4+E1M5; Round 21 adds
+     * E1M6+E1M7) from the installed baked pack, each
+     * independently fail-closed. Returns how many clusters are
+     * prepared; a denied/missing cluster never unprepares the
+     * others and never blocks pack install or play
      * (its maps start single-map instead).
      */
     fun prepareCampaignClusters(): Int {
@@ -917,9 +920,10 @@ class EngineHost(
 
     /**
      * Campaign/menu entry (Round 18 seam caller; Round 19 routes
-     * every prepared cluster): when a stitch cluster is prepared
-     * -- or prepares on demand -- and the campaign position is
-     * its first origin (E1M1 opening, E1M4 rejoin), start that
+     * every prepared cluster; Round 21 adds E1M6): when a stitch
+     * cluster is prepared -- or prepares on demand -- and the
+     * campaign position is its first origin (E1M1 opening, E1M4
+     * rejoin, E1M6), start that
      * cluster lump; otherwise -- not prepared, wrong position,
      * preparation/build denied -- fall closed to the single-map
      * start at the position's own map. The seam layer never
@@ -1020,9 +1024,12 @@ class EngineHost(
      *  boundary can be retried, never re-tolled. Round 19: when
      *  the boundary lands on a cluster's first origin (E1M4, via
      *  the opening cluster's normal exit or the E1M9 secret
-     *  return) the prepared rejoin cluster lump is entered
-     *  instead of single E1M4; preparation/build denial falls
-     *  closed to the single map, still exactly once. */
+     *  return; Round 21: E1M6 via the rejoin exit) the prepared
+     *  cluster lump is entered instead of the single map;
+     *  preparation/build denial falls closed to the single map,
+     *  still exactly once. A boundary landing on E1M8 (boss
+     *  singleton) or E1M9 (secret singleton) matches no cluster
+     *  spec, so it always enters as the single map. */
     private fun enterSeamNext(): Boolean {
         val transit = seam ?: return startCampaignEntry()
         if (transit.phase != SeamPhase.READY) {

@@ -33,17 +33,21 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * E1M4+E1M5 cluster preparation/routing (Round 19 lane 01): both
- * Op1 clusters prepare independently fail-closed, routing stitches
- * only exact consecutive origins from the current position, the
- * E1M3 -> E1M9 -> E1M4 secret advance lands on the rejoin cluster,
- * and the rejoin exit advances exactly once to E1M6. Synthetic
- * fixtures only; no authored data, no WAD payload.
+ * Cluster preparation/routing (Round 19 lane 01 E1M4+E1M5; Round 21
+ * lane 01 adds E1M6+E1M7 with E1M8 kept a boss singleton): every
+ * campaign cluster prepares independently fail-closed, routing
+ * stitches only exact consecutive origins from the current
+ * position, the E1M3 -> E1M9 -> E1M4 secret advance lands on the
+ * rejoin cluster, the rejoin exit advances exactly once to the
+ * E1M6+E1M7 cluster, and that cluster's exit advances exactly
+ * once to single-map E1M8 (never co-resident, never bound).
+ * Synthetic fixtures only; no authored data, no WAD payload.
  */
 class ClusterPreparationTest {
 
     private val opening = listOf("E1M1", "E1M2", "E1M3")
     private val rejoin = listOf("E1M4", "E1M5")
+    private val e1m6e1m7 = listOf("E1M6", "E1M7")
 
     /** Synthetic room, same shape as SeamHostTest's fixture. */
     private fun room(name: String): MapData {
@@ -136,16 +140,31 @@ class ClusterPreparationTest {
     }
 
     @Test
-    fun `campaign cluster specs are opening plus rejoin never secret`() {
+    fun `campaign cluster specs are opening rejoin E1M6E1M7 never singletons`() {
         val specs = SeamCaller.campaignClusterSpecs()
         assertEquals(
-            listOf("OP1-E1M1-E1M3", "OP1-E1M4-E1M5"),
+            listOf("OP1-E1M1-E1M3", "OP1-E1M4-E1M5", "OP2-E1M6-E1M7"),
             specs.map { it.name },
         )
-        assertEquals(listOf(opening, rejoin), specs.map { it.origins })
-        // E1M9 singleton is secret-exit single-map, never prepared
-        // as a routing cluster.
+        assertEquals(
+            listOf(opening, rejoin, e1m6e1m7), specs.map { it.origins },
+        )
+        // E1M9 secret and E1M8 boss singletons are single-map hard
+        // breaks, never prepared as routing clusters.
         assertTrue(specs.none { "E1M9" in it.origins })
+        assertTrue(specs.none { "E1M8" in it.origins })
+        // The E1M6+E1M7 spec carries the plan seams verbatim:
+        // chapter entry virtual+vista, internal graft physical,
+        // boss-exit break virtual with no vista (arena unpreviewed).
+        val op2 = StitchBake.op2E1M6E1M7Spec()
+        assertEquals(E1M6E1M7Cluster.seams, op2.seams)
+        assertEquals("chapter", op2.seams[0].kind)
+        assertFalse(op2.seams[0].physical); assertTrue(op2.seams[0].vista)
+        assertTrue(op2.seams[1].physical)
+        assertEquals("boss-exit", op2.seams[2].kind)
+        assertFalse(op2.seams[2].physical); assertFalse(op2.seams[2].vista)
+        assertEquals(setOf("E1M9"), op2.secretMaps)
+        assertEquals(setOf("E1M8"), op2.bossExitMaps)
     }
 
     @Test
@@ -158,13 +177,19 @@ class ClusterPreparationTest {
             "OP1-E1M4-E1M5",
             SeamCaller.specForPosition(CampaignPosition(0, 3))?.name,
         )
-        // Mid-cluster, secret map, finale, next chapter: no cluster
-        // starts here, host starts the single map.
+        assertEquals(
+            "OP2-E1M6-E1M7",
+            SeamCaller.specForPosition(CampaignPosition(0, 5))?.name,
+        )
+        // Mid-cluster, boss finale, secret map, next chapter: no
+        // cluster starts here, host starts the single map. E1M8
+        // (0,7) and E1M7 (0,6) in particular never start a cluster.
         for (position in listOf(
             CampaignPosition(0, 1), CampaignPosition(0, 2),
-            CampaignPosition(0, 4), CampaignPosition(0, 5),
+            CampaignPosition(0, 4), CampaignPosition(0, 6),
             CampaignPosition(0, 7), CampaignPosition(0, 8),
             CampaignPosition(1, 0), CampaignPosition(1, 3),
+            CampaignPosition(1, 5), CampaignPosition(1, 7),
         )) {
             assertNull(
                 SeamCaller.specForPosition(position),
@@ -174,19 +199,21 @@ class ClusterPreparationTest {
     }
 
     @Test
-    fun `both clusters prepare independently fail closed`() {
-        val all = maps("E1M1", "E1M2", "E1M3", "E1M4", "E1M5")
+    fun `all clusters prepare independently fail closed`() {
+        val all = maps(
+            "E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7",
+        )
         val sessions = SeamCaller.campaignClusterSpecs().map { spec ->
             val result = SeamHost.prepareBaked(spec, all)
             assertTrue(result is SeamHostPrepareResult.Ready, "got $result")
             (result as SeamHostPrepareResult.Ready).session
         }
         assertEquals(
-            listOf(opening, rejoin),
+            listOf(opening, rejoin, e1m6e1m7),
             sessions.map { it.baked.spec.origins },
         )
         assertEquals(
-            listOf("OP1-E1M1-E1M3", "OP1-E1M4-E1M5"),
+            listOf("OP1-E1M1-E1M3", "OP1-E1M4-E1M5", "OP2-E1M6-E1M7"),
             sessions.map { it.baked.map.name },
         )
 
@@ -212,11 +239,44 @@ class ClusterPreparationTest {
             SeamHost.prepareBaked(StitchBake.op1OpeningSpec(), onlyRejoin)
                 is SeamHostPrepareResult.Denied,
         )
+        // Missing E1M7 denies only E1M6+E1M7; the Op1 clusters and
+        // a pack with only E1M6+E1M7 both stay independent.
+        val noE1M7 = maps("E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6")
+        val deniedOp2 = SeamHost.prepareBaked(
+            StitchBake.op2E1M6E1M7Spec(), noE1M7,
+        )
+        assertTrue(deniedOp2 is SeamHostPrepareResult.Denied)
+        assertTrue(
+            (deniedOp2 as SeamHostPrepareResult.Denied).reasons
+                .any { "E1M7" in it },
+        )
+        assertTrue(
+            SeamHost.prepareBaked(StitchBake.op1RejoinSpec(), noE1M7)
+                is SeamHostPrepareResult.Ready,
+        )
+        val onlyOp2 = maps("E1M6", "E1M7")
+        assertTrue(
+            SeamHost.prepareBaked(StitchBake.op2E1M6E1M7Spec(), onlyOp2)
+                is SeamHostPrepareResult.Ready,
+        )
+        assertTrue(
+            SeamHost.prepareBaked(StitchBake.op1RejoinSpec(), onlyOp2)
+                is SeamHostPrepareResult.Denied,
+        )
+        // A spec smuggling the E1M8 boss arena into a graft denies
+        // whole at bake, even with both maps supplied.
+        val smuggled = StitchBake.op2E1M6E1M7Spec().copy(
+            name = "OP2-E1M7-E1M8", origins = listOf("E1M7", "E1M8"),
+        )
+        assertTrue(
+            SeamHost.prepareBaked(smuggled, maps("E1M7", "E1M8"))
+                is SeamHostPrepareResult.Denied,
+        )
     }
 
     @Test
     fun `route over prepared clusters stitches exact position only`() {
-        val prepared = listOf(opening, rejoin)
+        val prepared = listOf(opening, rejoin, e1m6e1m7)
         assertEquals(
             SeamCaller.StartRoute.Stitch(opening),
             SeamCaller.routeStartPrepared(CampaignPosition(0, 0), prepared),
@@ -227,12 +287,20 @@ class ClusterPreparationTest {
             SeamCaller.StartRoute.Stitch(rejoin),
             SeamCaller.routeStartPrepared(CampaignPosition(0, 3), prepared),
         )
-        // Mid-cluster and secret positions never stitch.
+        // Standing at E1M6: the E1M6+E1M7 graft routes; earlier
+        // clusters are ignored, never drag the player backwards.
+        assertEquals(
+            SeamCaller.StartRoute.Stitch(e1m6e1m7),
+            SeamCaller.routeStartPrepared(CampaignPosition(0, 5), prepared),
+        )
+        // Mid-cluster, boss, and secret positions never stitch:
+        // E1M7 is mid-cluster, E1M8/E1M9 are singletons.
         for ((position, map) in listOf(
             CampaignPosition(0, 1) to "E1M2",
             CampaignPosition(0, 4) to "E1M5",
+            CampaignPosition(0, 6) to "E1M7",
+            CampaignPosition(0, 7) to "E1M8",
             CampaignPosition(0, 8) to "E1M9",
-            CampaignPosition(0, 5) to "E1M6",
         )) {
             val route = SeamCaller.routeStartPrepared(position, prepared)
             assertTrue(route is SeamCaller.StartRoute.SingleMap, "$route")
@@ -240,6 +308,25 @@ class ClusterPreparationTest {
                 map,
                 (route as SeamCaller.StartRoute.SingleMap).mapName,
             )
+        }
+        // Even a prepared candidate that tries to include the
+        // boss arena never stitches, at any position.
+        for ((position, candidate) in listOf(
+            CampaignPosition(0, 5) to listOf("E1M6", "E1M7", "E1M8"),
+            CampaignPosition(0, 6) to listOf("E1M7", "E1M8"),
+            CampaignPosition(0, 7) to listOf("E1M8"),
+            CampaignPosition(0, 7) to listOf("E1M8", "E1M9"),
+        )) {
+            assertFalse(
+                SeamCaller.isConsecutiveCluster(position, candidate),
+                "$candidate at $position",
+            )
+            assertTrue(
+                SeamCaller.routeStartPrepared(position, listOf(candidate))
+                    is SeamCaller.StartRoute.SingleMap,
+                "$candidate at $position",
+            )
+            assertNull(SeamCaller.clusterExitPosition(position, candidate))
         }
     }
 
@@ -321,6 +408,72 @@ class ClusterPreparationTest {
                 CampaignPosition(0, 3), listOf("E1M4", "E1M6"), null,
             ),
         )
+        // Continuation at E1M6 (manifest still E1M1): the graft
+        // stitches, and its fallback is E1M6 single, never E1M1.
+        assertTrue(
+            SeamCaller.mayStitchEntry(CampaignPosition(0, 5), e1m6e1m7, "E1M1"),
+        )
+        assertEquals(
+            "E1M6",
+            SeamCaller.entrySingleMap(CampaignPosition(0, 5), "E1M1"),
+        )
+        // Boss/secret continuations fall back to their own map.
+        assertEquals(
+            "E1M8",
+            SeamCaller.entrySingleMap(CampaignPosition(0, 7), "E1M1"),
+        )
+        assertFalse(
+            SeamCaller.mayStitchEntry(
+                CampaignPosition(0, 6), listOf("E1M7", "E1M8"), null,
+            ),
+        )
+    }
+
+    @Test
+    fun `route falls back E1M6 single when graft unprepared or inexact`() {
+        // Only Op1 clusters prepared (E1M6+E1M7 denied/missing):
+        // E1M6 single, never back to E1M4/E1M1.
+        val unprepared = SeamCaller.routeStartPrepared(
+            CampaignPosition(0, 5), listOf(opening, rejoin),
+        )
+        assertEquals(
+            "E1M6",
+            (unprepared as SeamCaller.StartRoute.SingleMap).mapName,
+        )
+        assertTrue(
+            SeamCaller.routeStartPrepared(CampaignPosition(0, 5), emptyList())
+                is SeamCaller.StartRoute.SingleMap,
+        )
+        // Inexact candidates ignored beside the valid graft;
+        // reversed/duplicate/skipping/boss-reaching never stitch.
+        assertEquals(
+            SeamCaller.StartRoute.Stitch(e1m6e1m7),
+            SeamCaller.routeStartPrepared(
+                CampaignPosition(0, 5),
+                listOf(listOf("E1M6", "E1M8"), e1m6e1m7),
+            ),
+        )
+        for (inexact in listOf(
+            listOf("E1M7", "E1M6"),
+            listOf("E1M6", "E1M6"),
+            listOf("E1M5", "E1M6", "E1M7"),
+            listOf("E1M6", "E1M7", "E1M8"),
+        )) {
+            assertTrue(
+                SeamCaller.routeStartPrepared(CampaignPosition(0, 5), listOf(inexact))
+                    is SeamCaller.StartRoute.SingleMap,
+                "$inexact",
+            )
+        }
+        // Prefix + full cluster both exact: longest wins, but a
+        // boss-reaching extension is not an exact match at all.
+        assertEquals(
+            SeamCaller.StartRoute.Stitch(e1m6e1m7),
+            SeamCaller.routeStartPrepared(
+                CampaignPosition(0, 5),
+                listOf(listOf("E1M6"), e1m6e1m7, listOf("E1M6", "E1M7", "E1M8")),
+            ),
+        )
     }
 
     @Test
@@ -392,5 +545,111 @@ class ClusterPreparationTest {
             shell.onLevelComplete(simulator),
         )
         assertEquals("E1M6", shell.position.mapLumpName())
+    }
+
+    @Test
+    fun `E1M6E1M7 cluster exit advances to E1M8 exactly once`() {
+        val shell = GameStateMachine(position = CampaignPosition(0, 5))
+        assertTrue(shell.beginCluster(e1m6e1m7, "E1M1"))
+        val simulator = sim()
+        val result = shell.onLevelComplete(simulator)
+        assertTrue(result is AdvanceResult.NextMap)
+        assertFalse((result as AdvanceResult.NextMap).chapterBoundary)
+        // E1M6+E1M7 exit lands on boss singleton E1M8, not E1M7;
+        // intermission credited to the final origin E1M7.
+        assertEquals("E1M8", shell.position.mapLumpName())
+        assertEquals("E1M7", shell.lastIntermission?.mapName)
+        assertNull(shell.activeClusterOrigins)
+
+        val carryBefore = shell.carryover
+        assertEquals(
+            AdvanceResult.AlreadyAdvanced,
+            shell.onLevelComplete(simulator),
+        )
+        assertEquals("E1M8", shell.position.mapLumpName())
+        assertEquals(carryBefore, shell.carryover)
+    }
+
+    @Test
+    fun `E1M6E1M7 secret flag has no secret target and still advances once`() {
+        // E1M7 authors no secret exit in the campaign table: a
+        // secret-flagged cluster exit must not invent E1M9 (or
+        // drag the player back to the secret return).
+        val shell = GameStateMachine(position = CampaignPosition(0, 5))
+        assertTrue(shell.beginCluster(e1m6e1m7, "E1M1"))
+        val result = shell.onLevelComplete(sim(secretExit = true))
+        assertTrue(result is AdvanceResult.NextMap)
+        assertEquals("E1M8", shell.position.mapLumpName())
+    }
+
+    @Test
+    fun `full chain opening rejoin E1M6E1M7 then E1M8 single to E2M1`() {
+        val shell = GameStateMachine()
+        assertTrue(shell.beginCluster(opening, "E1M1"))
+        shell.onLevelComplete(sim())
+        assertEquals("E1M4", shell.position.mapLumpName())
+        assertTrue(shell.beginCluster(rejoin, "E1M1"))
+        shell.onLevelComplete(sim())
+        // Rejoin exit lands on the E1M6+E1M7 first origin, which
+        // routes as the graft when prepared.
+        assertEquals("E1M6", shell.position.mapLumpName())
+        assertEquals(
+            SeamCaller.StartRoute.Stitch(e1m6e1m7),
+            SeamCaller.routeStartPrepared(
+                shell.position, listOf(opening, rejoin, e1m6e1m7),
+            ),
+        )
+        assertTrue(shell.beginCluster(e1m6e1m7, "E1M1"))
+        shell.onLevelComplete(sim())
+        assertEquals("E1M8", shell.position.mapLumpName())
+        // E1M8 is the boss singleton: no cluster binds there, in
+        // any shape; the refusal clears the consumed-exit latch
+        // so the boss exit itself advances (chapter boundary).
+        assertFalse(shell.beginCluster(e1m6e1m7, "OP2-E1M6-E1M7"))
+        assertFalse(shell.beginCluster(listOf("E1M8"), "E1M8"))
+        assertFalse(shell.beginCluster(listOf("E1M7", "E1M8"), "E1M8"))
+        assertNull(shell.activeClusterOrigins)
+        val result = shell.onLevelComplete(sim())
+        assertTrue(result is AdvanceResult.NextMap)
+        assertTrue((result as AdvanceResult.NextMap).chapterBoundary)
+        assertEquals("E2M1", shell.position.mapLumpName())
+        assertEquals("E1M8", shell.lastIntermission?.mapName)
+    }
+
+    @Test
+    fun `cluster save routing key resolves E1M6E1M7 spec by lump name`() {
+        // SNSV untouched: the host resolves a cluster save by
+        // lump name against campaignClusterSpecs(), preparing
+        // that exact spec on demand, then rebinds only when the
+        // restored position is the cluster's first origin.
+        val spec = SeamCaller.campaignClusterSpecs()
+            .firstOrNull { it.name == "OP2-E1M6-E1M7" }
+        assertEquals(e1m6e1m7, spec?.origins)
+        assertEquals("E1M6", spec?.origins?.first())
+        // Mid-cluster save (position E1M6): rebind succeeds.
+        val midCluster = GameStateMachine(position = CampaignPosition(0, 5))
+        assertTrue(midCluster.beginCluster(e1m6e1m7, "OP2-E1M6-E1M7"))
+        assertEquals(e1m6e1m7, midCluster.activeClusterOrigins)
+        // Intermission save after the cluster exit (position
+        // E1M8) and a save at E1M7 stay unbound: boundary already
+        // consumed / not a cluster entry, never force-fit.
+        for (position in listOf(CampaignPosition(0, 6), CampaignPosition(0, 7))) {
+            val shell = GameStateMachine(position = position)
+            assertFalse(
+                shell.beginCluster(e1m6e1m7, "OP2-E1M6-E1M7"),
+                "position $position",
+            )
+            assertNull(shell.activeClusterOrigins)
+        }
+        // A lump name no spec carries (boss/secret singleton, or
+        // a smuggled boss graft) resolves to no spec: the host
+        // falls through to single-map, failing closed.
+        for (lump in listOf("OP2-E1M7-E1M8", "OP1-E1M8", "OP1-E1M9")) {
+            assertNull(
+                SeamCaller.campaignClusterSpecs()
+                    .firstOrNull { it.name == lump },
+                lump,
+            )
+        }
     }
 }

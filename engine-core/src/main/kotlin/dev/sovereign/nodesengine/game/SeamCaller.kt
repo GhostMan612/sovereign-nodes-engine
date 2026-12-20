@@ -3,7 +3,9 @@ package dev.sovereign.nodesengine.game
 /**
  * Menu/campaign seam caller (UltraDooM Round 18, lane 01; Round 19
  * lane 01 extends preparation/routing to the E1M4+E1M5 rejoin
- * cluster): the routing decision between the prepared stitched
+ * cluster; Round 21 lane 01 to the E1M6+E1M7 cluster, with E1M8
+ * kept a boss singleton): the routing decision between the
+ * prepared stitched
  * clusters ([SeamHostSession], Round 17) and the existing
  * single-map start, plus the campaign position a cluster exit
  * advances from.
@@ -62,17 +64,21 @@ object SeamCaller {
 
     /**
      * Every campaign cluster the host prepares at pack install, in
-     * route order (Round 19): the Op1 opening E1M1+E1M2+E1M3 and
-     * the rejoin E1M4+E1M5. The E1M9 secret singleton is
-     * deliberately absent: it is entered by secret exit as a
+     * route order (Round 19; E1M6+E1M7 added Round 21): the Op1
+     * opening E1M1+E1M2+E1M3, the rejoin E1M4+E1M5, and the Op2
+     * E1M6+E1M7 graft. The two hard-break singletons are
+     * deliberately absent: E1M9 is entered by secret exit as a
      * single map and returns to E1M4, where the rejoin cluster
-     * then routes -- it is never walked into as a corridor.
-     * Each spec prepares independently fail-closed; one denied
-     * cluster never unprepares the other.
+     * then routes, and E1M8 is the boss singleton entered by the
+     * virtual boss-exit break from E1M7 as a single map -- neither
+     * is ever walked into as a corridor or co-resident with a
+     * cluster. Each spec prepares independently fail-closed; one
+     * denied cluster never unprepares the others.
      */
     fun campaignClusterSpecs(): List<StitchClusterSpec> = listOf(
         StitchBake.op1OpeningSpec(),
         StitchBake.op1RejoinSpec(),
+        StitchBake.op2E1M6E1M7Spec(),
     )
 
     /**
@@ -123,9 +129,10 @@ object SeamCaller {
      * pack declares [manifestMap] as its entry map? A fresh entry
      * (campaign start position) honours the manifest: stitch only
      * the cluster the manifest starts in. A continuation position
-     * (E1M4 after the opening cluster or the E1M9 secret return)
-     * is authoritative campaign state -- the manifest entry map
-     * must not drag it back to E1M1 or block the rejoin stitch.
+     * (E1M4 after the opening cluster or the E1M9 secret return,
+     * E1M6 after the rejoin cluster) is authoritative campaign
+     * state -- the manifest entry map must not drag it back to
+     * E1M1 or block the rejoin / E1M6+E1M7 stitch.
      */
     fun mayStitchEntry(
         position: CampaignPosition,
@@ -142,8 +149,8 @@ object SeamCaller {
      * Single-map fallback for a campaign/menu entry: the manifest
      * entry map only for a fresh entry that declares one,
      * otherwise the campaign position's own map -- an unprepared
-     * or denied E1M4+E1M5 cluster falls back to E1M4 single, never
-     * back to the manifest's E1M1.
+     * or denied E1M4+E1M5 cluster falls back to E1M4 single and
+     * E1M6+E1M7 to E1M6 single, never back to the manifest's E1M1.
      */
     fun entrySingleMap(
         position: CampaignPosition,
@@ -165,8 +172,15 @@ object SeamCaller {
      * span of the chapter. A cluster reaching past the finale into
      * the secret map (E1M8+E1M9 shape) is refused: the secret map
      * is entered by secret exit, never walked into as a corridor.
-     * Branch positions never stitch (branch lumps are host-loaded
-     * single maps).
+     * In an episode (E#) chapter a cluster reaching the finale
+     * itself is also refused (Round 21): E#M8 is the boss
+     * singleton hard break ([E1M8E1M9Plan]), never co-resident
+     * with E1M7 or bound as a one-origin cluster -- it starts and
+     * exits as the single map, mirroring the bake gate that
+     * denies a boss-exit map in any multi-origin lump. MAP-style
+     * chapters keep the plain finale bound (no boss-singleton
+     * plan exists for them here). Branch positions never stitch
+     * (branch lumps are host-loaded single maps).
      */
     fun isConsecutiveCluster(
         position: CampaignPosition,
@@ -176,6 +190,9 @@ object SeamCaller {
         if (origins.distinct().size != origins.size) return false
         val finalIndex = position.mapIndex + origins.size - 1
         if (finalIndex > position.normalFinaleIndex) return false
+        if (position.chapter.id.startsWith("E") &&
+            finalIndex >= position.normalFinaleIndex
+        ) return false
         return origins.indices.all { i ->
             origins[i] == CampaignMaps.mapName(
                 position.chapter.id, position.mapIndex + i,

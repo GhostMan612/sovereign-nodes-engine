@@ -196,7 +196,7 @@ object StitchBake {
     private const val COORD_MAX = 32_767
     private val EXIT_SPECIALS = setOf(11, 51) // vanilla exit / secret exit
 
-    // ---- Op1 E1 cluster specs (the continuation this lane bakes) ----
+    // ---- E1 cluster specs (the continuation this lane bakes) ----
 
     /** Op1 unit 1: E1M1+E1M2+E1M3 graft; skip/secret exits virtual. */
     fun op1OpeningSpec(): StitchClusterSpec = StitchClusterSpec(
@@ -221,6 +221,24 @@ object StitchBake {
         name = "OP1-E1M4-E1M5",
         origins = E1M4E1M5Cluster.origins,
         seams = E1M4E1M5Cluster.seams,
+        secretMaps = setOf("E1M9"),
+        bossExitMaps = setOf("E1M8"),
+    )
+
+    /**
+     * Op2 first unit (Round 21 lane 01): E1M6+E1M7 graft, entered
+     * by the virtual chapter seam E1M5->E1M6 and exited by the
+     * virtual boss-exit break E1M7->E1M8 ([E1M6E1M7Cluster] plan).
+     * E1M8 is the boss singleton ([E1M8E1M9Plan.E1M8Boss]): never
+     * co-resident, never grafted, never previewed -- it has no
+     * cluster spec here and starts as the single map; only the
+     * hard-break guards name it (and the E1M9 secret map), so a
+     * spec that tried to smuggle either in would deny at bake.
+     */
+    fun op2E1M6E1M7Spec(): StitchClusterSpec = StitchClusterSpec(
+        name = "OP2-E1M6-E1M7",
+        origins = E1M6E1M7Cluster.origins,
+        seams = E1M6E1M7Cluster.seams,
         secretMaps = setOf("E1M9"),
         bossExitMaps = setOf("E1M8"),
     )
