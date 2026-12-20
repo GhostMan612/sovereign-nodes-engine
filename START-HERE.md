@@ -1,54 +1,50 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R26, base `f95f41f`, draft PR #11):**
-lane01 E3 cluster only integrated under Glenn go-ahead
-despite flags `call_01a294f56e21755eb5505710c971d8e6` +
-`call_01a2950c1689712181e841dadc50b90c`. Sixth physical
-cluster E3M1+E3M2 (`OP3-E3M1-E3M2`) prepares/routes with
-opening E1M1–E1M3 + rejoin E1M4+E1M5 + E1M6+E1M7 +
-E2M1–E2M4 + E2M6+E2M7; stitch plan ends at E3M1+E3M2 (no
-E3M3 census/seam in-repo — E3M3 not grafted, Glenn plan
-change if wanted), E3M8 boss / E3M9 secret guarded
-singletons, no E3 secret leg asserted. **Lane02
-(secret-exit table) flag-excluded**
-`call_01a2950f5daa779ca5b229a255778493` — not read/applied/
-pruned, Glenn fresh go-ahead naming that flag required.
-R25: fifth cluster E2M6+E2M7 + device-truth docs. R24:
-Python verifier strict duplicate JSON keys, Python
-**117/117** (integrator-run R26). GRAFTED status surface
-(R22): `SeamHost` statusLine/logLine/statusLines fail-closed
-formatter, `Hud.drawSeamStatus` menu strip (y≥178, cap 3 —
-4th/5th/6th cluster lines are log/debug-HUD only, strip
-redesign follow-up), `EngineHost.seamStatusLines` + `Log.i`
-seam-status, `MainActivity` debug-HUD readout. JVM suite
-**711/711** (698 + 13 R26 tests, integrator-run), E1M1
-anchor `5eefbb22…` tic 1244 replay match (not re-run; no
-playsim diff), D5 FULL **10823 parked**, corpus **0/8 —
+**Current state (R27, base `5ec979e`, draft PR #11):**
+Lane A secret-exit leg table + HUD alignment and Lane B
+graft-denial census/fixes/detail integrated under Glenn
+go-ahead despite flags
+`call_01a2950f5daa779ca5b229a255778493` +
+`call_01a2952b1e2f7212a696af0c75291be0`. Secret legs explicit
+E1/E2/DOOM2/PLUTONIA/TNT, E3–E6/NRFTL/RUST fail closed;
+HUD right-aligned, armor anchor 205→221, face offsets
+honored. Freedoom census reproduced Glenn's 20 Dec device
+screenshot exactly (6 clusters fallback, reasons
+2/1/1/3/1/1); bake exit set normal {11, 52, 197}
+inert+trigger / secret {51, 124, 198} inert-not-trigger
+(E2/E3 fallback crossing armed), special 102 floor-lower
+not exit, verbatim denial `detailLines()` on pause strip
+(9 lines) + debug readout. **Graft still denied** —
+plan-level geometry (interior exits, zero west-edge entry
+walls), corridor synthesis is Glenn's plan call; fallback
+crossable. JVM suite **723 found** (722 successful + 1
+gated census aborted integrator-run, census 1/1 Lane B
+Freedoom, 0 failed; @Test 711 → 723), Python **117/117**
+integrator-run, anchor `5eefbb22…` tic 1244 (not re-run;
+no playsim diff), D5 FULL **10823 parked**, corpus **0/8 —
 demo-sync NOT claimed**, production_sources 65; SNSV
-untouched. Pre-existing `CampaignMaps.secretExitTarget` vs
-stitch-plan secret-host inconsistency flagged, not changed
-(Glenn call; lane02 above). Device acceptance package:
+untouched. R26: sixth cluster E3M1+E3M2, lane02 secret
+patch flag-excluded then, landed R27. R25: fifth cluster
+E2M6+E2M7 + device-truth docs. R24: Python verifier strict
+duplicate JSON keys. Device acceptance package:
 `docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md` (extend to six
-clusters incl. OP3-E3M1-E3M2 + status-surface
-legibility/logcat at bake time). Real-pack graft/menu
-acceptance (incl. six-cluster graft + boot cost ×6,
-mid-cluster save/load, E1M8 boss-death exit, E2M5 host
-exit) + R26-head device remain **UNTESTED** (laptop bake →
-BLU B160V → Moto G 2025 owed).
-Device truth: Glenn screenshot 20 Dec 2026 14:05 CST shows
-a current build running on device (tier=STANDARD,
-mode=RETRO, DEMO, HUD 50/100) with all four shown clusters
-HOST-DRIVEN FALLBACK — GRAFT DENIED (OP1-E1M1-E1M3
-reasons=2, OP1-E1M4-E1M5 reasons=1, OP2-E1M6-E1M7
-reasons=1, OP2-E2M1-E2M4 reasons=3): fail-closed fallback
-proven on device, physical graft NOT yet accepted on a
-real pack; denial-reason detail/fix is the next device
-lane. Earlier APK WAS installed and tested by Glenn — the
+clusters + denial-detail/HUD retest at bake time). Real-pack
+graft/menu acceptance + R27-head device remain **UNTESTED**
+(laptop bake → BLU B160V → Moto G 2025 owed; Glenn retest
+screenshot is HUD/denial-detail proof).
+Device truth: Glenn screenshot 20 Dec 2026 14:05 CST shows a
+current build running on device (tier=STANDARD, mode=RETRO,
+DEMO, HUD 50/100) with all four shown clusters HOST-DRIVEN
+FALLBACK — GRAFT DENIED (OP1-E1M1-E1M3 reasons=2,
+OP1-E1M4-E1M5 reasons=1, OP2-E1M6-E1M7 reasons=1,
+OP2-E2M1-E2M4 reasons=3): fail-closed fallback proven on
+device, physical graft NOT yet accepted on a real pack.
+Earlier APK WAS installed and tested by Glenn — the
 joystick/button layout and the Doomguy-photo start/escape
 menu were configured from that device testing, and the BLU
 load was slow/choppy on 16 Dec 2026
 (`docs/phase01/BLU-LOWEND-LAYOUT-PERF.md`). Changes since
-the screenshot build, including the R26 head, are
+the screenshot build, including the R27 head, are
 device-UNTESTED.
 Other Python JSON (`tools/qa`, `tools/corpus-oracle`) and
 Kotlin nested-manifest duplicates remain last-wins
@@ -60,8 +56,8 @@ personal baked build straight to menu is the only path.
 
 | Start with | Where to look |
 |---|---|
-| Latest status | [R26 status](docs/phase01/swarm-r26-2026-12-20/STATUS-ROUND26-2026-12-20.md) · [R25 status](docs/phase01/swarm-r25-2026-12-20/STATUS-ROUND25-2026-12-20.md) · [R24 status](docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md) · [R23 status](docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md) · [R22 status](docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md) · [R21 status](docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md) · [R20 status](docs/phase01/swarm-r20-2026-12-20/STATUS-ROUND20-2026-12-20.md) · [R19 status](docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md) · [R18 status](docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md) · [R17 status](docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md) · [R16 status](docs/phase01/swarm-r16-2026-12-20/STATUS-ROUND16-2026-12-20.md) · [R15 status](docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md) · [R14 status](docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md) · [R13 status](docs/phase01/swarm-r13-2026-12-20/STATUS-ROUND13-2026-12-20.md) · [R12 status](docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md) · [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
-| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R26 run](docs/qa/runs/2026-12-20_swarm-r26.json) · [R25 run](docs/qa/runs/2026-12-20_swarm-r25.json) · [R24 run](docs/qa/runs/2026-12-20_swarm-r24.json) · [R23 run](docs/qa/runs/2026-12-20_swarm-r23.json) · [R22 run](docs/qa/runs/2026-12-20_swarm-r22.json) · [R21 run](docs/qa/runs/2026-12-20_swarm-r21.json) · [R20 run](docs/qa/runs/2026-12-20_swarm-r20.json) · [R19 run](docs/qa/runs/2026-12-20_swarm-r19.json) · [R18 run](docs/qa/runs/2026-12-20_swarm-r18.json) · [R17 run](docs/qa/runs/2026-12-20_swarm-r17.json) · [R16 run](docs/qa/runs/2026-12-20_swarm-r16.json) · [R15 run](docs/qa/runs/2026-12-20_swarm-r15.json) · [R14 run](docs/qa/runs/2026-12-20_swarm-r14.json) · [R13 run](docs/qa/runs/2026-12-20_swarm-r13.json) · [R12 run](docs/qa/runs/2026-12-20_swarm-r12.json) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
+| Latest status | [R27 status](docs/phase01/swarm-r27-2026-12-20/STATUS-ROUND27-2026-12-20.md) · [R26 status](docs/phase01/swarm-r26-2026-12-20/STATUS-ROUND26-2026-12-20.md) · [R25 status](docs/phase01/swarm-r25-2026-12-20/STATUS-ROUND25-2026-12-20.md) · [R24 status](docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md) · [R23 status](docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md) · [R22 status](docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md) · [R21 status](docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md) · [R20 status](docs/phase01/swarm-r20-2026-12-20/STATUS-ROUND20-2026-12-20.md) · [R19 status](docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md) · [R18 status](docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md) · [R17 status](docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md) · [R16 status](docs/phase01/swarm-r16-2026-12-20/STATUS-ROUND16-2026-12-20.md) · [R15 status](docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md) · [R14 status](docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md) · [R13 status](docs/phase01/swarm-r13-2026-12-20/STATUS-ROUND13-2026-12-20.md) · [R12 status](docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md) · [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
+| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R27 run](docs/qa/runs/2026-12-20_swarm-r27.json) · [R26 run](docs/qa/runs/2026-12-20_swarm-r26.json) · [R25 run](docs/qa/runs/2026-12-20_swarm-r25.json) · [R24 run](docs/qa/runs/2026-12-20_swarm-r24.json) · [R23 run](docs/qa/runs/2026-12-20_swarm-r23.json) · [R22 run](docs/qa/runs/2026-12-20_swarm-r22.json) · [R21 run](docs/qa/runs/2026-12-20_swarm-r21.json) · [R20 run](docs/qa/runs/2026-12-20_swarm-r20.json) · [R19 run](docs/qa/runs/2026-12-20_swarm-r19.json) · [R18 run](docs/qa/runs/2026-12-20_swarm-r18.json) · [R17 run](docs/qa/runs/2026-12-20_swarm-r17.json) · [R16 run](docs/qa/runs/2026-12-20_swarm-r16.json) · [R15 run](docs/qa/runs/2026-12-20_swarm-r15.json) · [R14 run](docs/qa/runs/2026-12-20_swarm-r14.json) · [R13 run](docs/qa/runs/2026-12-20_swarm-r13.json) · [R12 run](docs/qa/runs/2026-12-20_swarm-r12.json) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
 | Q5 history (fixed R7) | [Q5 diagnostic (historical)](docs/qa/runs/2026-12-19_wo-r3-q5-diagnostic.json) · [R7 status](docs/phase01/swarm-r7-2026-12-19/STATUS-ROUND7-2026-12-19.md) |
 | Trace the state | [SaveCodec](engine-core/src/main/kotlin/dev/sovereign/nodesengine/game/SaveGame.kt) · [Simulator](engine-core/src/main/kotlin/dev/sovereign/nodesengine/sim/Simulator.kt) |
 
