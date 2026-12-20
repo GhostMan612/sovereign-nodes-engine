@@ -217,6 +217,27 @@ class MegaDooMTest {
                 "\"title\":\"BAKED MEGAWAD\",\"title\":\"OTHER\""),
             good.replaceFirst("\"manifest\":",
                 "\"manifest\":{},\"manifest\":"),
+            // Duplicate envelope keys spelled with \u escapes:
+            // JsonParser decodes "vers\u0069on" to "version"
+            // (last-wins, as json.load), so an escaped twin is
+            // the same duplicate — a plain-text counter that
+            // only sees the unescaped spelling lets it through
+            // (R13 reviewer minor, R15 fix). Either order, any
+            // envelope key, hex digits either case.
+            good.replace("\"version\":1",
+                "\"vers\\u0069on\":2,\"version\":1"),
+            good.replace("\"version\":1",
+                "\"version\":1,\"vers\\u0069on\":1"),
+            good.replace("\"catalog\":\"megadoom\"",
+                "\"catalog\":\"other\",\"catalo\\u0067\":\"megadoom\""),
+            good.replace("\"packs\":[",
+                "\"packs\":[],\"pac\\u006Bs\":["),
+            good.replace("\"id\":\"baked-megawad\"",
+                "\"id\":\"baked-megawad\",\"\\u0069d\":\"other-pack\""),
+            good.replace("\"title\":\"BAKED MEGAWAD\"",
+                "\"title\":\"BAKED MEGAWAD\",\"tit\\u006Ce\":\"OTHER\""),
+            good.replaceFirst("\"manifest\":",
+                "\"manifes\\u0074\":{},\"manifest\":"),
             // Unknown keys, incl. BYO-flavoured path fields, are
             // never silently carried at either level.
             good.dropLast(1) + ",\"path\":\"/sdcard/x.wad\"}",
@@ -230,6 +251,20 @@ class MegaDooMTest {
             assertTrue(MegaDooMCatalogManifest.parse(json)
                 is MegaDooMCatalog.Result.Err, "must reject: ${json.take(60)}")
         }
+    }
+
+    @Test fun `catalog manifest accepts single unicode escaped envelope key`() {
+        // One escaped spelling is ordinary JSON, identical to
+        // the plain key for JsonParser and json.load alike;
+        // only a second occurrence (any spelling) is the
+        // ambiguous duplicate rejected above.
+        val good = catalogJson()
+        val escaped = good.replace("\"version\":1", "\"vers\\u0069on\":1")
+            .replace("\"id\":\"baked-megawad\"", "\"\\u0069d\":\"baked-megawad\"")
+        val r = MegaDooMCatalogManifest.parse(escaped)
+        assertTrue(r is MegaDooMCatalog.Result.Ok, "escaped: $r")
+        assertEquals(listOf("ultradoom-campaign", "baked-megawad"),
+            (r as MegaDooMCatalog.Result.Ok).catalog.packs.map { it.id })
     }
 
     @Test fun `catalog manifest accepts pretty printed and reordered keys`() {

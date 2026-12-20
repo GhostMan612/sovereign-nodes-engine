@@ -210,12 +210,20 @@ object MegaDooMCatalogManifest {
         // (slug id, menu title, map, basename, sha256, role)
         // forbids '"', so no legitimate value can contain a
         // quoted-key pattern, and a hostile one fails closed.
+        // The count must be escape-aware (R15): JsonParser decodes
+        // \uXXXX in keys, so "vers\u0069on" IS "version" to the
+        // parser and to json.load, but a plain-text counter saw
+        // only the unescaped twin and let the duplicate through.
+        // envelopeKeyRegex matches each key letter spelled plain
+        // or as its \u escape, so every spelling counts; a single
+        // escaped key is ordinary JSON and still parses, a second
+        // occurrence in any spelling rejects.
         for ((key, want) in listOf(
             "catalog" to 1, "version" to 1, "packs" to 1,
             "id" to entries.size, "title" to entries.size,
             "manifest" to entries.size,
         )) {
-            val seen = Regex("\"$key\"\\s*:").findAll(json).count()
+            val seen = envelopeKeyRegex(key).findAll(json).count()
             if (seen != want) {
                 return err("key '$key' occurs $seen times, want $want")
             }
@@ -247,6 +255,23 @@ object MegaDooMCatalogManifest {
             packs += BakedPack(id, title, manifest)
         }
         return MegaDooMCatalog.create(packs)
+    }
+
+    /** Raw-text pattern for one envelope [key] in any JSON
+     *  spelling: each letter plain or as its `\u00XX` escape
+     *  (hex digits either case; `\u` itself is lowercase-only in
+     *  JSON, and no other escape can spell a letter). The closing
+     *  quote anchors the match to the whole key, so a longer key
+     *  sharing a prefix never counts. Keys here are [a-z] only,
+     *  so the plain spelling needs no regex escaping. */
+    private fun envelopeKeyRegex(key: String): Regex {
+        val body = key.map { c ->
+            val hex = c.code.toString(16).padStart(4, '0').map { h ->
+                if (h in 'a'..'f') "[$h${h.uppercaseChar()}]" else "$h"
+            }.joinToString("")
+            "(?:$c|\\\\u$hex)"
+        }.joinToString("")
+        return Regex("\"$body\"\\s*:")
     }
 
     /** Compact JSON for a parsed value (manifest hand-off only).
