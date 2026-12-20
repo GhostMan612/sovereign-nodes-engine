@@ -16,6 +16,12 @@ fails closed, mirroring the core contract
     music-<lump>.ogg with unique lumps
   * on-disk payload set is EXACTLY the manifest set (an unlisted
     .wad/.sntc/.ogg or any stray file aborts), sha256 exact
+  * duplicate JSON keys reject strict at every object level
+    (catalog envelope, pack entry, embedded/on-disk manifest,
+    file entry), in any spelling incl. \\uXXXX-escaped -- the
+    Kotlin catalog parser rejects duplicate envelope keys the
+    same way (R15), so a catalog can never verify as one pack
+    set here and boot as another on device
 
 Usage:
   megadoom_catalog.py check-spec <spec>
@@ -71,6 +77,39 @@ SHELL_META = set("`$;|&<>\\\n\r\0")
 
 class Fail(Exception):
     pass
+
+
+def _no_duplicate_keys(pairs):
+    """object_pairs_hook: reject duplicate keys strict.
+
+    The hook receives keys already decoded, so a key spelled
+    with a \\uXXXX escape (e.g. "vers\\u0069on") collides with
+    its plain twin ("version") exactly as it does in the
+    Kotlin catalog parser, which decodes escapes in keys and
+    rejects a second occurrence in any spelling (R15). A
+    single escaped key is ordinary JSON and still parses.
+    json.load applies the hook to every object at every
+    nesting level, so envelope, pack-entry, manifest and
+    file-entry duplicates all reject -- never last-wins.
+    """
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise Fail(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _load_json(fh, what):
+    """Parse JSON from fh fail-closed: duplicate keys (any
+    spelling, any level) and malformed JSON both raise Fail
+    naming `what` (e.g. "<pack>: manifest", "catalog")."""
+    try:
+        return json.load(fh, object_pairs_hook=_no_duplicate_keys)
+    except Fail as e:
+        raise Fail(f"{what}: {e}")
+    except json.JSONDecodeError as e:
+        raise Fail(f"{what} JSON invalid: {e}")
 
 
 def _split(field, lineno):
@@ -210,10 +249,7 @@ def verify_pack_dir(pack_id, pack_dir):
     if not os.path.isfile(manifest_path):
         raise Fail(f"{pack_id}: missing {manifest_path}")
     with open(manifest_path, encoding="utf-8") as fh:
-        try:
-            manifest = json.load(fh)
-        except json.JSONDecodeError as e:
-            raise Fail(f"{pack_id}: manifest JSON invalid: {e}")
+        manifest = _load_json(fh, f"{pack_id}: manifest")
     files = validate_manifest(pack_id, manifest)
     listed = {f["name"] for f in files}
     on_disk = set()
@@ -268,10 +304,7 @@ def verify_assets(assets_dir):
             raise Fail(f"stale single-pack file beside catalog: "
                        f"{entry.name} (re-run bake-megadoom.sh)")
     with open(catalog_path, encoding="utf-8") as fh:
-        try:
-            catalog = json.load(fh)
-        except json.JSONDecodeError as e:
-            raise Fail(f"catalog JSON invalid: {e}")
+        catalog = _load_json(fh, "catalog")
     if catalog.get("catalog") != "megadoom" \
             or catalog.get("version") != 1:
         raise Fail("catalog marker/version not megadoom/1")

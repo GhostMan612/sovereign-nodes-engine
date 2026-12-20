@@ -168,6 +168,152 @@ class AssembleVerifyTest(unittest.TestCase):
         with self.assertRaises(mc.Fail):
             mc.verify_assets(self.assets)
 
+class DuplicateKeyTest(unittest.TestCase):
+    """R21: duplicate JSON keys reject strict at every object
+    level, any spelling -- mirroring the Kotlin catalog parser
+    (R15 envelope). json.load's default last-wins would let a
+    catalog verify as one pack set and boot as another. Raw
+    text is written by hand: json.dump cannot emit duplicates
+    or \\uXXXX-escaped key spellings."""
+
+    PACK = "ultradoom-campaign"
+    SPEC1 = "ultradoom-campaign | ULTRADOOM CAMPAIGN | /w/doom.wad\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.assets = self.tmp.name
+        self.packs_root = os.path.join(self.assets, "packs")
+        os.makedirs(self.packs_root)
+        self.manifest = write_pack(
+            self.packs_root, self.PACK,
+            [("00-iwad.wad", "iwad", b"IWAD-synthetic")])
+        self.pack_dir = os.path.join(self.packs_root, self.PACK)
+        self.manifest_path = os.path.join(self.pack_dir,
+                                          "pack-manifest.json")
+        self.files_json = json.dumps(self.manifest["files"])
+        self.catalog_path = os.path.join(self.assets,
+                                         "megadoom-catalog.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_manifest_raw(self, text):
+        with open(self.manifest_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def manifest_raw(self, pack_keys):
+        # pack_keys: raw '"key": "value"' fragments, comma-joined
+        # by the caller, so duplicates/escapes stay literal.
+        return "{" + pack_keys + ', "files": ' + self.files_json + "}"
+
+    def assemble(self):
+        return mc.assemble(mc.parse_spec(self.SPEC1), self.packs_root,
+                           self.catalog_path)
+
+    def write_catalog_raw(self, text):
+        with open(self.catalog_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def catalog_raw(self, version_keys, entry=None):
+        if entry is None:
+            entry = json.dumps(
+                {"id": self.PACK, "title": "ULTRADOOM CAMPAIGN",
+                 "manifest": self.manifest})
+        return ('{"catalog": "megadoom", ' + version_keys +
+                ', "packs": [' + entry + "]}")
+
+    def assert_dup_rejected(self, fn):
+        with self.assertRaises(mc.Fail) as ctx:
+            fn()
+        self.assertIn("duplicate JSON key", str(ctx.exception))
+
+    def test_manifest_plain_duplicate_key_rejected(self):
+        # Same value twice: ambiguous bake output rejects even
+        # though last-wins would have verified fine.
+        self.write_manifest_raw(self.manifest_raw(
+            '"pack": "ultradoom-campaign", '
+            '"pack": "ultradoom-campaign"'))
+        self.assert_dup_rejected(
+            lambda: mc.verify_pack_dir(self.PACK, self.pack_dir))
+
+    def test_manifest_escaped_duplicate_key_rejected_both_orders(self):
+        plain = '"pack": "ultradoom-campaign"'
+        escaped = r'"p\u0061ck": "ultradoom-campaign"'
+        for keys in (plain + ", " + escaped,
+                     escaped + ", " + plain):
+            with self.subTest(keys=keys):
+                self.write_manifest_raw(self.manifest_raw(keys))
+                self.assert_dup_rejected(
+                    lambda: mc.verify_pack_dir(self.PACK,
+                                               self.pack_dir))
+
+    def test_manifest_nested_duplicate_key_rejected(self):
+        # Duplicate inside a files[] entry, plain and escaped.
+        entry = self.manifest["files"][0]
+        for dup in ('"name": "00-iwad.wad", "name": "00-iwad.wad"',
+                    r'"name": "00-iwad.wad", "n\u0061me": "00-iwad.wad"'):
+            with self.subTest(dup=dup):
+                files = ("[{" + dup + ', "role": "iwad", "sha256": "'
+                         + entry["sha256"] + '"}]')
+                self.write_manifest_raw(
+                    '{"pack": "ultradoom-campaign", "files": '
+                    + files + "}")
+                self.assert_dup_rejected(
+                    lambda: mc.verify_pack_dir(self.PACK,
+                                               self.pack_dir))
+
+    def test_single_escaped_key_still_parses(self):
+        # One escaped spelling is ordinary JSON, manifest level...
+        self.write_manifest_raw(self.manifest_raw(
+            r'"p\u0061ck": "ultradoom-campaign"'))
+        manifest = mc.verify_pack_dir(self.PACK, self.pack_dir)
+        self.assertEqual(manifest["pack"], self.PACK)
+        # ...and catalog envelope level (Kotlin R15 parity).
+        with open(self.manifest_path, "w", encoding="utf-8") as fh:
+            json.dump(self.manifest, fh)
+        self.assemble()
+        self.write_catalog_raw(self.catalog_raw(r'"vers\u0069on": 1'))
+        packs = mc.verify_assets(self.assets)
+        self.assertEqual([p["id"] for p in packs], [self.PACK])
+
+    def test_catalog_envelope_duplicate_key_rejected(self):
+        self.assemble()
+        plain = '"version": 1'
+        escaped = r'"vers\u0069on": 1'
+        for keys in (plain + ", " + plain,
+                     plain + ", " + escaped,
+                     escaped + ", " + plain):
+            with self.subTest(keys=keys):
+                self.write_catalog_raw(self.catalog_raw(keys))
+                self.assert_dup_rejected(
+                    lambda: mc.verify_assets(self.assets))
+
+    def test_catalog_nested_duplicate_key_rejected(self):
+        self.assemble()
+        manifest_json = json.dumps(self.manifest)
+        # Duplicate "id" in the pack entry...
+        entry_dup_id = (
+            '{"id": "ultradoom-campaign", '
+            '"id": "ultradoom-campaign", '
+            '"title": "ULTRADOOM CAMPAIGN", "manifest": '
+            + manifest_json + "}")
+        # ...and duplicate "pack" in the embedded manifest,
+        # while the on-disk manifest stays clean.
+        entry_dup_manifest = (
+            '{"id": "ultradoom-campaign", '
+            '"title": "ULTRADOOM CAMPAIGN", "manifest": '
+            + self.manifest_raw(
+                '"pack": "ultradoom-campaign", '
+                r'"p\u0061ck": "ultradoom-campaign"')
+            + "}")
+        for entry in (entry_dup_id, entry_dup_manifest):
+            with self.subTest(entry=entry[:60]):
+                self.write_catalog_raw(
+                    self.catalog_raw('"version": 1', entry=entry))
+                self.assert_dup_rejected(
+                    lambda: mc.verify_assets(self.assets))
+
+
 class PlanTest(unittest.TestCase):
     """lane09: plan is the only spec->argv path (NUL fields)."""
 
