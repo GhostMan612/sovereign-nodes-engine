@@ -84,9 +84,8 @@ object SeamCaller {
      * cluster's exit lands on E2M5, the secret-host singleton,
      * whose normal exit lands on E2M6, where the E2M6+E2M7 graft
      * then routes (the plan's secret leg E2M5->E2M9->E2M6 is
-     * declared in [E2M5E2M8E2M9Plan]; the simplified campaign
-     * advance table does not route it yet -- recorded Glenn call,
-     * unchanged here); E2M9 (secret) and E2M8 (boss, entered by
+     * declared in [E2M5E2M8E2M9Plan] and routed by the campaign
+     * advance leg table since Round 26); E2M9 (secret) and E2M8 (boss, entered by
      * the E2M6+E2M7 boss-exit break, bridge exit to E3M1)
      * likewise start as single maps -- none is ever walked into
      * as a corridor or co-resident with a cluster. The E2M8

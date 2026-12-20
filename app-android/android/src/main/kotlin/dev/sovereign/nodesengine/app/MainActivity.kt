@@ -447,13 +447,13 @@ fun DemoScreen(host: EngineHost, input: InputState) {
     // R22 lane02: seam GRAFTED/fallback readout, polled like
     // tier/mode (plain host state, not snapshot state).
     var seamStatus by remember {
-        mutableStateOf(host.seamStatusLines.joinToString("\n"))
+        mutableStateOf(host.seamDetailLines.joinToString("\n"))
     }
     LaunchedEffect(host) {
         while (true) {
             phase = host.shell.phase
             mode = host.displaySettings.mode
-            seamStatus = host.seamStatusLines.joinToString("\n")
+            seamStatus = host.seamDetailLines.joinToString("\n")
             delay(250)
         }
     }

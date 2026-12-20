@@ -228,6 +228,71 @@ class SeamStatusSurfaceTest {
     }
 
     @Test
+    fun `detail lines surface actual denial reasons strip-safe`() {
+        val session = fallback()
+        val lines = session.detailLines()
+        assertEquals(session.statusLine(), lines.first())
+        assertTrue(lines.size > 1, "no reason lines: $lines")
+        // Every reason's words survive sanitising/wrapping, in
+        // order, recognisable against the verbatim log line.
+        val joined = lines.drop(1).joinToString(" ")
+            .replace(Regex(" +"), " ")
+        for (reason in session.denialReasons) {
+            val words = reason.uppercase()
+                .replace(Regex("[^A-Z0-9 -:=+>/]"), " ")
+                .replace(Regex(" +"), " ").trim()
+            assertTrue(words in joined, "$words not in $joined")
+        }
+        assertTrue(lines.drop(1).any { it.trimStart().startsWith("DENY ") })
+        for (line in lines) {
+            assertTrue(line.length <= 76, line)
+            assertTrue(
+                line.all {
+                    it in 'A'..'Z' || it in '0'..'9' || it in " -:=+>/"
+                },
+                line,
+            )
+        }
+        // Grafted and empty surfaces stay single-line honest.
+        assertEquals(listOf(grafted().statusLine()), grafted().detailLines())
+        assertEquals(
+            listOf("SEAM: NO CLUSTER PREPARED - SINGLE-MAP"),
+            SeamHost.detailLines(emptyList()),
+        )
+        assertEquals(
+            grafted().detailLines() + session.detailLines(),
+            SeamHost.detailLines(listOf(grafted(), session)),
+        )
+    }
+
+    @Test
+    fun `pause strip geometry draws more lines above main-menu strip`() {
+        val lines = SeamHost.detailLines(listOf(fallback(), fallback()))
+        assertTrue(lines.size > 3, "fixture too short: $lines")
+        val tall = FrameBuffer().also {
+            Screens.drawSeamStatus(it, lines, maxLines = 9, topY = 134)
+        }
+        var minY = Int.MAX_VALUE
+        var drawn = 0
+        for (y in 0 until tall.height) for (x in 0 until tall.width) {
+            if (tall[x, y] != 0) {
+                drawn++
+                if (y < minY) minY = y
+                assertTrue(y >= 134, "pixel above pause strip at $x,$y")
+            }
+        }
+        assertTrue(drawn > 0 && minY < 178, "minY=$minY drawn=$drawn")
+        // Cap still drops whole lines: 3-line cap equals default.
+        val capped = FrameBuffer().also {
+            Screens.drawSeamStatus(it, lines, maxLines = 3, topY = 178)
+        }
+        val default = FrameBuffer().also {
+            Screens.drawSeamStatus(it, lines)
+        }
+        assertEquals(default.sha256(), capped.sha256())
+    }
+
+    @Test
     fun `android host surfaces seam status in log menu pause and debug hud`() {
         val root = repoRoot()
         val host = File(
@@ -248,10 +313,13 @@ class SeamStatusSurfaceTest {
         assertTrue("logSeamStatus(\"cluster-start\")" in host)
         assertTrue("logSeamStatus(\"seam-enter-next\")" in host)
         assertTrue("result.session.logLine()" in host)
-        // Menu + pause strip, debug-HUD readout.
-        assertTrue("Screens.drawSeamStatus(it, seamStatusLines)" in host)
-        assertTrue("Screens.drawSeamStatus(" in host)
-        assertTrue("host.seamStatusLines" in main)
+        // Menu + pause strip, debug-HUD readout: detail lines
+        // (actual denial reasons), not counts only (R27 lane B).
+        assertTrue("val seamDetailLines" in host)
+        assertTrue("SeamHost.detailLines(seamHosts.values)" in host)
+        assertTrue("Screens.drawSeamStatus(it, seamDetailLines)" in host)
+        assertTrue("overlay, seamDetailLines" in host)
+        assertTrue("host.seamDetailLines" in main)
     }
 
     private fun repoRoot(): File {

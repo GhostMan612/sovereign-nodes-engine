@@ -61,6 +61,11 @@ class VanillaContentTest {
         assertEquals(SpecialKind.EXIT_SECRET, r.linedefSpecials[51]!!.kind)
         assertEquals(SpecialKind.EXIT_NORMAL, r.linedefSpecials[52]!!.kind)
         assertEquals(SpecialTrigger.WALK, r.linedefSpecials[52]!!.trigger)
+        // 102 is S1 floor lower to highest neighbor, not an exit
+        // (R27 lane B: misregistration exited Freedoom E1M2).
+        assertEquals(SpecialKind.FLOOR_MOVE, r.linedefSpecials[102]!!.kind)
+        assertEquals(SpecialTrigger.USE, r.linedefSpecials[102]!!.trigger)
+        assertFalse(r.linedefSpecials[102]!!.repeatable)
         assertNotNull(r.linedefSpecials[137])
         // Vanilla table 1-137; ID24 reserved specials 2048-2098 (M9).
         assertTrue(r.linedefSpecials.all().all {

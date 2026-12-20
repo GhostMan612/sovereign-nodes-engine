@@ -96,6 +96,22 @@ object SeamHost {
             sessions.map { it.statusLine() }
         }
 
+    /**
+     * Strip/readout form (R27 lane B): [statusLines] summary per
+     * cluster plus, for fallback/inconsistent clusters, the
+     * actual denial reason strings word-wrapped to the 76-char
+     * strip width -- the device screenshot showed counts only
+     * (REASONS=2), which cannot be acted on. Grafted clusters
+     * stay one line. Callers cap how many lines their surface
+     * fits; the full list is the debug readout + log contract.
+     */
+    fun detailLines(sessions: Collection<SeamHostSession>): List<String> =
+        if (sessions.isEmpty()) {
+            listOf("SEAM: NO CLUSTER PREPARED - SINGLE-MAP")
+        } else {
+            sessions.flatMap { it.detailLines() }
+        }
+
     /** Full one-line-per-cluster log form of [statusLines]:
      *  grafted corridor seam ids, fallback denial reasons
      *  verbatim (newlines flattened so each cluster stays one
@@ -254,6 +270,62 @@ class SeamHostSession internal constructor(
                 "SEAM $name: INCONSISTENT STATE - TREAT AS FALLBACK"
         }
         return line.take(76)
+    }
+
+    /**
+     * [statusLine] plus each denial reason verbatim (sanitised
+     * to the TinyFont charset, word-wrapped at 76 chars with a
+     * DENY marker), for menu/pause strips and the debug readout.
+     * A grafted session is just its summary; a fallback with no
+     * recorded reason says so in the summary and adds nothing --
+     * never an invented reason. Fail-closed wording is inherited
+     * from [statusLine]: inconsistent state never reads GRAFTED.
+     */
+    fun detailLines(): List<String> {
+        val graftedOk = mode == SeamHostMode.GRAFTED &&
+            grafted != null && corridors.isNotEmpty() &&
+            denialReasons.isEmpty()
+        if (graftedOk || denialReasons.isEmpty()) {
+            return listOf(statusLine())
+        }
+        return listOf(statusLine()) + denialReasons.flatMap { reason ->
+            wrapStrip("DENY " + stripSafe(reason))
+        }
+    }
+
+    /** Uppercase TinyFont-safe form: A-Z 0-9 and " -:=+>/" kept,
+     *  everything else (parens, commas, underscores) becomes a
+     *  space, runs collapsed. Reason text stays readable and
+     *  recognisable against the verbatim log line. */
+    private fun stripSafe(text: String): String =
+        text.uppercase().map { ch ->
+            if (ch in 'A'..'Z' || ch in '0'..'9' || ch in " -:=+>/") {
+                ch
+            } else {
+                ' '
+            }
+        }.joinToString("").replace(Regex(" +"), " ").trim()
+
+    /** Word-wrap at 76 chars; continuation lines indent under
+     *  the DENY marker. A single over-long word is hard-split. */
+    private fun wrapStrip(text: String): List<String> {
+        val lines = mutableListOf<String>()
+        var rest = text
+        var first = true
+        while (rest.isNotEmpty()) {
+            val indent = if (first) "  " else "       "
+            val room = 76 - indent.length
+            if (rest.length <= room) {
+                lines += indent + rest
+                break
+            }
+            var cut = rest.lastIndexOf(' ', room)
+            if (cut <= 0) cut = room
+            lines += indent + rest.substring(0, cut).trimEnd()
+            rest = rest.substring(cut).trimStart()
+            first = false
+        }
+        return lines
     }
 
     /** [statusLine] plus the evidence behind it, for the host

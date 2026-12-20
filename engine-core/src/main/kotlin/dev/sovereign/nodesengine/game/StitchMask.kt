@@ -1236,13 +1236,12 @@ object E2M6E2M7Cluster {
  * asserted here (null = UNVERIFIED, never zero/none). Singleton
  * lumps need no shelf span; span stays 0 in [validate].
  *
- * Honest limit: this plan declares the E2M5->E2M9 secret seam and
- * the E2M9->E2M6 return seam, but the live campaign advance table
- * ([CampaignMaps.secretExitTarget] / secret return index) is the
- * pre-existing simplified table and does not yet route that leg
- * (recorded Glenn call, R23; not changed by this lane). The plan
- * seams are the stitch authority; wiring the advance table to
- * them is a separate all-episode campaign-data change.
+ * The live campaign advance table ([CampaignMaps.secretExitTarget]
+ * / [CampaignMaps.secretReturnTarget]) routes this leg since
+ * Round 26: E2M5 secret exit enters E2M9, E2M9 normal (or
+ * secret-flagged) exit returns to E2M6, and no other E2 map
+ * invents the secret map. The plan seams remain the stitch
+ * authority; the leg table is their campaign-advance mirror.
  */
 object E2M5E2M8E2M9Plan {
     /** The three origins are never co-resident; this list is the

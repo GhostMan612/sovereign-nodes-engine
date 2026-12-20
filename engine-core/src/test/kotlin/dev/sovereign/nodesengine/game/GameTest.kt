@@ -284,6 +284,68 @@ class GameTest {
     }
 
     @Test
+    fun `R26 secret legs route host to secret map and back fail-closed`() {
+        fun next(chapter: Int, map: Int, secret: Boolean): String {
+            val result = CampaignAdvance.advance(
+                CampaignPosition(chapter, map), secretExit = secret,
+            )
+            assertTrue(result is AdvanceResult.NextMap, "$result")
+            assertFalse((result as AdvanceResult.NextMap).chapterBoundary)
+            return result.position.mapLumpName()
+        }
+        // E1 leg (stitch plan): E1M3 secret -> E1M9 -> E1M4; the
+        // host's normal exit also lands on E1M4 (skip seam).
+        assertEquals("E1M9", next(0, 2, secret = true))
+        assertEquals("E1M4", next(0, 2, secret = false))
+        assertEquals("E1M4", next(0, 8, secret = false))
+        assertEquals("E1M4", next(0, 8, secret = true))
+        // E2 leg (stitch plan, R23/R25 inconsistency): E2M5 is the
+        // host, not E2M3; E2M9 returns to E2M6, never E2M4.
+        assertEquals("E2M9", next(1, 4, secret = true))
+        assertEquals("E2M6", next(1, 4, secret = false))
+        assertEquals("E2M6", next(1, 8, secret = false))
+        assertEquals("E2M6", next(1, 8, secret = true))
+        // Non-hosts never invent a secret map: a secret-flagged
+        // exit advances exactly like a normal exit. Covers the
+        // old table's invented E2M3 host, cluster-final origins
+        // E2M4/E2M7, and chapters with no listed leg (E3-E6,
+        // NRFTL, RUST) at the old generic host index and beyond.
+        for ((chapter, map) in listOf(
+            0 to 0, 0 to 1, 0 to 3, 0 to 6,
+            1 to 0, 1 to 2, 1 to 3, 1 to 5, 1 to 6,
+            2 to 2, 2 to 5, 3 to 1, 3 to 2, 4 to 2, 5 to 2,
+            7 to 2, 10 to 2,
+        )) {
+            assertEquals(
+                next(chapter, map, secret = false),
+                next(chapter, map, secret = true),
+                "chapter $chapter map $map invented a secret target",
+            )
+            assertNull(CampaignMaps.secretExitTarget(
+                Campaign.chapters[chapter].id, map,
+            ))
+        }
+        // MAP chapters: MAP15 secret -> MAP31, MAP31 normal ->
+        // MAP16 (not MAP32), MAP31 secret -> MAP32 -> MAP16.
+        for (chapter in listOf(6, 8, 9)) {
+            assertEquals("MAP31", next(chapter, 14, secret = true))
+            assertEquals("MAP16", next(chapter, 14, secret = false))
+            assertEquals("MAP16", next(chapter, 30, secret = false))
+            assertEquals("MAP32", next(chapter, 30, secret = true))
+            assertEquals("MAP16", next(chapter, 31, secret = false))
+            assertEquals("MAP16", next(chapter, 31, secret = true))
+            // MAP12 hosts no branch/leg: secret flag = normal exit.
+            assertEquals("MAP13", next(chapter, 11, secret = true))
+        }
+        // Leg table is the single entry/return authority.
+        assertEquals(8, CampaignMaps.secretExitTarget("E1", 2))
+        assertEquals(8, CampaignMaps.secretExitTarget("E2", 4))
+        assertEquals(3, CampaignMaps.secretReturnTarget("E1", 8))
+        assertEquals(5, CampaignMaps.secretReturnTarget("E2", 8))
+        assertNull(CampaignMaps.secretReturnTarget("E3", 8))
+    }
+
+    @Test
     fun `M4-7 dual mode front doors and strict forces classic`() {
         val campaign = GameStateMachine(FrontDoorConfig(FrontDoor.CAMPAIGN, BuildFlavor.PERSONAL))
         assertEquals("NEW GAME", campaign.mainMenuItems.first())

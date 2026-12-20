@@ -49,14 +49,22 @@ import dev.sovereign.nodesengine.wad.Vertex
  *     cross-origin REJECT: no sector sees or hears into the next
  *     former map; with no shared linedefs there is also no sound
  *     propagation path across the void).
- *  5. Makes authored exit lines (special 11 / 51) in every origin
- *     that has an internal physical seam out of it inert
- *     (special -> 0, PLAN rule 5) and records their merged indices
- *     as that seam's trigger lines, so the host seam layer -- not
- *     the vanilla exit path -- owns the crossing: key reset,
- *     checkpoint, [MaskState] origin entry, teleport/walk to the
- *     destination origin's recorded entry point. Exit lines in the
- *     final origin stay live: they are the cluster's virtual out.
+ *  5. Makes authored exit lines in every origin that has an
+ *     internal physical seam out of it inert (special -> 0, PLAN
+ *     rule 5), so the host seam layer -- not the vanilla exit
+ *     path -- owns the crossing: key reset, checkpoint,
+ *     [MaskState] origin entry, teleport/walk to the destination
+ *     origin's recorded entry point. Normal-exit lines (every
+ *     special the engine registers EXIT_NORMAL: 11/52/197)
+ *     are recorded as that seam's trigger lines; secret-exit
+ *     lines (51/124/198) go inert too but are NOT seam triggers
+ *     -- crossing at one must never land in the next origin, the
+ *     secret leg is a host/campaign duty and the bake notes say
+ *     so. (R27 lane B: the old {11, 51} set left walk-over exits
+ *     52 live inside E2/E3 clusters and recorded no trigger at
+ *     all, so those seams could neither graft nor cross
+ *     host-driven.) Exit lines in the final origin stay live:
+ *     they are the cluster's virtual out.
  *  6. Emits the bake tags the masking layer consumes: per-line
  *     [TaggedLine]s at merged indices (secret tags derived from
  *     sector specials via [StitchMask.tagOrigin], never ML_SECRET),
@@ -92,8 +100,9 @@ import dev.sovereign.nodesengine.wad.Vertex
  *    integrator asserts census against a real bake.
  *
  * Clean-room: original code over documented map-format facts
- * (record layouts in MapData.kt, exit specials 11/51 as registered
- * in VanillaContent). No WAD/music payload: inputs are [MapData]
+ * (record layouts in MapData.kt, exit specials as registered
+ * EXIT_NORMAL/EXIT_SECRET in VanillaContent/BoomContent). No
+ * WAD/music payload: inputs are [MapData]
  * the caller already loaded from the personal baked pack, output
  * is an in-memory lump; nothing here reads files or imports maps.
  */
@@ -194,7 +203,13 @@ object StitchBake {
     const val SEAM_TAG_FLOOR = 60_000
     private const val COORD_MIN = -32_768
     private const val COORD_MAX = 32_767
-    private val EXIT_SPECIALS = setOf(11, 51) // vanilla exit / secret exit
+    // Every linedef special the engine registers as an exit
+    // (VanillaContent EXIT_NORMAL 11/52, EXIT_SECRET 51/124;
+    // BoomContent gun exits 197/198). Internal-origin lines with
+    // any of these must go inert at bake or the vanilla exit path
+    // fires inside the merged lump.
+    private val EXIT_NORMAL_SPECIALS = setOf(11, 52, 197)
+    private val EXIT_SECRET_SPECIALS = setOf(51, 124, 198)
 
     // ---- E1 cluster specs (the continuation this lane bakes) ----
 
@@ -535,10 +550,18 @@ object StitchBake {
             map.sidedefs.forEach {
                 sidedefs += it.copy(sector = it.sector + secOff)
             }
+            var secretExitLines = 0
             map.linedefs.forEachIndexed { l, line ->
                 var special = line.special
-                if (seamOut != null && special in EXIT_SPECIALS) {
+                if (seamOut != null && special in EXIT_NORMAL_SPECIALS) {
                     seamTriggers.getValue(seamOut.id) += lineOff + l
+                    special = 0
+                } else if (seamOut != null &&
+                    special in EXIT_SECRET_SPECIALS
+                ) {
+                    // Inert, never a seam trigger: the secret leg
+                    // does not land in the next origin.
+                    secretExitLines++
                     special = 0
                 }
                 linedefs += line.copy(
@@ -592,6 +615,11 @@ object StitchBake {
             ) {
                 notes += "$origin authors no exit line for seam " +
                     "${seamOut.id}: host must place the seam trigger"
+            }
+            if (secretExitLines > 0) {
+                notes += "$origin secret exit line(s) x$secretExitLines " +
+                    "made inert at bake, not seam triggers: secret " +
+                    "leg is a host/campaign duty"
             }
             if (placements.last().entryPoint == null && i > 0) {
                 notes += "$origin has no player start: seam-door " +

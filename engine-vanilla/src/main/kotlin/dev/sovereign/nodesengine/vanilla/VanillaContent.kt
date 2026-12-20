@@ -373,7 +373,10 @@ object VanillaContent {
         reg(11, "S exit", use, SpecialKind.EXIT_NORMAL, false)
         reg(51, "S secret exit", use, SpecialKind.EXIT_SECRET, false)
         reg(52, "W exit", walk, SpecialKind.EXIT_NORMAL, false)
-        reg(102, "S1 exit", use, SpecialKind.EXIT_NORMAL, false)
+        // 102 is S1 floor lower to highest neighbor floor in the
+        // documented table (SR twin 45 below), NOT an exit: it
+        // was misregistered EXIT_NORMAL, so using a 102 switch
+        // (e.g. Freedoom E1M2) exited the level (R27 lane B).
         reg(124, "W1 secret exit", walk, SpecialKind.EXIT_SECRET, false)
         reg(39, "W1 teleport", walk, SpecialKind.TELEPORT, false)
         reg(97, "WR teleport", walk, SpecialKind.TELEPORT, true)
@@ -445,6 +448,7 @@ object VanillaContent {
             FloorSpec(96, walk, true, MoveTarget.SHORTEST_LOWER_TEXTURE, 0, floor),
             FloorSpec(98, walk, true, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(101, use, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
+            FloorSpec(102, use, false, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(119, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
             FloorSpec(128, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
             FloorSpec(129, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),

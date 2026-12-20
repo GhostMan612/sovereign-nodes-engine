@@ -146,6 +146,13 @@ class EngineHost(
     val seamStatusLines: List<String>
         get() = SeamHost.statusLines(seamHosts.values)
 
+    /** R27 lane B: summary + actual graft denial reason strings
+     *  per cluster (wrapped, strip-safe), campaign order. This
+     *  is what the menu/pause strips and the debug readout
+     *  render -- counts alone (REASONS=2) are not actionable. */
+    val seamDetailLines: List<String>
+        get() = SeamHost.detailLines(seamHosts.values)
+
     /** Log every prepared cluster's mode + evidence (corridor
      *  seam ids / graft denial reasons verbatim). Logging must
      *  never crash or block the host: fail-closed to silence. */
@@ -1286,7 +1293,7 @@ class EngineHost(
             }
             GamePhase.MAIN_MENU -> screen {
                 Screens.drawMenu(it, if (isDemo) "ULTRADOOM" else "SOVEREIGN NODES", shell.mainMenuItems, shell.menuCursor)
-                Screens.drawSeamStatus(it, seamStatusLines)
+                Screens.drawSeamStatus(it, seamDetailLines)
             }
             GamePhase.LOAD_MENU -> screen {
                 Screens.drawMenu(it, "LOAD GAME", shell.slotLabels, shell.menuCursor)
@@ -1381,8 +1388,12 @@ class EngineHost(
                                 val overlay = FrameBuffer()
                                 Screens.drawMenu(overlay, "PAUSED",
                                     shell.pauseMenuItems, shell.menuCursor)
+                                // Pause menu is 4 rows (ends
+                                // y=112): taller strip, actual
+                                // denial reasons, not counts.
                                 Screens.drawSeamStatus(
-                                    overlay, seamStatusLines)
+                                    overlay, seamDetailLines,
+                                    maxLines = 9, topY = 134)
                                 val rect = Presentation.layout(
                                     frame.width, frame.height, 320, 200,
                                     displaySettings.copy(

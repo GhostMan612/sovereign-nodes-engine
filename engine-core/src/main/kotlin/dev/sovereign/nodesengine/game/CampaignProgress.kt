@@ -167,15 +167,52 @@ object CampaignMaps {
         else -> "MAP%02d".format(mapIndex + 1)
     }
 
-    /** Secret-exit destinations inside a chapter (documented Doom
-     *  structure: E1M3->E1M9, MAP15->MAP31->MAP32 shape). Simplified
-     *  table; branch overlay is separate and takes precedence in campaign. */
-    fun secretExitTarget(chapterId: String, mapIndex: Int): Int? = when {
-        chapterId.startsWith("E") && mapIndex == 2 -> 8
-        chapterId in setOf("DOOM2", "PLUTONIA", "TNT") && mapIndex == 14 -> 30
-        chapterId in setOf("DOOM2", "PLUTONIA", "TNT") && mapIndex == 30 -> 31
-        else -> null
-    }
+    /** One secret leg: [hostIndex] --secret exit--> [secretIndex]
+     *  --normal exit--> [returnIndex] (the map after the host). */
+    private data class SecretLeg(
+        val hostIndex: Int, val secretIndex: Int, val returnIndex: Int,
+    )
+
+    /**
+     * Secret legs inside a chapter, explicit per chapter (Round 26).
+     * Only legs the stitch plan / documented structure names are
+     * listed: E1M3->E1M9->E1M4 and E2M5->E2M9->E2M6 (stitch PLAN,
+     * [E2M5E2M8E2M9Plan]), MAP15->MAP31->MAP16 with the nested
+     * MAP31->MAP32->MAP16. The pre-R26 simplified table gave every
+     * E# chapter a mapIndex-2 host, which invented E2M3->E2M9,
+     * left the real E2M5 host with no target, and returned E2M9 to
+     * E2M4. Chapters with no listed leg (E3-E6, NRFTL, RUST) fail
+     * closed: a secret-flagged exit there advances as a normal exit
+     * and never invents a secret map; adding a leg is a deliberate
+     * plan-data change. Branch overlay is separate and takes
+     * precedence in campaign advance.
+     */
+    private val secretLegs: Map<String, List<SecretLeg>> = mapOf(
+        "E1" to listOf(SecretLeg(hostIndex = 2, secretIndex = 8, returnIndex = 3)),
+        "E2" to listOf(SecretLeg(hostIndex = 4, secretIndex = 8, returnIndex = 5)),
+        "DOOM2" to listOf(
+            SecretLeg(hostIndex = 14, secretIndex = 30, returnIndex = 15),
+            SecretLeg(hostIndex = 30, secretIndex = 31, returnIndex = 15),
+        ),
+        "PLUTONIA" to listOf(
+            SecretLeg(hostIndex = 14, secretIndex = 30, returnIndex = 15),
+            SecretLeg(hostIndex = 30, secretIndex = 31, returnIndex = 15),
+        ),
+        "TNT" to listOf(
+            SecretLeg(hostIndex = 14, secretIndex = 30, returnIndex = 15),
+            SecretLeg(hostIndex = 30, secretIndex = 31, returnIndex = 15),
+        ),
+    )
+
+    /** Secret map entered by a secret exit from [mapIndex], or null
+     *  when [mapIndex] hosts no secret leg (fail-closed). */
+    fun secretExitTarget(chapterId: String, mapIndex: Int): Int? =
+        secretLegs[chapterId]?.firstOrNull { it.hostIndex == mapIndex }?.secretIndex
+
+    /** Map a normal exit from secret map [mapIndex] returns to, or
+     *  null when [mapIndex] is not a listed secret map. */
+    fun secretReturnTarget(chapterId: String, mapIndex: Int): Int? =
+        secretLegs[chapterId]?.firstOrNull { it.secretIndex == mapIndex }?.returnIndex
 }
 
 sealed interface AdvanceResult {
@@ -238,14 +275,14 @@ object CampaignAdvance {
     }
 
     private fun nextCampaignMap(position: CampaignPosition): AdvanceResult {
-        // Secret maps (index 8 episodes / 30-31 MAP chapters) return to
-        // the map after their entry point, documented structure.
+        // Secret maps return to the map after their host (same leg
+        // table as secret entry, so entry/return cannot drift):
+        // E1M9->E1M4, E2M9->E2M6, MAP31/MAP32->MAP16. A secret map
+        // reached in a chapter with no listed leg falls through to
+        // the ordinary next-index/chapter-boundary handling.
         val chapter = position.chapter
-        val nextIndex = when {
-            chapter.id.startsWith("E") && position.mapIndex == 8 -> 3
-            chapter.id in setOf("DOOM2", "PLUTONIA", "TNT") && position.mapIndex == 31 -> 15
-            else -> position.mapIndex + 1
-        }
+        val nextIndex = CampaignMaps.secretReturnTarget(chapter.id, position.mapIndex)
+            ?: position.mapIndex + 1
         if (position.mapIndex == position.normalFinaleIndex) {
             // fall through to chapter boundary below
         } else if (nextIndex < chapter.mapCount) {

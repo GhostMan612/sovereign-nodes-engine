@@ -29,15 +29,38 @@ data class HudElement(val name: String, val x: Int, val y: Int)
 
 object SbarLayout {
     // Documented status-bar geometry (320x32 bar at y=168), as data.
+    // ammo/health/armor x are RIGHT-edge anchors for the big-number
+    // field (digits end at x; health/armor % glyph follows at x+1):
+    // ammo field 3..43, health 49..103, armor 180..234 — exactly
+    // the STBAR panel interiors. Drawing left-aligned from these
+    // anchors (the pre-fix bug Glenn screenshotted 20 Dec 2026)
+    // pushed every number one field-width right, over the next
+    // panel. Armor anchor is 221, not 205: 205 put even a
+    // right-aligned field half over the face panel.
     val elements: List<HudElement> = listOf(
         HudElement("ammo", 44, 171), HudElement("health", 90, 171),
         HudElement("arms", 111, 172), HudElement("face", 143, 168),
-        HudElement("armor", 205, 171), HudElement("keys", 239, 171),
-        HudElement("ammoCounts", 276, 173),
+        HudElement("armor", 221, 171), HudElement("keys", 239, 171),
+        HudElement("ammoCounts", 314, 173),
     )
     fun at(name: String): HudElement = elements.first { it.name == name }
     const val BAR_Y = 168
     const val BAR_HEIGHT = 32
+
+    // Face panel interior inside STBAR (measured on Freedoom STBAR:
+    // flat interior x146..173, y BAR_Y+2..BAR_Y+30). A 24x29 face
+    // patch centered here lands at (148, BAR_Y+2) — which is also
+    // anchor minus patch offsets (143-(-5), 168-(-2)), so honoring
+    // patch offsets and centering in the panel agree.
+    const val FACE_PANEL_X = 146
+    const val FACE_PANEL_Y = BAR_Y + 2
+    const val FACE_PANEL_W = 28
+    const val FACE_PANEL_H = 29
+
+    /** Top-left that centers a [w]x[h] face in the face panel. */
+    fun faceOrigin(w: Int, h: Int): Pair<Int, Int> =
+        (FACE_PANEL_X + (FACE_PANEL_W - w) / 2) to
+            (FACE_PANEL_Y + (FACE_PANEL_H - h) / 2)
 }
 
 object PaletteShift {
@@ -81,9 +104,10 @@ object Hud {
         else fillRect(fb, 0, SbarLayout.BAR_Y, 320, SbarLayout.BAR_HEIGHT, BAR_BG)
 
         val weaponAmmo = currentAmmo(sim)
-        drawNumber(fb, SbarLayout.at("ammo").x, SbarLayout.at("ammo").y, weaponAmmo, 3, INK, scale = 3)
-        drawNumber(fb, SbarLayout.at("health").x, SbarLayout.at("health").y, sim.health, 3,
-            if (sim.health <= 25) RED else INK, scale = 3)
+        drawBigNumber(fb, graphics, SbarLayout.at("ammo").x, SbarLayout.at("ammo").y,
+            weaponAmmo, INK, percent = false)
+        drawBigNumber(fb, graphics, SbarLayout.at("health").x, SbarLayout.at("health").y,
+            sim.health, if (sim.health <= 25) RED else INK, percent = true)
         // Arms grid: slots 2..7 owned/current.
         val arms = SbarLayout.at("arms")
         for (slot in 2..7) {
@@ -93,16 +117,20 @@ object Hud {
             val y = arms.y + (slot - 2) / 3 * 12
             drawText(fb, x, y, slot.toString(), if (current) YELLOW else if (owned) INK else DIM)
         }
-        // Face.
+        // Face: centered in its STBAR panel. Patch offsets are
+        // honored (anchor - offset); for the documented 24x29 face
+        // with offsets (-5,-2) that is exactly the panel center.
         val faceAt = SbarLayout.at("face")
         val face = graphics?.picture(FaceSelector.patchName(sim))
-        if (face != null) blit(fb, face, faceAt.x, faceAt.y)
-        else {
-            fillRect(fb, faceAt.x, faceAt.y, 24, 29, if (sim.playerDead) RED else YELLOW)
-            drawText(fb, faceAt.x + 2, faceAt.y + 12, sim.health.coerceIn(0, 99).toString(), BAR_BG)
+        if (face != null) {
+            blit(fb, face, faceAt.x - face.leftOffset, faceAt.y - face.topOffset)
+        } else {
+            val (fx, fy) = SbarLayout.faceOrigin(24, 29)
+            fillRect(fb, fx, fy, 24, 29, if (sim.playerDead) RED else YELLOW)
+            drawText(fb, fx + 2, fy + 12, sim.health.coerceIn(0, 99).toString(), BAR_BG)
         }
-        drawNumber(fb, SbarLayout.at("armor").x, SbarLayout.at("armor").y, sim.armor, 3,
-            if (sim.armorType == 2) GREEN else INK, scale = 3)
+        drawBigNumber(fb, graphics, SbarLayout.at("armor").x, SbarLayout.at("armor").y,
+            sim.armor, if (sim.armorType == 2) GREEN else INK, percent = true)
         // Keys.
         val keys = SbarLayout.at("keys")
         KeyColor.entries.forEachIndexed { i, key ->
@@ -111,13 +139,14 @@ object Hud {
                 fillRect(fb, keys.x, keys.y + i * 10, 8, 6, color)
             }
         }
-        // Ammo counts current/max.
+        // Ammo counts current/max, right-aligned to the counts
+        // panel's right edge (anchor x is that edge, not a left x).
         val counts = SbarLayout.at("ammoCounts")
         listOf(AmmoType.BULLETS, AmmoType.SHELLS, AmmoType.ROCKETS, AmmoType.CELLS)
             .forEachIndexed { i, type ->
                 val cap = ammoCap(type, sim.backpack)
-                drawText(fb, counts.x, counts.y + i * 7,
-                    "${sim.ammo[type] ?: 0}/$cap", INK)
+                val text = "${sim.ammo[type] ?: 0}/$cap"
+                drawText(fb, counts.x - (textWidth(text) - 1), counts.y + i * 7, text, INK)
             }
         // Message line.
         if (sim.hudMessageTics > 0 && sim.hudMessage.isNotEmpty()) {
@@ -180,6 +209,54 @@ object Hud {
         drawText(fb, x, y, text, color, scale)
     }
 
+    // Big status-bar numbers: WAD STTNUM glyphs are 13x16 on a 14px
+    // advance; the TinyFont fallback is 9x15 (3x5 at scale 3) on a
+    // 12px advance. Either way the field is RIGHT-aligned: digits
+    // end at [rightX] (exclusive), % glyph follows at rightX+1.
+    const val BIG_GLYPH_ADVANCE = 14
+    const val BIG_FALLBACK_ADVANCE = 12
+
+    /** Pixel width of a big-number field of [digits] digits. */
+    fun bigNumberWidth(digits: Int, glyphAdvance: Int, percent: Boolean): Int =
+        digits * glyphAdvance - 1 + if (percent) glyphAdvance else 0
+
+    /**
+     * Draw [value] as a big status-bar number ending at [rightX].
+     * Uses STTNUM/STTPRCNT patches when the WAD provides every
+     * needed glyph, else the TinyFont fallback at the same anchor.
+     * Returns the field's left x (for tests/diagnostics).
+     */
+    fun drawBigNumber(
+        fb: FrameBuffer, graphics: Graphics?, rightX: Int, y: Int,
+        value: Int, color: Int, percent: Boolean,
+    ): Int {
+        val digits = value.toString()
+        val glyphs = graphics?.let { g ->
+            val ds = digits.map { g.picture("STTNUM$it") }
+            val pct = if (percent) g.picture("STTPRCNT") else null
+            if (ds.all { it != null } && (!percent || pct != null)) {
+                ds.filterNotNull() to pct
+            } else null
+        }
+        return if (glyphs != null) {
+            val (ds, pct) = glyphs
+            val width = bigNumberWidth(digits.length, BIG_GLYPH_ADVANCE, percent)
+            var cx = rightX - (digits.length * BIG_GLYPH_ADVANCE - 1)
+            val left = cx
+            for (glyph in ds) {
+                blit(fb, glyph, cx - glyph.leftOffset, y - glyph.topOffset)
+                cx += BIG_GLYPH_ADVANCE
+            }
+            if (pct != null) blit(fb, pct, rightX + 1 - pct.leftOffset, y - pct.topOffset)
+            left
+        } else {
+            val text = digits + if (percent) "%" else ""
+            val left = rightX - (digits.length * BIG_FALLBACK_ADVANCE - 1)
+            drawText(fb, left, y, text, color, scale = 3)
+            left
+        }
+    }
+
     fun drawText(fb: FrameBuffer, x: Int, y: Int, text: String, color: Int, scale: Int = 1) {
         var cx = x
         for (ch in text.uppercase()) {
@@ -230,7 +307,9 @@ object SbarRenderer {
             }
             SbarElementType.FACE -> {
                 val face = graphics?.picture(FaceSelector.patchName(sim))
-                if (face != null) Hud.blit(fb, face, x, y)
+                // Honor patch offsets so the face centers in its
+                // panel (same fix as the classic status bar).
+                if (face != null) Hud.blit(fb, face, x - face.leftOffset, y - face.topOffset)
                 else Hud.fillRect(fb, x, y, 24, 29, Hud.YELLOW)
             }
             SbarElementType.FACEBG -> {
@@ -593,16 +672,29 @@ object Screens {
     }
 
     /**
-     * Seam-host status strip (R22 lane02): up to three
-     * [SeamHost.statusLines] in the bottom margin of a 320x200
-     * menu frame (below the last 7-row menu entry at y=160),
-     * so GRAFTED vs host-driven fallback is readable on device
-     * instead of inferred from behaviour. Cosmetic only; lines
-     * beyond three are dropped, never wrapped over menu rows.
+     * Seam-host status strip (R22 lane02; R27 lane B detail
+     * lines): [SeamHost.detailLines] -- summary plus actual
+     * graft denial reasons -- in the bottom margin of a 320x200
+     * menu frame, so GRAFTED vs host-driven fallback and WHY
+     * are readable on device instead of inferred from behaviour
+     * or a bare reason count. Cosmetic only; lines beyond
+     * [maxLines] are dropped whole, never wrapped over menu
+     * rows, and drawing stops at the frame bottom regardless.
+     * Defaults fit the 7-row main menu (last row y=160): three
+     * lines from y=178. The 4-row pause menu passes a taller
+     * strip (more lines, higher top) from the host.
      */
-    fun drawSeamStatus(fb: FrameBuffer, lines: List<String>) {
-        lines.take(3).forEachIndexed { i, line ->
-            Hud.drawText(fb, 8, 178 + i * 7, line.take(76), Hud.DIM)
+    fun drawSeamStatus(
+        fb: FrameBuffer,
+        lines: List<String>,
+        maxLines: Int = 3,
+        topY: Int = 178,
+    ) {
+        lines.take(maxLines.coerceAtLeast(0)).forEachIndexed { i, line ->
+            val y = topY + i * 7
+            if (y + 5 <= 200) {
+                Hud.drawText(fb, 8, y, line.take(76), Hud.DIM)
+            }
         }
     }
 

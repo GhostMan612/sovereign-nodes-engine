@@ -348,4 +348,82 @@ class StitchBakeTest {
             ).isNotEmpty(),
         )
     }
+
+    @Test
+    fun `walk-over and gun exit specials go inert and trigger like switch exits`() {
+        // R27 lane B: Freedoom E2/E3 internal origins exit via
+        // special 52 (W1), which the old {11, 51} set left live
+        // inside the lump with no recorded trigger. Every
+        // EXIT_NORMAL special the engine registers behaves alike.
+        for (special in listOf(11, 52, 197)) {
+            val baked = ok(
+                StitchBake.bake(
+                    StitchBake.op1RejoinSpec(),
+                    listOf(
+                        room("E1M4", exitSpecial = special),
+                        room("E1M5", exitSpecial = special),
+                    ),
+                ),
+            )
+            val triggers = baked.seamTriggerLines.values.single()
+            assertEquals(1, triggers.size, "special $special triggers")
+            assertEquals(
+                0, baked.map.linedefs[triggers[0]].special,
+                "special $special internal exit must be inert",
+            )
+            // Final origin's exit stays live: cluster virtual out.
+            val finalExit = baked.placements[1].lineOffset + 1
+            assertEquals(
+                special, baked.map.linedefs[finalExit].special,
+                "special $special final exit must stay live",
+            )
+        }
+    }
+
+    @Test
+    fun `floor special 102 is not an exit and stays live internal`() {
+        // Documented table: 102 = S1 floor lower to highest
+        // neighbor floor. Freedoom E1M2 authors one; bake must
+        // neither inert it nor record it as a seam trigger.
+        val baked = ok(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(room("E1M4", exitSpecial = 102), room("E1M5")),
+            ),
+        )
+        assertTrue(baked.seamTriggerLines.values.single().isEmpty())
+        assertEquals(
+            102,
+            baked.map.linedefs[baked.placements[0].lineOffset + 1].special,
+        )
+    }
+
+    @Test
+    fun `secret exit specials go inert but never become seam triggers`() {
+        for (special in listOf(51, 124, 198)) {
+            val baked = ok(
+                StitchBake.bake(
+                    StitchBake.op1RejoinSpec(),
+                    listOf(
+                        room("E1M4", exitSpecial = special),
+                        room("E1M5"),
+                    ),
+                ),
+            )
+            assertTrue(
+                baked.seamTriggerLines.values.single().isEmpty(),
+                "special $special must not trigger the normal seam",
+            )
+            assertEquals(
+                0,
+                baked.map.linedefs[baked.placements[0].lineOffset + 1]
+                    .special,
+                "special $special internal secret exit must be inert",
+            )
+            assertTrue(
+                baked.notes.any { it.contains("secret exit") },
+                "special $special note missing: ${baked.notes}",
+            )
+        }
+    }
 }
