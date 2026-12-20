@@ -1,7 +1,7 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R11, base `fe1ee2c`, draft PR #11):** JVM suite
-**618/618**, Python **111/111** (corpus-oracle 58 + QA 43 + scripts
+**Current state (R12, base `068b202`, draft PR #11):** JVM suite
+**629/629**, Python **111/111** (corpus-oracle 58 + QA 43 + scripts
 10), CI 4/4 on the R10 head (parent-reported; recheck on the R11
 head), E1M1 anchor `5eefbb22…` tic 1244 replay match, D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**, device

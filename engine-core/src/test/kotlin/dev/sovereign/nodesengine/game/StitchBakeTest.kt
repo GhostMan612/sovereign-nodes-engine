@@ -1,0 +1,351 @@
+package dev.sovereign.nodesengine.game
+
+import dev.sovereign.nodesengine.wad.Linedef
+import dev.sovereign.nodesengine.wad.MapData
+import dev.sovereign.nodesengine.wad.Sector
+import dev.sovereign.nodesengine.wad.Seg
+import dev.sovereign.nodesengine.wad.Sidedef
+import dev.sovereign.nodesengine.wad.Subsector
+import dev.sovereign.nodesengine.wad.Thing
+import dev.sovereign.nodesengine.wad.Vertex
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * Physical stitch lump bake tests (Round 12 lane 01). All geometry
+ * is synthetic: each former map is one rectangular room (sector 0)
+ * plus a secret sector (sector 1, special 9) with a boundary line
+ * and an interior line, an exit-special line, tagged line/sector,
+ * and a player start. No authored data, no WAD payload.
+ */
+class StitchBakeTest {
+
+    private fun room(
+        name: String,
+        w: Int = 1024,
+        h: Int = 768,
+        exitSpecial: Int = 11,
+        playerStart: Boolean = true,
+        lineTag: Int = 5,
+        sectorTag: Int = 7,
+    ): MapData {
+        val vertexes = listOf(
+            Vertex(0, 0), Vertex(w, 0), Vertex(w, h), Vertex(0, h),
+            Vertex(128, 128), Vertex(256, 128),
+        )
+        val sectors = listOf(
+            Sector(0, 128, "FLOOR", "CEIL", 192, 0, sectorTag),
+            Sector(0, 128, "FLOOR", "CEIL", 160, 9, 0),
+        )
+        val sidedefs = listOf(
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0), // secret boundary, front
+            Sidedef(0, 0, "-", "-", "WALL", 1), // secret boundary, back
+            Sidedef(0, 0, "-", "-", "WALL", 1), // secret interior
+        )
+        val linedefs = listOf(
+            Linedef(0, 1, 1, 0, lineTag, 0, -1),
+            Linedef(1, 2, 1, exitSpecial, 0, 1, -1), // authored exit
+            Linedef(2, 3, 1, 0, 0, 2, -1),
+            Linedef(3, 0, 1, 0, 0, 3, -1),
+            Linedef(4, 5, 4, 0, 0, 4, 5), // two-sided secret boundary
+            Linedef(5, 4, 1, 0, 0, 6, -1), // secret interior wall
+        )
+        val segs = linedefs.indices.map { Seg(linedefs[it].v1, linedefs[it].v2, 0, it, 0, 0) }
+        return MapData(
+            name = name,
+            things = if (playerStart) {
+                listOf(Thing(64, 64, 0, 1, 7), Thing(192, 192, 90, 3001, 7))
+            } else {
+                listOf(Thing(192, 192, 90, 3001, 7))
+            },
+            linedefs = linedefs,
+            sidedefs = sidedefs,
+            vertexes = vertexes,
+            segs = segs,
+            subsectors = listOf(Subsector(segs.size, 0)),
+            nodes = emptyList(),
+            sectors = sectors,
+            rejectSize = 1,
+            blockmap = null,
+            // bit (0,1) set: sector 0 cannot see secret sector 1.
+            reject = byteArrayOf(0b0000_0010),
+        )
+    }
+
+    private fun op1Maps(): Map<String, MapData> = listOf(
+        "E1M1", "E1M2", "E1M3", "E1M9", "E1M4", "E1M5",
+    ).associateWith { room(it) }
+
+    private fun ok(result: StitchBakeResult): BakedStitch {
+        assertTrue(result is StitchBakeResult.Ok, "expected Ok, got $result")
+        return (result as StitchBakeResult.Ok).baked
+    }
+
+    private fun denied(result: StitchBakeResult): List<String> {
+        assertTrue(result is StitchBakeResult.Denied, "expected Denied, got $result")
+        return (result as StitchBakeResult.Denied).reasons
+    }
+
+    @Test
+    fun `bakeOp1 produces three units in route order`() {
+        val results = StitchBake.bakeOp1(op1Maps())
+        assertEquals(3, results.size)
+        val units = results.map { ok(it) }
+        assertEquals(
+            listOf("OP1-E1M1-E1M3", "OP1-E1M9", "OP1-E1M4-E1M5"),
+            units.map { it.spec.name },
+        )
+        assertEquals(listOf(18, 6, 12), units.map { it.map.linedefs.size })
+        assertEquals(listOf(6, 2, 4), units.map { it.map.sectors.size })
+        assertEquals(listOf(3, 1, 2), units.map { it.secretCount })
+        for (unit in units) {
+            assertEquals(unit.map.linedefs.size, unit.taggedLines.size)
+            assertEquals(
+                unit.map.linedefs.indices.toList(),
+                unit.taggedLines.map { it.index },
+            )
+            assertTrue(unit.notes.any { it.contains("corridor") })
+        }
+    }
+
+    @Test
+    fun `shelf pack keeps orientation, void gap, and int16 span`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        val p = baked.placements
+        assertEquals(listOf("E1M1", "E1M2", "E1M3"), p.map { it.origin })
+        for (i in 0 until p.size - 1) {
+            val gap = p[i + 1].bounds.x1 - p[i].bounds.x2
+            assertTrue(gap >= StitchBake.VOID_GAP, "gap $gap < 512")
+        }
+        // Authored 1024x768 extents preserved, never rotated/mirrored.
+        for (placement in p) {
+            assertEquals(1024, placement.bounds.x2 - placement.bounds.x1)
+            assertEquals(768, placement.bounds.y2 - placement.bounds.y1)
+            assertEquals(0, placement.bounds.y1)
+        }
+        assertEquals(3 * 1024 + 2 * StitchBake.VOID_GAP, baked.spanX)
+        assertEquals(768, baked.spanY)
+        assertTrue(baked.map.vertexes.all { it.x in -32768..32767 })
+        // Void between origins belongs to no origin.
+        val voidX = p[0].bounds.x2 + StitchBake.VOID_GAP / 2
+        assertNull(baked.originAt(voidX, 384))
+        assertEquals("E1M2", baked.originAt(p[1].bounds.x1 + 10, 384))
+    }
+
+    @Test
+    fun `tags renumber into per-origin blocks, zero stays zero`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        val lines = baked.map.linedefs
+        assertEquals(5, lines[0].tag) // E1M1 block 0
+        assertEquals(1005, lines[6].tag) // E1M2 block +1000
+        assertEquals(2005, lines[12].tag) // E1M3 block +2000
+        assertEquals(0, lines[1].tag)
+        assertEquals(0, lines[7].tag)
+        assertEquals(7, baked.map.sectors[0].tag)
+        assertEquals(1007, baked.map.sectors[2].tag)
+        assertEquals(2007, baked.map.sectors[4].tag)
+        assertEquals(0, baked.map.sectors[1].tag)
+        assertTrue(lines.all { it.tag < StitchBake.SEAM_TAG_FLOOR })
+    }
+
+    @Test
+    fun `internal exit lines go inert as seam triggers, final exit stays live`() {
+        val units = StitchBake.bakeOp1(op1Maps()).map { ok(it) }
+        val opening = units[0]
+        // E1M1 exit (line 1) and E1M2 exit (line 7) inert + recorded.
+        assertEquals(0, opening.map.linedefs[1].special)
+        assertEquals(0, opening.map.linedefs[7].special)
+        assertEquals(
+            listOf(1), opening.seamTriggerLines["SEAM:E1M1>E1M2"],
+        )
+        assertEquals(
+            listOf(7), opening.seamTriggerLines["SEAM:E1M2>E1M3"],
+        )
+        // E1M3 exit (line 13) is the cluster's virtual out: live.
+        assertEquals(11, opening.map.linedefs[13].special)
+        val rejoin = units[2]
+        assertEquals(0, rejoin.map.linedefs[1].special) // E1M4 inert
+        assertEquals(11, rejoin.map.linedefs[7].special) // E1M5 live
+        // Singleton E1M9 exit stays live (secret-return is virtual).
+        assertEquals(11, units[1].map.linedefs[1].special)
+        assertTrue(units[1].seamTriggerLines.isEmpty())
+    }
+
+    @Test
+    fun `merged BSP resolves a point in each origin to its own sector`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        for (placement in baked.placements) {
+            val cx = (placement.bounds.x1 + placement.bounds.x2) / 2
+            val sector = baked.map.sectorIndexAt(cx, 384)
+            assertNotNull(sector, "no sector at ${placement.origin} centre")
+            assertEquals(placement.origin, baked.sectorOrigins[sector])
+            assertEquals(placement.sectorOffset, sector)
+        }
+        // Root is the last node (sectorIndexAt descends from it).
+        assertEquals(2, baked.map.nodes.size) // two void separators
+    }
+
+    @Test
+    fun `reject is authored within origins and blocked across them`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        val total = baked.map.sectors.size
+        fun blocked(a: Int, b: Int): Boolean {
+            val idx = a * total + b
+            return baked.map.reject[idx / 8].toInt() and (1 shl (idx % 8)) != 0
+        }
+        assertTrue(blocked(0, 1)) // authored E1M1 bit preserved
+        assertFalse(blocked(1, 0)) // authored zero preserved
+        assertTrue(blocked(0, 2)) // E1M1 -> E1M2 cross-origin
+        assertTrue(blocked(4, 0)) // E1M3 -> E1M1 cross-origin
+        assertEquals((total * total + 7) / 8, baked.map.reject.size)
+        assertEquals(baked.map.reject.size, baked.map.rejectSize)
+    }
+
+    @Test
+    fun `blockmap lists every line in the cell its midpoint touches`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        val bm = baked.map.blockmap
+        assertNotNull(bm)
+        bm!!
+        assertTrue(bm.lists.isNotEmpty())
+        for ((index, line) in baked.map.linedefs.withIndex()) {
+            val a = baked.map.vertexes[line.v1]
+            val b = baked.map.vertexes[line.v2]
+            val cell = bm.cellIndex((a.x + b.x) / 2, (a.y + b.y) / 2)
+            assertTrue(cell >= 0, "line $index midpoint outside blockmap")
+            assertTrue(
+                index in bm.lists[cell],
+                "line $index missing from blockmap cell $cell",
+            )
+        }
+    }
+
+    @Test
+    fun `binding masks unentered origins and secret interiors at spawn`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        val binding = baked.binding()
+        val entered = E1M1E1M3Cluster.enterCluster(
+            binding.state, checkpointAlreadyArmed = false,
+        )
+        assertNotNull(entered)
+        // Every E1M2/E1M3 line hidden (R1), whatever its flags.
+        for (line in baked.taggedLines.filter { it.origin != "E1M1" }) {
+            assertFalse(
+                binding.decision(line.index).draw,
+                "line ${line.index} (${line.origin}) leaked at spawn",
+            )
+        }
+        // E1M1 secret interior (line 5) hidden until entered (R4);
+        // boundary (line 4) disguised only once seen (R5).
+        assertFalse(binding.decision(5).draw)
+        assertFalse(binding.decision(4).draw)
+        binding.state.markSeen(baked.taggedLines[4], Sighting.WALK)
+        assertEquals(DrawStyle.SECRET_DISGUISED, binding.decision(4).style)
+        // Secret ids are origin-namespaced at authored indices.
+        assertEquals("E1M1:S1", baked.secretSectors[1])
+        assertEquals("E1M2:S1", baked.secretSectors[3])
+        assertEquals("E1M3:S1", baked.secretSectors[5])
+    }
+
+    @Test
+    fun `entry points are player starts translated into the lump`() {
+        val baked = ok(StitchBake.bakeOp1(op1Maps())[0])
+        for (placement in baked.placements) {
+            val entry = placement.entryPoint
+            assertNotNull(entry, "${placement.origin} entry point")
+            assertEquals(1, entry!!.type)
+            assertEquals(placement.bounds.x1 + 64, entry.x)
+            assertEquals(64, entry.y)
+        }
+        // First thing overall is the first origin's player start:
+        // Simulator's first-type-1 spawn lands in E1M1.
+        assertEquals(1, baked.map.things.first { it.type == 1 }.type)
+        assertEquals(
+            baked.placements[0].entryPoint,
+            baked.map.things.first { it.type == 1 },
+        )
+    }
+
+    @Test
+    fun `bake is deterministic`() {
+        val a = ok(StitchBake.bakeOp1(op1Maps())[0])
+        val b = ok(StitchBake.bakeOp1(op1Maps())[0])
+        assertEquals(a.map.vertexes, b.map.vertexes)
+        assertEquals(a.map.linedefs, b.map.linedefs)
+        assertEquals(a.map.sectors, b.map.sectors)
+        assertEquals(a.map.nodes, b.map.nodes)
+        assertTrue(a.map.reject.contentEquals(b.map.reject))
+        assertEquals(a.seamTriggerLines, b.seamTriggerLines)
+    }
+
+    @Test
+    fun `denials are fail-closed with reasons and no partial lump`() {
+        // Wrong map identity for an origin.
+        val wrong = op1Maps().toMutableMap()
+        wrong["E1M2"] = room("E1M7")
+        assertTrue(
+            denied(StitchBake.bakeOp1(wrong)[0]).any { it.contains("E1M7") },
+        )
+        // Missing origin denies only its unit.
+        val missing = op1Maps() - "E1M9"
+        val results = StitchBake.bakeOp1(missing)
+        assertTrue(results[0] is StitchBakeResult.Ok)
+        assertTrue(denied(results[1]).any { it.contains("E1M9") })
+        assertTrue(results[2] is StitchBakeResult.Ok)
+        // Authored tag escaping its block.
+        val badTag = op1Maps().toMutableMap()
+        badTag["E1M1"] = room("E1M1", lineTag = 1000)
+        assertTrue(
+            denied(StitchBake.bakeOp1(badTag)[0]).any { it.contains("tag") },
+        )
+        // No player start in the first origin.
+        val noStart = op1Maps().toMutableMap()
+        noStart["E1M1"] = room("E1M1", playerStart = false)
+        assertTrue(
+            denied(StitchBake.bakeOp1(noStart)[0])
+                .any { it.contains("player start") },
+        )
+        // Secret map co-resident with another origin.
+        val secretGraft = StitchClusterSpec(
+            name = "BAD", origins = listOf("E1M3", "E1M9"),
+            seams = listOf(
+                ClusterSeam("E1M3", "E1M9", kind = "mainline", physical = true),
+            ),
+            secretMaps = setOf("E1M9"),
+        )
+        assertTrue(
+            denied(StitchBake.bake(secretGraft, listOf(room("E1M3"), room("E1M9"))))
+                .isNotEmpty(),
+        )
+        // Internal seam virtual: co-resident with no graft.
+        val noGraft = StitchBake.op1RejoinSpec().copy(
+            seams = E1M4E1M5Cluster.seams.map {
+                if (it == E1M4E1M5Cluster.internalSeam) {
+                    it.copy(physical = false)
+                } else it
+            },
+        )
+        assertTrue(
+            denied(StitchBake.bake(noGraft, listOf(room("E1M4"), room("E1M5"))))
+                .any { it.contains("virtual") },
+        )
+        // Packed span beyond int16 coordinates.
+        val huge = StitchBake.op1RejoinSpec()
+        assertTrue(
+            denied(
+                StitchBake.bake(
+                    huge,
+                    listOf(room("E1M4", w = 40_000), room("E1M5", w = 40_000)),
+                ),
+            ).isNotEmpty(),
+        )
+    }
+}

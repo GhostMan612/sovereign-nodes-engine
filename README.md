@@ -142,13 +142,11 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R11 (18–19 Dec 2026) — current state
-Eleven swarm rounds integrated on draft PR #11; R11 base `fe1ee2c`
-(R10 Android cold-start) + lane03 SVUL in-engine render proof
-(SVULSKY1 sky fallback, expansion proof), lane05 device
-acceptance package refresh, lane06 docs/QA. Lane01 stitch,
-lane02 renderer, lane04 megadoom flag-excluded untouched.
-JVM suite **618/618**, Python **111/111** (corpus-oracle
+## Swarm rounds R1–R12 (18–19 Dec 2026) — current state
+Twelve swarm rounds integrated on draft PR #11; R12 base `068b202`
++ lane01 stitch physical lump bake (StitchBake, Op1 units).
+Lane02 renderer errored, lane04 megadoom flag-excluded untouched.
+JVM suite **629/629**, Python **111/111** (corpus-oracle
 58 + QA 43 + scripts 10, CI `python-tools` derivation), CI 4/4 on
 the R10 head (parent-reported; recheck on the R11 head), E1M1 anchor
 `5eefbb22…` tic 1244 replay match, D5 FULL **10823 parked**, corpus
@@ -169,8 +167,7 @@ cold-start (suite 613 → 614); R11 SVUL/device/docs above
 (grep-verified; personal baked build straight to menu is the only
 path; no WAD/music/pack payload in git). GothicDM arena MAP05/host
 MAP24 gate-denied as shipped (txt unhashed). Latest status:
-`docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md`
-(prep: `STATUS-ROUND11-PREP-2026-12-19.md` same folder);
-QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json`
+`docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md`;
+QA records: `docs/qa/runs/2026-12-19_swarm-r{7,8,9,10,11}.json` + `2026-12-20_swarm-r12.json`
 (D15 rules + head rule: `docs/qa/README.md`). PR #11 merge is
 Glenn's call after CI green on the final head + independent review.

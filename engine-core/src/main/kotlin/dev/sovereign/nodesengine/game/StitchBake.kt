@@ -1,0 +1,686 @@
+package dev.sovereign.nodesengine.game
+
+import dev.sovereign.nodesengine.wad.BBox
+import dev.sovereign.nodesengine.wad.Blockmap
+import dev.sovereign.nodesengine.wad.Linedef
+import dev.sovereign.nodesengine.wad.MapData
+import dev.sovereign.nodesengine.wad.Node
+import dev.sovereign.nodesengine.wad.Sector
+import dev.sovereign.nodesengine.wad.Seg
+import dev.sovereign.nodesengine.wad.Sidedef
+import dev.sovereign.nodesengine.wad.Subsector
+import dev.sovereign.nodesengine.wad.Thing
+import dev.sovereign.nodesengine.wad.Vertex
+
+/**
+ * Physical stitch lump bake (UltraDooM Round 12, lane 01): the real
+ * merge the stitch plans have been waiting on. Until now
+ * [StitchMask] / [StitchAutomapBinding] could *describe* a stitched
+ * cluster (origin tags, R1-R9 masking, bake gates) but nothing in
+ * the engine could *produce* the merged lump: the automap factories
+ * tag former maps as if a shelf-packed lump existed, in list order,
+ * and trust the caller that it does. This object is that bake.
+ *
+ * What [bake] does, per the Round-1 lane-02 PLAN geometry rules:
+ *  1. Shelf-packs the former maps left-to-right in plan order,
+ *     authored orientation preserved (never rotated or mirrored),
+ *     each origin normalised to a common baseline with at least
+ *     [VOID_GAP] units of void between origins, no shared vertices.
+ *     The packed span and every translated coordinate must fit the
+ *     int16 map-coordinate range or the bake is denied whole.
+ *  2. Rebases every cross-reference: vertex / sidedef / sector /
+ *     linedef / seg / subsector / node indices all shift by their
+ *     origin's base offset. Sector and linedef tags renumber into
+ *     +1000 blocks per origin (tag 0 stays 0); an authored tag that
+ *     would escape its block (>= 1000, or negative) denies the
+ *     bake instead of silently colliding with the next origin or
+ *     the 60000+ seam-machinery range.
+ *  3. Joins the per-origin BSP trees under separator nodes whose
+ *     partition lines sit in the void between origins, so the
+ *     merged lump has one BSP with its root last (the invariant
+ *     `MapData.sectorIndexAt` descends from) and a point in any
+ *     origin resolves to that origin's own sector. No node builder
+ *     is needed and no authored BSP is discarded.
+ *  4. Rebuilds BLOCKMAP from the merged linedefs (128-unit cells,
+ *     a line listed in every cell its bounding box touches --
+ *     a conservative superset of the authored lists, safe for the
+ *     collision candidate scan) and REJECT as: authored bits
+ *     rebased within each origin, all-ones across origins (honest
+ *     cross-origin REJECT: no sector sees or hears into the next
+ *     former map; with no shared linedefs there is also no sound
+ *     propagation path across the void).
+ *  5. Makes authored exit lines (special 11 / 51) in every origin
+ *     that has an internal physical seam out of it inert
+ *     (special -> 0, PLAN rule 5) and records their merged indices
+ *     as that seam's trigger lines, so the host seam layer -- not
+ *     the vanilla exit path -- owns the crossing: key reset,
+ *     checkpoint, [MaskState] origin entry, teleport/walk to the
+ *     destination origin's recorded entry point. Exit lines in the
+ *     final origin stay live: they are the cluster's virtual out.
+ *  6. Emits the bake tags the masking layer consumes: per-line
+ *     [TaggedLine]s at merged indices (secret tags derived from
+ *     sector specials via [StitchMask.tagOrigin], never ML_SECRET),
+ *     sector-origin and secret-sector tables, and a ready
+ *     [StitchAutomapBinding] over exactly those tags.
+ *
+ * Fail-closed throughout: any gate failure returns
+ * [StitchBakeResult.Denied] with every reason found and no partial
+ * lump. Plan gates are [ClusterPlan.validate] over the *actual*
+ * linedef count and packed span (not census constants), plus
+ * structural checks the plan layer cannot see: map/origin identity,
+ * cross-reference bounds, tag-block escape, a player start in the
+ * first origin, and exactly one physical internal seam per
+ * adjacent origin pair (a graft the plan calls virtual, or a
+ * missing graft, is a bake denial, never a silent singleton).
+ *
+ * Honest limits, by design:
+ *  - No seam-corridor geometry is synthesised. Cutting a walkable
+ *    corridor through authored walls needs authored exit/start
+ *    sector surgery plus a node rebuild; inventing it here would
+ *    be untested geometry in a personal bake. The lump is one
+ *    physical [MapData]; the crossing itself is host-driven at
+ *    the recorded trigger lines to the recorded entry points
+ *    (the same seam-door contract the virtual seam already
+ *    proves), and [BakedStitch.notes] says so on every bake.
+ *  - Thinker dormancy in unentered origins, per-origin sky/music
+ *    crossfade, and MaskState persistence remain host/save-layer
+ *    duties; the bake supplies the origin tables they key on.
+ *  - Census counts are not re-asserted: synthetic fixtures and
+ *    Freedoom stand-ins bake through the identical path. The
+ *    integrator asserts census against a real bake.
+ *
+ * Clean-room: original code over documented map-format facts
+ * (record layouts in MapData.kt, exit specials 11/51 as registered
+ * in VanillaContent). No WAD/music payload: inputs are [MapData]
+ * the caller already loaded from the personal baked pack, output
+ * is an in-memory lump; nothing here reads files or imports maps.
+ */
+
+/** One bake unit: origins in shelf order plus every seam touching it. */
+data class StitchClusterSpec(
+    val name: String,
+    val origins: List<String>,
+    val seams: List<ClusterSeam>,
+    val secretMaps: Set<String> = emptySet(),
+    val bossExitMaps: Set<String> = emptySet(),
+)
+
+/** Where one former map landed in the merged lump. */
+data class OriginPlacement(
+    val origin: String,
+    /** Translation applied to authored coordinates. */
+    val dx: Int,
+    val dy: Int,
+    val vertexOffset: Int,
+    val lineOffset: Int,
+    val sidedefOffset: Int,
+    val sectorOffset: Int,
+    val thingOffset: Int,
+    /** Merged-coordinate bounds of the origin's vertexes. */
+    val bounds: StitchMask.Extent,
+    /** First player-start thing (type 1) in merged coordinates:
+     *  the seam-door landing point for this origin. */
+    val entryPoint: Thing?,
+)
+
+/** A merged lump plus every table the host/masking layers key on. */
+class BakedStitch(
+    val spec: StitchClusterSpec,
+    val map: MapData,
+    val placements: List<OriginPlacement>,
+    val taggedLines: List<TaggedLine>,
+    /** Merged sector index -> former-map id. */
+    val sectorOrigins: Map<Int, String>,
+    /** Merged sector index -> secret id ("E1M5:S42", authored index). */
+    val secretSectors: Map<Int, String>,
+    /** Internal seam id -> merged indices of its (now inert)
+     *  authored exit lines in the source origin. Empty list means
+     *  the source origin authored no exit line: the host must
+     *  place the seam trigger itself, it is not invented here. */
+    val seamTriggerLines: Map<String, List<Int>>,
+    val spanX: Int,
+    val spanY: Int,
+    /** Non-fatal bake facts the integrator must not lose. */
+    val notes: List<String>,
+) {
+    val secretCount: Int get() = secretSectors.size
+
+    fun placement(origin: String): OriginPlacement? =
+        placements.firstOrNull { it.origin == origin }
+
+    /** Origin whose packed bounds contain the point, or null in the
+     *  void / outside the lump. Bounds are vertex extents, so this
+     *  is a host convenience, not a sector test. */
+    fun originAt(x: Int, y: Int): String? = placements.firstOrNull {
+        x in it.bounds.x1..it.bounds.x2 && y in it.bounds.y1..it.bounds.y2
+    }?.origin
+
+    /** Automap binding over the bake tags, indices already merged.
+     *  Fresh [MaskState] unless the host restores one; origin entry
+     *  stays the host's call (see [StitchAutomapBinding]). */
+    fun binding(state: MaskState = MaskState()): StitchAutomapBinding =
+        StitchAutomapBinding(
+            lines = taggedLines,
+            state = state,
+            sectorOrigins = sectorOrigins,
+            secretSectors = secretSectors,
+        )
+}
+
+sealed interface StitchBakeResult {
+    data class Ok(val baked: BakedStitch) : StitchBakeResult
+    data class Denied(val reasons: List<String>) : StitchBakeResult
+}
+
+object StitchBake {
+    /** Void between shelf-packed origins (PLAN geometry rule 1). */
+    const val VOID_GAP = 512
+    /** Tag renumber block per origin (PLAN geometry rule 2). */
+    const val TAG_BLOCK = 1000
+    /** Seam-machinery tag floor; renumbered tags must stay below. */
+    const val SEAM_TAG_FLOOR = 60_000
+    private const val COORD_MIN = -32_768
+    private const val COORD_MAX = 32_767
+    private val EXIT_SPECIALS = setOf(11, 51) // vanilla exit / secret exit
+
+    // ---- Op1 E1 cluster specs (the continuation this lane bakes) ----
+
+    /** Op1 unit 1: E1M1+E1M2+E1M3 graft; skip/secret exits virtual. */
+    fun op1OpeningSpec(): StitchClusterSpec = StitchClusterSpec(
+        name = "OP1-E1M1-E1M3",
+        origins = E1M1E1M3Cluster.origins,
+        seams = E1M1E1M3Cluster.seams,
+        secretMaps = setOf("E1M9"),
+        bossExitMaps = setOf("E1M8"),
+    )
+
+    /** Op1 secret singleton: E1M9 alone, never co-resident. */
+    fun op1SecretSpec(): StitchClusterSpec = StitchClusterSpec(
+        name = "OP1-E1M9",
+        origins = E1M8E1M9Plan.E1M9Secret.origins,
+        seams = E1M8E1M9Plan.E1M9Secret.seams,
+        secretMaps = setOf("E1M9"),
+        bossExitMaps = setOf("E1M8"),
+    )
+
+    /** Op1 unit 3: E1M4+E1M5 graft (double-rejoin entry). */
+    fun op1RejoinSpec(): StitchClusterSpec = StitchClusterSpec(
+        name = "OP1-E1M4-E1M5",
+        origins = E1M4E1M5Cluster.origins,
+        seams = E1M4E1M5Cluster.seams,
+        secretMaps = setOf("E1M9"),
+        bossExitMaps = setOf("E1M8"),
+    )
+
+    /**
+     * Bake all of Op1 as its three units, in route order. The
+     * aggregate [Op1StitchPlan] gate runs first; if it fails, every
+     * unit is denied with those reasons and nothing is baked.
+     * Maps are looked up by origin name in [maps]; a missing origin
+     * denies only its own unit.
+     */
+    fun bakeOp1(maps: Map<String, MapData>): List<StitchBakeResult> {
+        val planErrs = Op1StitchPlan.validate()
+        if (planErrs.isNotEmpty()) {
+            return listOf(
+                op1OpeningSpec(), op1SecretSpec(), op1RejoinSpec(),
+            ).map { StitchBakeResult.Denied(planErrs) }
+        }
+        return listOf(op1OpeningSpec(), op1SecretSpec(), op1RejoinSpec())
+            .map { spec ->
+                val missing = spec.origins.filter { it !in maps }
+                if (missing.isNotEmpty()) {
+                    StitchBakeResult.Denied(
+                        missing.map { "BAKE ${spec.name}: no map supplied for $it" },
+                    )
+                } else {
+                    bake(spec, spec.origins.map { maps.getValue(it) })
+                }
+            }
+    }
+
+    // ---- The bake ----
+
+    fun bake(spec: StitchClusterSpec, maps: List<MapData>): StitchBakeResult {
+        val errs = mutableListOf<String>()
+        if (spec.origins.isEmpty()) errs += "BAKE ${spec.name}: no origins"
+        if (spec.origins.distinct().size != spec.origins.size) {
+            errs += "BAKE ${spec.name}: duplicate origins ${spec.origins}"
+        }
+        if (maps.size != spec.origins.size) {
+            errs += "BAKE ${spec.name}: ${maps.size} maps for " +
+                "${spec.origins.size} origins"
+            return StitchBakeResult.Denied(errs)
+        }
+        for ((origin, map) in spec.origins.zip(maps)) {
+            if (!map.name.equals(origin, ignoreCase = true)) {
+                errs += "BAKE ${spec.name}: map '${map.name}' supplied " +
+                    "for origin $origin (identity must be exact)"
+            }
+            if (map.vertexes.isEmpty() || map.sectors.isEmpty() ||
+                map.linedefs.isEmpty() || map.segs.isEmpty() ||
+                map.subsectors.isEmpty()
+            ) {
+                errs += "BAKE ${spec.name}: $origin has empty geometry " +
+                    "(v=${map.vertexes.size} sectors=${map.sectors.size} " +
+                    "lines=${map.linedefs.size} segs=${map.segs.size} " +
+                    "subsectors=${map.subsectors.size})"
+            }
+            errs += crossRefErrors(spec, origin, map)
+            for (line in map.linedefs) {
+                if (line.tag !in 0 until TAG_BLOCK) {
+                    errs += "BAKE ${spec.name}: $origin linedef tag " +
+                        "${line.tag} escapes its +$TAG_BLOCK block"
+                    break
+                }
+            }
+            for (sector in map.sectors) {
+                if (sector.tag !in 0 until TAG_BLOCK) {
+                    errs += "BAKE ${spec.name}: $origin sector tag " +
+                        "${sector.tag} escapes its +$TAG_BLOCK block"
+                    break
+                }
+            }
+        }
+        if (maps.isNotEmpty() && maps[0].things.none { it.type == 1 }) {
+            errs += "BAKE ${spec.name}: first origin ${spec.origins[0]} " +
+                "has no player start (thing type 1)"
+        }
+        // Exactly one physical internal seam per adjacent pair; a
+        // physical seam leaving the cluster is a graft the plan
+        // forbids, whatever kind it claims.
+        val internal = spec.seams.filter {
+            it.src in spec.origins && it.dst in spec.origins
+        }
+        for (i in 0 until spec.origins.size - 1) {
+            val a = spec.origins[i]; val b = spec.origins[i + 1]
+            val grafts = internal.filter { it.src == a && it.dst == b && it.physical }
+            if (grafts.size != 1) {
+                errs += "BAKE ${spec.name}: adjacent origins $a->$b have " +
+                    "${grafts.size} physical internal seams (want exactly 1)"
+            }
+        }
+        for (seam in spec.seams) {
+            val touches = seam.src in spec.origins || seam.dst in spec.origins
+            val inside = seam.src in spec.origins && seam.dst in spec.origins
+            if (touches && !inside && seam.physical) {
+                errs += "BAKE ${spec.name}: seam ${seam.src}->${seam.dst} " +
+                    "is physical but leaves the cluster (must be virtual)"
+            }
+            if (inside && !seam.physical) {
+                errs += "BAKE ${spec.name}: seam ${seam.src}->${seam.dst} " +
+                    "is inside the cluster but virtual (origins would " +
+                    "be co-resident with no graft)"
+            }
+        }
+        if (errs.isNotEmpty()) return StitchBakeResult.Denied(errs)
+
+        // Shelf-pack: baseline y = 0 for every origin's min vertex,
+        // x cursor advances past each origin plus the void gap.
+        val extents = maps.map { map ->
+            StitchMask.Extent(
+                map.vertexes.minOf { it.x }, map.vertexes.minOf { it.y },
+                map.vertexes.maxOf { it.x }, map.vertexes.maxOf { it.y },
+            )
+        }
+        val dxs = IntArray(maps.size); val dys = IntArray(maps.size)
+        var cursorX = 0
+        var spanY = 0
+        for (i in maps.indices) {
+            dxs[i] = cursorX - extents[i].x1
+            dys[i] = -extents[i].y1
+            cursorX += (extents[i].x2 - extents[i].x1) + VOID_GAP
+            spanY = maxOf(spanY, extents[i].y2 - extents[i].y1)
+        }
+        val spanX = if (maps.isEmpty()) 0 else cursorX - VOID_GAP
+        // Centre the packed span on x=0 so both int16 rails get
+        // equal headroom; y already baselines at 0.
+        val centreShift = -spanX / 2
+        for (i in maps.indices) dxs[i] += centreShift
+
+        val totalLines = maps.sumOf { it.linedefs.size }
+        errs += ClusterPlan.validate(
+            origins = spec.origins, linedefs = totalLines,
+            shelfSpanX = spanX, shelfSpanY = spanY,
+            seams = spec.seams,
+            secretMaps = spec.secretMaps,
+            bossExitMaps = spec.bossExitMaps,
+        )
+        for (i in maps.indices) {
+            val placed = listOf(
+                extents[i].x1 + dxs[i], extents[i].x2 + dxs[i],
+                extents[i].y1 + dys[i], extents[i].y2 + dys[i],
+            )
+            if (placed.any { it !in COORD_MIN..COORD_MAX }) {
+                errs += "BAKE ${spec.name}: ${spec.origins[i]} packed " +
+                    "outside int16 coordinates ($placed)"
+            }
+            for (thing in maps[i].things) {
+                if (thing.x + dxs[i] !in COORD_MIN..COORD_MAX ||
+                    thing.y + dys[i] !in COORD_MIN..COORD_MAX
+                ) {
+                    errs += "BAKE ${spec.name}: ${spec.origins[i]} thing " +
+                        "type ${thing.type} packed outside int16 coordinates"
+                    break
+                }
+            }
+        }
+        if (errs.isNotEmpty()) return StitchBakeResult.Denied(errs)
+
+        // Merge, origin by origin, in shelf order. Index offsets in
+        // this order are the contract StitchAutomapBinding.forOrigins
+        // already assumes; the bake now makes it true.
+        val vertexes = mutableListOf<Vertex>()
+        val things = mutableListOf<Thing>()
+        val sectors = mutableListOf<Sector>()
+        val sidedefs = mutableListOf<Sidedef>()
+        val linedefs = mutableListOf<Linedef>()
+        val segs = mutableListOf<Seg>()
+        val subsectors = mutableListOf<Subsector>()
+        val nodes = mutableListOf<Node>()
+        val placements = mutableListOf<OriginPlacement>()
+        val tagged = mutableListOf<TaggedLine>()
+        val sectorOrigins = HashMap<Int, String>()
+        val secretSectors = HashMap<Int, String>()
+        val seamTriggers = LinkedHashMap<String, MutableList<Int>>()
+        val notes = mutableListOf<String>()
+        val originRoots = IntArray(maps.size) // BSP child ref per origin
+
+        for (i in maps.indices) {
+            val origin = spec.origins[i]
+            val map = maps[i]
+            val dx = dxs[i]; val dy = dys[i]
+            val vOff = vertexes.size; val tOff = things.size
+            val secOff = sectors.size; val sideOff = sidedefs.size
+            val lineOff = linedefs.size; val segOff = segs.size
+            val ssOff = subsectors.size; val nodeOff = nodes.size
+            val tagBase = i * TAG_BLOCK
+            if (tagBase + TAG_BLOCK > SEAM_TAG_FLOOR) {
+                return StitchBakeResult.Denied(
+                    listOf(
+                        "BAKE ${spec.name}: tag block for $origin reaches " +
+                            "seam range $SEAM_TAG_FLOOR",
+                    ),
+                )
+            }
+            // Internal seam out of this origin, if any: its authored
+            // exit lines become inert seam triggers (PLAN rule 5).
+            val seamOut = internal.firstOrNull { it.src == origin && it.physical }
+            if (seamOut != null) seamTriggers[seamOut.id] = mutableListOf()
+
+            map.vertexes.forEach { vertexes += Vertex(it.x + dx, it.y + dy) }
+            map.things.forEach { things += it.copy(x = it.x + dx, y = it.y + dy) }
+            map.sectors.forEachIndexed { s, sector ->
+                sectors += sector.copy(
+                    tag = if (sector.tag == 0) 0 else sector.tag + tagBase,
+                )
+                sectorOrigins[secOff + s] = origin
+                if (sector.special == 9) secretSectors[secOff + s] = "$origin:S$s"
+            }
+            map.sidedefs.forEach {
+                sidedefs += it.copy(sector = it.sector + secOff)
+            }
+            map.linedefs.forEachIndexed { l, line ->
+                var special = line.special
+                if (seamOut != null && special in EXIT_SPECIALS) {
+                    seamTriggers.getValue(seamOut.id) += lineOff + l
+                    special = 0
+                }
+                linedefs += line.copy(
+                    v1 = line.v1 + vOff, v2 = line.v2 + vOff,
+                    special = special,
+                    tag = if (line.tag == 0) 0 else line.tag + tagBase,
+                    side0 = if (line.side0 < 0) -1 else line.side0 + sideOff,
+                    side1 = if (line.side1 < 0) -1 else line.side1 + sideOff,
+                )
+            }
+            map.segs.forEach {
+                segs += it.copy(
+                    v1 = it.v1 + vOff, v2 = it.v2 + vOff,
+                    linedef = it.linedef + lineOff,
+                )
+            }
+            map.subsectors.forEach {
+                subsectors += it.copy(firstSeg = it.firstSeg + segOff)
+            }
+            map.nodes.forEach { node ->
+                nodes += node.copy(
+                    x = node.x + dx, y = node.y + dy,
+                    rightBox = node.rightBox.shifted(dx, dy),
+                    leftBox = node.leftBox.shifted(dx, dy),
+                    rightChild = rebaseChild(node.rightChild, nodeOff, ssOff),
+                    leftChild = rebaseChild(node.leftChild, nodeOff, ssOff),
+                )
+            }
+            originRoots[i] = if (map.nodes.isEmpty()) {
+                Node.SUBSECTOR_FLAG or ssOff // single-subsector origin
+            } else {
+                nodeOff + map.nodes.size - 1
+            }
+            tagged += StitchMask.tagOrigin(map, origin, indexOffset = lineOff)
+            placements += OriginPlacement(
+                origin = origin, dx = dx, dy = dy,
+                vertexOffset = vOff, lineOffset = lineOff,
+                sidedefOffset = sideOff, sectorOffset = secOff,
+                thingOffset = tOff,
+                bounds = StitchMask.Extent(
+                    extents[i].x1 + dx, extents[i].y1 + dy,
+                    extents[i].x2 + dx, extents[i].y2 + dy,
+                ),
+                entryPoint = things.drop(tOff).firstOrNull { it.type == 1 },
+            )
+            if (seamOut != null &&
+                seamTriggers.getValue(seamOut.id).isEmpty()
+            ) {
+                notes += "$origin authors no exit line for seam " +
+                    "${seamOut.id}: host must place the seam trigger"
+            }
+            if (placements.last().entryPoint == null && i > 0) {
+                notes += "$origin has no player start: seam-door " +
+                    "landing point must be host-supplied"
+            }
+        }
+
+        // Join origin BSPs under void separators; root ends last.
+        if (maps.size > 1) {
+            joinBsps(placements, originRoots, nodes)
+        }
+
+        val reject = buildReject(maps, placements, sectors.size)
+        val blockmap = buildBlockmap(vertexes, linedefs)
+        notes += "seam corridor geometry not synthesised: crossing is " +
+            "host-driven at seamTriggerLines to each origin entryPoint"
+        notes += "unentered-origin thinker dormancy and sky/music " +
+            "crossfade remain host duties keyed on placements"
+
+        val merged = MapData(
+            name = spec.name,
+            things = things, linedefs = linedefs, sidedefs = sidedefs,
+            vertexes = vertexes, segs = segs, subsectors = subsectors,
+            nodes = nodes, sectors = sectors,
+            rejectSize = reject.size, blockmap = blockmap, reject = reject,
+        )
+        return StitchBakeResult.Ok(
+            BakedStitch(
+                spec = spec, map = merged, placements = placements,
+                taggedLines = tagged, sectorOrigins = sectorOrigins,
+                secretSectors = secretSectors,
+                seamTriggerLines = seamTriggers.mapValues { it.value.toList() },
+                spanX = spanX, spanY = spanY, notes = notes,
+            ),
+        )
+    }
+
+    private fun BBox.shifted(dx: Int, dy: Int): BBox =
+        BBox(top + dy, bottom + dy, left + dx, right + dx)
+
+    private fun rebaseChild(child: Int, nodeOff: Int, ssOff: Int): Int =
+        if (child and Node.SUBSECTOR_FLAG != 0) {
+            Node.SUBSECTOR_FLAG or ((child and 0x7FFF) + ssOff)
+        } else {
+            child + nodeOff
+        }
+
+    /**
+     * Recursive separator join over shelf order. Partition line is
+     * vertical (dx=0, dy=1) at the void midpoint between the two
+     * origin groups; under MapData's side test
+     * (dx*(y-ny) - dy*(x-nx), negative = right) points east of the
+     * line take the right child, so right = east group, left = west.
+     * Parent nodes append after their children, root last.
+     */
+    private fun joinBsps(
+        placements: List<OriginPlacement>,
+        originRoots: IntArray,
+        nodes: MutableList<Node>,
+    ): Int {
+        fun groupBox(range: IntRange): BBox {
+            var top = Int.MIN_VALUE; var bottom = Int.MAX_VALUE
+            var left = Int.MAX_VALUE; var right = Int.MIN_VALUE
+            for (i in range) {
+                val b = placements[i].bounds
+                top = maxOf(top, b.y2); bottom = minOf(bottom, b.y1)
+                left = minOf(left, b.x1); right = maxOf(right, b.x2)
+            }
+            return BBox(top, bottom, left, right)
+        }
+        fun build(range: IntRange): Int {
+            if (range.first == range.last) return originRoots[range.first]
+            val mid = (range.first + range.last) / 2
+            val west = range.first..mid
+            val east = (mid + 1)..range.last
+            val leftChild = build(west)
+            val rightChild = build(east)
+            val sepX = (placements[mid].bounds.x2 +
+                placements[mid + 1].bounds.x1) / 2
+            nodes += Node(
+                x = sepX, y = 0, dx = 0, dy = 1,
+                rightBox = groupBox(east), leftBox = groupBox(west),
+                rightChild = rightChild, leftChild = leftChild,
+            )
+            return nodes.size - 1
+        }
+        return build(placements.indices)
+    }
+
+    /** REJECT: authored bits rebased per origin, cross-origin all
+     *  blocked. Bit index sectorA * total + sectorB, LSB first --
+     *  the layout Simulator.rejectBlocks reads. An origin whose
+     *  authored REJECT is absent/short contributes zeros within
+     *  itself (can-see, the loader's own fallback), never across. */
+    private fun buildReject(
+        maps: List<MapData>,
+        placements: List<OriginPlacement>,
+        totalSectors: Int,
+    ): ByteArray {
+        val bits = totalSectors.toLong() * totalSectors
+        val out = ByteArray(((bits + 7) / 8).toInt())
+        fun set(a: Int, b: Int) {
+            val idx = a.toLong() * totalSectors + b
+            out[(idx / 8).toInt()] =
+                (out[(idx / 8).toInt()].toInt() or (1 shl (idx % 8).toInt())).toByte()
+        }
+        for (a in 0 until totalSectors) {
+            for (b in 0 until totalSectors) {
+                val oa = placements.indexOfLast { a >= it.sectorOffset }
+                val ob = placements.indexOfLast { b >= it.sectorOffset }
+                if (oa != ob) {
+                    set(a, b)
+                } else {
+                    val map = maps[oa]
+                    val la = a - placements[oa].sectorOffset
+                    val lb = b - placements[oa].sectorOffset
+                    val srcIdx = la * map.sectors.size + lb
+                    val byte = map.reject.getOrNull(srcIdx / 8)
+                    if (byte != null &&
+                        byte.toInt() and (1 shl (srcIdx % 8)) != 0
+                    ) set(a, b)
+                }
+            }
+        }
+        return out
+    }
+
+    /** BLOCKMAP over merged linedefs: 128-unit cells from the lump
+     *  bounds, each line in every cell its bounding box touches,
+     *  indices ascending per cell. Conservative superset of an
+     *  authored blockmap; candidate order within a cell is the
+     *  only ordering the collision scan can observe from us. */
+    private fun buildBlockmap(
+        vertexes: List<Vertex>,
+        linedefs: List<Linedef>,
+    ): Blockmap {
+        val minX = vertexes.minOf { it.x }; val maxX = vertexes.maxOf { it.x }
+        val minY = vertexes.minOf { it.y }; val maxY = vertexes.maxOf { it.y }
+        val originX = minX and 127.inv()
+        val originY = minY and 127.inv()
+        val cols = ((maxX - originX) shr 7) + 1
+        val rows = ((maxY - originY) shr 7) + 1
+        val cells = Array(cols * rows) { mutableListOf<Int>() }
+        for ((index, line) in linedefs.withIndex()) {
+            val a = vertexes[line.v1]; val b = vertexes[line.v2]
+            val c0 = (minOf(a.x, b.x) - originX) shr 7
+            val c1 = (maxOf(a.x, b.x) - originX) shr 7
+            val r0 = (minOf(a.y, b.y) - originY) shr 7
+            val r1 = (maxOf(a.y, b.y) - originY) shr 7
+            for (r in r0..r1) for (c in c0..c1) {
+                cells[r * cols + c] += index
+            }
+        }
+        return Blockmap(
+            originX, originY, cols, rows,
+            cells.map { it.toIntArray() },
+        )
+    }
+
+    /** Cross-reference bounds, mirroring MapLoader's checks so a
+     *  hand-built or corrupted MapData denies instead of crashing
+     *  the merge halfway. */
+    private fun crossRefErrors(
+        spec: StitchClusterSpec,
+        origin: String,
+        map: MapData,
+    ): List<String> {
+        val errs = mutableListOf<String>()
+        fun bad(what: String) {
+            errs += "BAKE ${spec.name}: $origin $what out of bounds"
+        }
+        for (line in map.linedefs) {
+            if (line.v1 !in map.vertexes.indices ||
+                line.v2 !in map.vertexes.indices
+            ) { bad("linedef vertex"); break }
+        }
+        for (line in map.linedefs) {
+            if (line.side0 !in map.sidedefs.indices ||
+                (line.side1 >= 0 && line.side1 !in map.sidedefs.indices)
+            ) { bad("linedef sidedef"); break }
+        }
+        for (side in map.sidedefs) {
+            if (side.sector !in map.sectors.indices) {
+                bad("sidedef sector"); break
+            }
+        }
+        for (seg in map.segs) {
+            if (seg.v1 !in map.vertexes.indices ||
+                seg.v2 !in map.vertexes.indices ||
+                seg.linedef !in map.linedefs.indices || seg.side !in 0..1
+            ) { bad("seg reference"); break }
+        }
+        for (ss in map.subsectors) {
+            if (ss.firstSeg < 0 || ss.segCount < 0 ||
+                ss.firstSeg + ss.segCount > map.segs.size
+            ) { bad("subsector segs"); break }
+        }
+        for (node in map.nodes) {
+            for (child in listOf(node.rightChild, node.leftChild)) {
+                val ok = if (child and Node.SUBSECTOR_FLAG != 0) {
+                    (child and 0x7FFF) in map.subsectors.indices
+                } else {
+                    child in map.nodes.indices
+                }
+                if (!ok) { bad("node child"); break }
+            }
+        }
+        return errs
+    }
+}
