@@ -1,35 +1,32 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R24, base `3c6a87e`, draft PR #11):**
-lane01 Python verifier integrated: strict duplicate JSON
-keys (incl. `\uXXXX`-escaped twins, every nesting level) in
-`scripts/megadoom_catalog.py`, closing the bake-verifier
-last-wins follow-up; Python **117/117** (corpus-oracle 58 +
-QA 43 + scripts 16). R23: lane02 E2 cluster integrated only. Fourth physical cluster
-E2M1–E2M4 (`OP2-E2M1-E2M4`) prepares and routes with opening
-E1M1–E1M3 + rejoin E1M4+E1M5 + E1M6+E1M7; E2M5 secret host,
-E2M9 secret, E2M8 boss, E1M8 boss and E1M9 secret singletons
-are in no spec. GRAFTED status surface (R22): `SeamHost`
+**Current state (R25, base `da30d8a`, draft PR #11):**
+lane01 E2 span plan-shape + lane02 device-truth docs integrated
+under Glenn go-ahead despite flag
+`call_01a294c343e772679398e90a5115c7fe`. Fifth physical cluster
+E2M6+E2M7 (`OP3-E2M6-E2M7`, double-rejoin) prepares/routes with
+opening E1M1–E1M3 + rejoin E1M4+E1M5 + E1M6+E1M7 + E2M1–E2M4;
+E2M5 secret-host singleton, E2M9 virtual-only, E2M8/E1M8 boss
+and E1M9 secret singletons in no spec (literal E2M5 lump would
+inert secret exit — Glenn plan change not taken). R24: Python
+verifier strict duplicate JSON keys, Python **117/117**. GRAFTED status surface (R22): `SeamHost`
 statusLine/logLine/statusLines fail-closed formatter,
-`Hud.drawSeamStatus` menu strip (y≥178, cap 3 — 4th cluster
-line is log/debug-HUD only, strip redesign follow-up),
+`Hud.drawSeamStatus` menu strip (y≥178, cap 3 — 4th/5th cluster
+lines are log/debug-HUD only, strip redesign follow-up),
 `EngineHost.seamStatusLines` + `Log.i` seam-status,
-`MainActivity` debug-HUD readout. JVM suite **684/684**
-(678 + 6 E2-cluster tests; not re-run locally R24 — no
-Kotlin touched, CI `jvm-suite` is the evidence), E1M1 anchor
+`MainActivity` debug-HUD readout. JVM suite **698/698**
+(684 + 14 R25 tests, integrator-run), E1M1 anchor
 `5eefbb22…` tic 1244 replay match (not re-run R23; no
 playsim diff), D5 FULL **10823 parked**, corpus **0/8 —
 demo-sync NOT claimed**, production_sources 65; SNSV
-untouched. **R24 lane01 integrated** under Glenn's go-ahead
-despite flags `call_01a2948e562b70bd8ebb0659d8a96816` +
-`call_01a2949d3896779dbd2fc1bff0618c21`. Pre-existing
+untouched. Pre-existing
 `CampaignMaps.secretExitTarget` vs stitch-plan
 E2M5-secret-host inconsistency flagged, not changed (Glenn
 call). Device acceptance package:
-`docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md` (extend to four
-clusters incl. E2M1–E2M4 + status-surface legibility/logcat
+`docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md` (extend to five
+clusters incl. OP3-E2M6-E2M7 + status-surface legibility/logcat
 at bake time). Real-pack graft/menu acceptance (incl.
-OP2-E2M1-E2M4 graft + boot cost ×4, mid-cluster save/load,
+five-cluster graft + boot cost ×5, mid-cluster save/load,
 E1M8 boss-death exit, E2M5 host exit) + current-head device
 remain **UNTESTED** (laptop bake → BLU B160V → Moto G 2025
 owed).
@@ -50,8 +47,8 @@ personal baked build straight to menu is the only path.
 
 | Start with | Where to look |
 |---|---|
-| Latest status | [R24 status](docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md) · [R23 status](docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md) · [R22 status](docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md) · [R21 status](docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md) · [R20 status](docs/phase01/swarm-r20-2026-12-20/STATUS-ROUND20-2026-12-20.md) · [R19 status](docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md) · [R18 status](docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md) · [R17 status](docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md) · [R16 status](docs/phase01/swarm-r16-2026-12-20/STATUS-ROUND16-2026-12-20.md) · [R15 status](docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md) · [R14 status](docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md) · [R13 status](docs/phase01/swarm-r13-2026-12-20/STATUS-ROUND13-2026-12-20.md) · [R12 status](docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md) · [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
-| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R24 run](docs/qa/runs/2026-12-20_swarm-r24.json) · [R23 run](docs/qa/runs/2026-12-20_swarm-r23.json) · [R22 run](docs/qa/runs/2026-12-20_swarm-r22.json) · [R21 run](docs/qa/runs/2026-12-20_swarm-r21.json) · [R20 run](docs/qa/runs/2026-12-20_swarm-r20.json) · [R19 run](docs/qa/runs/2026-12-20_swarm-r19.json) · [R18 run](docs/qa/runs/2026-12-20_swarm-r18.json) · [R17 run](docs/qa/runs/2026-12-20_swarm-r17.json) · [R16 run](docs/qa/runs/2026-12-20_swarm-r16.json) · [R15 run](docs/qa/runs/2026-12-20_swarm-r15.json) · [R14 run](docs/qa/runs/2026-12-20_swarm-r14.json) · [R13 run](docs/qa/runs/2026-12-20_swarm-r13.json) · [R12 run](docs/qa/runs/2026-12-20_swarm-r12.json) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
+| Latest status | [R25 status](docs/phase01/swarm-r25-2026-12-20/STATUS-ROUND25-2026-12-20.md) · [R24 status](docs/phase01/swarm-r24-2026-12-20/STATUS-ROUND24-2026-12-20.md) · [R23 status](docs/phase01/swarm-r23-2026-12-20/STATUS-ROUND23-2026-12-20.md) · [R22 status](docs/phase01/swarm-r22-2026-12-20/STATUS-ROUND22-2026-12-20.md) · [R21 status](docs/phase01/swarm-r21-2026-12-20/STATUS-ROUND21-2026-12-20.md) · [R20 status](docs/phase01/swarm-r20-2026-12-20/STATUS-ROUND20-2026-12-20.md) · [R19 status](docs/phase01/swarm-r19-2026-12-20/STATUS-ROUND19-2026-12-20.md) · [R18 status](docs/phase01/swarm-r18-2026-12-20/STATUS-ROUND18-2026-12-20.md) · [R17 status](docs/phase01/swarm-r17-2026-12-20/STATUS-ROUND17-2026-12-20.md) · [R16 status](docs/phase01/swarm-r16-2026-12-20/STATUS-ROUND16-2026-12-20.md) · [R15 status](docs/phase01/swarm-r15-2026-12-20/STATUS-ROUND15-2026-12-20.md) · [R14 status](docs/phase01/swarm-r14-2026-12-20/STATUS-ROUND14-2026-12-20.md) · [R13 status](docs/phase01/swarm-r13-2026-12-20/STATUS-ROUND13-2026-12-20.md) · [R12 status](docs/phase01/swarm-r12-2026-12-20/STATUS-ROUND12-2026-12-20.md) · [R11 status](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-2026-12-19.md) · [R11 prep](docs/phase01/swarm-r11-2026-12-19/STATUS-ROUND11-PREP-2026-12-19.md) · [R10 status](docs/phase01/swarm-r10-2026-12-19/STATUS-ROUND10-2026-12-19.md) · [R9 status](docs/phase01/swarm-r9-2026-12-19/STATUS-ROUND9-2026-12-19.md) |
+| QA records (D15) | [QA rules + head rule](docs/qa/README.md) · [R25 run](docs/qa/runs/2026-12-20_swarm-r25.json) · [R24 run](docs/qa/runs/2026-12-20_swarm-r24.json) · [R23 run](docs/qa/runs/2026-12-20_swarm-r23.json) · [R22 run](docs/qa/runs/2026-12-20_swarm-r22.json) · [R21 run](docs/qa/runs/2026-12-20_swarm-r21.json) · [R20 run](docs/qa/runs/2026-12-20_swarm-r20.json) · [R19 run](docs/qa/runs/2026-12-20_swarm-r19.json) · [R18 run](docs/qa/runs/2026-12-20_swarm-r18.json) · [R17 run](docs/qa/runs/2026-12-20_swarm-r17.json) · [R16 run](docs/qa/runs/2026-12-20_swarm-r16.json) · [R15 run](docs/qa/runs/2026-12-20_swarm-r15.json) · [R14 run](docs/qa/runs/2026-12-20_swarm-r14.json) · [R13 run](docs/qa/runs/2026-12-20_swarm-r13.json) · [R12 run](docs/qa/runs/2026-12-20_swarm-r12.json) · [R11 run](docs/qa/runs/2026-12-19_swarm-r11.json) · [R10 run](docs/qa/runs/2026-12-19_swarm-r10.json) · [R9 run](docs/qa/runs/2026-12-19_swarm-r9.json) · [R11 template](docs/qa/qa-template-round11.json) |
 | Q5 history (fixed R7) | [Q5 diagnostic (historical)](docs/qa/runs/2026-12-19_wo-r3-q5-diagnostic.json) · [R7 status](docs/phase01/swarm-r7-2026-12-19/STATUS-ROUND7-2026-12-19.md) |
 | Trace the state | [SaveCodec](engine-core/src/main/kotlin/dev/sovereign/nodesengine/game/SaveGame.kt) · [Simulator](engine-core/src/main/kotlin/dev/sovereign/nodesengine/sim/Simulator.kt) |
 

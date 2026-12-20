@@ -142,8 +142,18 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R24 (18–20 Dec 2026) — current state
-Twenty-four swarm rounds on draft PR #11; R24 base `3c6a87e`
+## Swarm rounds R1–R25 (18–20 Dec 2026) — current state
+Twenty-five swarm rounds on draft PR #11; R25 base `da30d8a`
+(R24 QA head) integrates lane01 E2 span plan-shape + lane02
+device-truth docs: fifth physical cluster E2M6+E2M7
+(`OP3-E2M6-E2M7`, double-rejoin entry, E2M5 secret-host
+singleton / E2M9 virtual-only / E2M8 boss singleton — literal
+E2M5 lump would inert the secret exit, Glenn plan change not
+taken), 5 clusters route order, +14 tests suite 684 → 698
+integrator-run, Python 117/117 integrator-run; device-truth
+scoping in README/START-HERE (earlier APK tested by Glenn,
+current head device-UNTESTED); integrated under Glenn go-ahead
+despite flag `call_01a294c343e772679398e90a5115c7fe`. R24 base `3c6a87e`
 (R23 QA head) integrates lane01 Python verifier only: strict
 duplicate JSON keys incl. `\uXXXX`-escaped twins at every
 nesting level in `scripts/megadoom_catalog.py`
@@ -233,9 +243,9 @@ failing restores READY seam, `enterNext()` exactly once),
 cluster-save load resolves either lump, SNSV untouched,
 + 10 tests, suite 656 → 666. R18: seam menu/campaign caller
 WIRED (opening cluster). Real-pack graft/menu acceptance
-(incl. OP1-E1M4-E1M5 + OP2-E1M6-E1M7 + OP2-E2M1-E2M4
-graft/fallback, boot cost ×4, mid-cluster save/load, E1M8
-boss-death exit, E2M5 host exit) and
+(incl. five clusters OP1-E1M4-E1M5 + OP2-E1M6-E1M7 +
+OP2-E2M1-E2M4 + OP3-E2M6-E2M7 graft/fallback, boot cost ×5,
+mid-cluster save/load, E1M8 boss-death exit, E2M5 host exit) and
 current-head device remain **UNTESTED** (laptop
 bake must report GRAFTED vs fallback + reasons per cluster;
 no BLU B160V / Moto G run of the current head). R19 lane02 latch fix was
@@ -249,14 +259,13 @@ remain last-wins (fail-closed direction). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **684/684** (not re-run
-locally R24; CI `jvm-suite`), Python
+physical lump bake. JVM suite **698/698** (integrator-run R25), Python
 **117/117** (corpus-oracle 58 + QA 43 + scripts 16, CI
 `python-tools` derivation), E1M1 anchor `5eefbb22…` tic 1244
 replay match (not re-run R23; no playsim diff), D5 FULL
 **10823 parked**, corpus **0/8 — demo-sync NOT claimed**,
 production_sources 65 derived via
-`review_packet.py counts` (@Test 678 → 684).
+`review_packet.py counts` (@Test 684 → 698).
 Device truth (corrected 20 Dec 2026): an earlier APK
 WAS installed and tested by Glenn — the joystick/button layout
 and the Doomguy-photo start/escape menu were configured
