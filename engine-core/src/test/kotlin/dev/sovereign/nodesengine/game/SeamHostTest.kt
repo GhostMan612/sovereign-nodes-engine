@@ -23,7 +23,11 @@ import org.junit.jupiter.api.Test
  */
 class SeamHostTest {
 
-    private fun room(name: String, exitOnEastWall: Boolean = true): MapData {
+    private fun room(
+        name: String,
+        exitOnEastWall: Boolean = true,
+        distinctExits: Boolean = false,
+    ): MapData {
         val w = 1024
         val h = 768
         val vertexes = listOf(
@@ -41,9 +45,14 @@ class SeamHostTest {
             )
         val linedefs = listOf(
             Linedef(0, 1, 1, 0, 5, 0, -1),
-            if (exitOnEastWall) Linedef(1, 2, 1, 11, 0, 1, -1)
-            else Linedef(2, 3, 1, 11, 0, 1, -1),
-            Linedef(2, 3, 1, 0, 0, 2, -1),
+            if (exitOnEastWall || distinctExits) {
+                Linedef(1, 2, 1, 11, 0, 1, -1)
+            } else Linedef(2, 3, 1, 11, 0, 1, -1),
+            // Distinct-exits fixture: a second, non-collinear
+            // exit assembly on the north wall (R29: no proof
+            // joins them, so graft+airlock fail closed).
+            if (distinctExits) Linedef(2, 3, 1, 11, 0, 1, -1)
+            else Linedef(2, 3, 1, 0, 0, 2, -1),
             Linedef(3, 0, 1, 0, 0, 3, -1),
             Linedef(4, 5, 4, 0, 0, 4, 5),
             Linedef(5, 4, 1, 0, 0, 6, -1),
@@ -170,19 +179,25 @@ class SeamHostTest {
     }
 
     @Test
-    fun `graft denial preserves host-driven fallback untouched`() {
+    fun `interior exit airlocks in mixed cluster, graft denial kept`() {
+        // R29: E1M1's north exit cannot graft (not the east-edge
+        // portal wall) but airlocks; E1M2's east exit grafts.
+        // The cluster is MIXED, never claimed grafted whole.
         val baked = (StitchBake.bakeOp1(
             maps { it["E1M1"] = room("E1M1", exitOnEastWall = false) },
         )[0] as StitchBakeResult.Ok).baked
-        val linesBefore = baked.map.linedefs.toList()
         val session = SeamHost.prepare(baked)
-        assertEquals(SeamHostMode.HOST_DRIVEN_FALLBACK, session.mode)
+        assertEquals(SeamHostMode.MIXED, session.mode)
+        assertEquals(
+            SeamCrossing.VOID_AIRLOCK,
+            session.outcome("SEAM:E1M1>E1M2"),
+        )
+        assertEquals(
+            SeamCrossing.GRAFTED,
+            session.outcome("SEAM:E1M2>E1M3"),
+        )
         assertTrue(session.denialReasons.any { it.contains("east edge") })
-        assertTrue(session.corridors.isEmpty())
-        assertNull(session.grafted)
-        // Fallback lump is the input bake itself, byte-identical.
-        assertSame(baked, session.baked)
-        assertEquals(linesBefore, session.baked.map.linedefs)
+        assertEquals(2, session.corridors.size)
 
         val spawn = entry(session, "E1M1")
         session.onPlayerAt(spawn.x, spawn.y)
@@ -195,21 +210,28 @@ class SeamHostTest {
         val nearX = (a.x + b.x) / 2
         val nearY = (a.y + b.y) / 2 - 16
         val events = session.onPlayerAt(nearX, nearY)
-        val crossing = events.single {
-            it.kind == SeamHostEvent.Kind.HOST_DRIVEN_CROSSING
+        val airlockIn = events.single {
+            it.kind == SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED
         }
-        val landing = entry(session, "E1M2")
-        assertEquals("SEAM:E1M1>E1M2", crossing.seamId)
-        assertEquals(landing.x, crossing.landingX)
-        assertEquals(landing.y, crossing.landingY)
-        assertEquals(landing.angle, crossing.landingAngle)
+        val airlock = session.corridors.single {
+            it.crossing == SeamCrossing.VOID_AIRLOCK
+        }
+        assertTrue(airlockIn.landingX!! in airlock.rect.x1..airlock.rect.x2)
         // Armed once: standing at the trigger does not re-fire.
         assertTrue(
             session.onPlayerAt(nearX, nearY).none {
-                it.kind == SeamHostEvent.Kind.HOST_DRIVEN_CROSSING
+                it.kind == SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED
             },
         )
-        // Host teleports; arrival credits the seam exactly once.
+        // Host teleports in; east threshold teleports out to the
+        // destination entry; arrival credits the seam once.
+        session.onPlayerAt(airlockIn.landingX!!, airlockIn.landingY!!)
+        val cy = (airlock.rect.y1 + airlock.rect.y2) / 2
+        val exit = session.onPlayerAt(airlock.rect.x2 - 16, cy)
+            .single { it.kind == SeamHostEvent.Kind.VOID_AIRLOCK_EXITED }
+        val landing = entry(session, "E1M2")
+        assertEquals(landing.x, exit.landingX)
+        assertEquals(landing.y, exit.landingY)
         val entered = session.onPlayerAt(landing.x, landing.y)
             .single { it.kind == SeamHostEvent.Kind.ORIGIN_ENTERED }
         assertEquals("E1M2", entered.origin)
@@ -220,11 +242,42 @@ class SeamHostTest {
     }
 
     @Test
+    fun `distinct assemblies preserve host-driven fallback untouched`() {
+        val baked = (StitchBake.bakeOp1(
+            maps {
+                it["E1M1"] = room(
+                    "E1M1", exitOnEastWall = false, distinctExits = true,
+                )
+                it["E1M2"] = room(
+                    "E1M2", exitOnEastWall = false, distinctExits = true,
+                )
+            },
+        )[0] as StitchBakeResult.Ok).baked
+        val linesBefore = baked.map.linedefs.toList()
+        val session = SeamHost.prepare(baked)
+        assertEquals(SeamHostMode.HOST_DRIVEN_FALLBACK, session.mode)
+        assertTrue(session.corridors.isEmpty())
+        assertNull(session.grafted)
+        // Fallback lump is the input bake itself, byte-identical.
+        assertSame(baked, session.baked)
+        assertEquals(linesBefore, session.baked.map.linedefs)
+    }
+
+    @Test
     fun `explicit fallback crossing validates seam and source origin`() {
         val session = ready(
             SeamHost.prepareBaked(
                 StitchBake.op1OpeningSpec(),
-                maps { it["E1M1"] = room("E1M1", exitOnEastWall = false) },
+                maps {
+                    it["E1M1"] = room(
+                        "E1M1", exitOnEastWall = false,
+                        distinctExits = true,
+                    )
+                    it["E1M2"] = room(
+                        "E1M2", exitOnEastWall = false,
+                        distinctExits = true,
+                    )
+                },
             ),
         )
         assertEquals(SeamHostMode.HOST_DRIVEN_FALLBACK, session.mode)

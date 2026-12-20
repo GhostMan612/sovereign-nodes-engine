@@ -84,14 +84,16 @@ class DefaultCensusTest(unittest.TestCase):
     def test_default_buckets_zero_green_exact_counts(self):
         buckets = {b: sum(1 for s in self.seams.values()
                           if s.bucket == b)
-                   for b in ("GREEN", "YELLOW", "RED")}
+                   for b in ("GREEN", "YELLOW", "YELLOW-AIRLOCK",
+                             "RED")}
         self.assertEqual(len(self.seams), 228)
         self.assertEqual(buckets, {"GREEN": 0, "YELLOW": 115,
+                                   "YELLOW-AIRLOCK": 0,
                                    "RED": 113})
 
     def test_every_denied_seam_has_rule_and_reason(self):
         for seam in self.seams.values():
-            if seam.bucket in ("YELLOW", "RED"):
+            if seam.bucket in ("YELLOW", "YELLOW-AIRLOCK", "RED"):
                 self.assertTrue(seam.denials, seam.id)
             for denial in seam.denials:
                 self.assertTrue(denial["rule"])
@@ -195,6 +197,55 @@ class CensusAuditTest(unittest.TestCase):
             self.assertEqual(seam.bucket, "RED", rule)
             self.assertIn(rule, [d["rule"] for d in seam.denials])
             self.assertFalse(seam.cluster_join)
+
+    def test_airlock_proven_is_yellow_airlock_never_green(self):
+        # Interior exit: graft geometry fails, airlock proven.
+        geom = good_geometry(
+            trigger_east_edge_vertical_one_sided=False,
+            dst_west_entry_wall=False, y_overlap=0,
+            airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        self.assertEqual(seam.fallback_mode, "airlock")
+        self.assertTrue(seam.cluster_join)
+        rules = [d["rule"] for d in seam.denials]
+        self.assertIn("G-TRIGGER-EDGE", rules)
+
+    def test_assembly_proof_clears_trigger_count(self):
+        # Five segments, one proven assembly: no COUNT denial.
+        geom = good_geometry(
+            trigger_count=5, trigger_assemblies=1,
+            trigger_east_edge_vertical_one_sided=False,
+            airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertNotIn("G-TRIGGER-COUNT",
+                         [d["rule"] for d in seam.denials])
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+
+    def test_distinct_assemblies_need_explicit_choice(self):
+        geom = good_geometry(trigger_count=5, trigger_assemblies=2)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertEqual(seam.fallback_mode, "host")
+        self.assertIn("G-TRIGGER-COUNT",
+                      [d["rule"] for d in seam.denials])
+        geom = good_geometry(
+            trigger_count=5, trigger_assemblies=2,
+            trigger_assembly_choice=True,
+            trigger_east_edge_vertical_one_sided=False,
+            airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertNotIn("G-TRIGGER-COUNT",
+                         [d["rule"] for d in seam.denials])
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
 
     def test_partial_geometry_is_yellow_not_red(self):
         geom = good_geometry()

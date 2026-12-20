@@ -285,35 +285,66 @@ class SeamCorridorTest {
     }
 
     @Test
-    fun `denials are fail-closed and leave the host crossing as fallback`() {
-        // Exit line not on the east (shelf) edge.
+    fun `denials degrade per seam graft airlock fallback fail-closed`() {
+        // R29: a graft denial no longer denies the whole cluster.
+        // Each seam degrades GRAFTED -> VOID_AIRLOCK ->
+        // HOST_DRIVEN_FALLBACK with exact reasons; structural
+        // failures still deny synthesis whole.
+        fun outcomes(baked: BakedStitch): List<SeamOutcome> =
+            when (val r = SeamCorridor.graft(baked)) {
+                is SeamCorridorResult.Ok -> r.grafted.outcomes
+                is SeamCorridorResult.Denied -> error("denied: ${r.reasons}")
+            }
+        // Exit line not on the east (shelf) edge: airlock, with
+        // the east-edge graft denial retained; other seam grafts.
         val offEdge = bakedOpening { it["E1M1"] = room("E1M1", exitOnEastWall = false) }
+        val offOutcomes = outcomes(offEdge)
+        assertEquals(SeamCrossing.VOID_AIRLOCK, offOutcomes[0].crossing)
+        assertEquals(SeamCrossing.GRAFTED, offOutcomes[1].crossing)
         assertTrue(
-            denied(SeamCorridor.graft(offEdge))
-                .any { it.contains("east edge") },
+            offOutcomes[0].denialReasons.any { it.contains("east edge") },
         )
-        // Node-builder-split exit line: more than one seg.
+        // Node-builder-split exit line: graft segs denial, airlock.
         val split = bakedOpening { it["E1M2"] = room("E1M2", splitExitSeg = true) }
+        val splitOutcomes = outcomes(split)
+        assertEquals(SeamCrossing.VOID_AIRLOCK, splitOutcomes[1].crossing)
         assertTrue(
-            denied(SeamCorridor.graft(split)).any { it.contains("segs") },
+            splitOutcomes[1].denialReasons.any { it.contains("segs") },
         )
-        // Floor step too tall to walk.
+        // Floor step too tall to walk: both seams airlock
+        // (teleport exit has no floor step), denial retained.
         val stepped = bakedOpening { it["E1M2"] = room("E1M2", floor = 64, ceil = 192) }
+        val steppedOutcomes = outcomes(stepped)
         assertTrue(
-            denied(SeamCorridor.graft(stepped))
+            steppedOutcomes.all { it.crossing == SeamCrossing.VOID_AIRLOCK },
+        )
+        assertTrue(
+            steppedOutcomes.flatMap { it.denialReasons }
                 .any { it.contains("floor step") },
         )
-        // Ceiling too low for corridor headroom.
+        // Ceiling too low: seam into E1M2 airlocks (front sector
+        // headroom is E1M1's), seam out of E1M2 cannot airlock
+        // (front headroom 48 < 64) and falls back.
         val low = bakedOpening { it["E1M2"] = room("E1M2", ceil = 48) }
-        assertTrue(
-            denied(SeamCorridor.graft(low)).any { it.contains("headroom") },
+        val lowOutcomes = outcomes(low)
+        assertEquals(SeamCrossing.VOID_AIRLOCK, lowOutcomes[0].crossing)
+        assertEquals(
+            SeamCrossing.HOST_DRIVEN_FALLBACK, lowOutcomes[1].crossing,
         )
-        // Destination entry wall too short to align a portal.
+        assertTrue(
+            lowOutcomes.flatMap { it.denialReasons }
+                .any { it.contains("headroom") },
+        )
+        // Destination entry wall too short to align a portal:
+        // airlock (no dst wall cut), aligns denial retained.
         val short = bakedOpening { it["E1M2"] = room("E1M2", h = 160) }
+        val shortOutcomes = outcomes(short)
+        assertEquals(SeamCrossing.VOID_AIRLOCK, shortOutcomes[0].crossing)
         assertTrue(
-            denied(SeamCorridor.graft(short)).any { it.contains("aligns") },
+            shortOutcomes[0].denialReasons.any { it.contains("aligns") },
         )
-        // Options that cannot be honoured.
+        // Gap option neither graft nor airlock can honour: every
+        // seam falls back, synthesis denied whole, bake untouched.
         assertTrue(
             denied(
                 SeamCorridor.graft(
@@ -322,6 +353,7 @@ class SeamCorridorTest {
                 ),
             ).any { it.contains("void gap") },
         )
+        // Options that cannot be honoured: structural denial.
         assertTrue(
             denied(
                 SeamCorridor.graft(
@@ -346,11 +378,9 @@ class SeamCorridorTest {
             denied(SeamCorridor.graft(singleton))
                 .any { it.contains("single-origin") },
         )
-        // All-or-nothing: one bad seam denies the whole graft, so
-        // no corridor exists for the good seam either.
+        // Input bake untouched by planning/build either way.
         val oneBad = bakedOpening { it["E1M2"] = room("E1M2", floor = 64, ceil = 192) }
-        val reasons = denied(SeamCorridor.graft(oneBad))
-        assertTrue(reasons.isNotEmpty())
+        assertTrue(outcomes(oneBad).isNotEmpty())
         assertEquals(18, oneBad.map.linedefs.size) // untouched
     }
 

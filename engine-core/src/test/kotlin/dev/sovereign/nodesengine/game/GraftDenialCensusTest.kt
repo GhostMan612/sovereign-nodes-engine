@@ -57,7 +57,10 @@ class GraftDenialCensusTest {
                     val s = r.session
                     println("CENSUS ${spec.name}: mode=${s.mode} " +
                         "corridors=${s.corridors.size} " +
-                        "reasons=${s.denialReasons.size}")
+                        "reasons=${s.denialReasons.size} seams=" +
+                        s.seamOutcomes.joinToString(",") {
+                            "${it.seamId}=${it.crossing}"
+                        })
                     s.denialReasons.forEach { println("CENSUS   DENY $it") }
                     diagnose(s.baked)
                     check(
@@ -83,6 +86,15 @@ class GraftDenialCensusTest {
                 "gap=${dst.bounds.x1 - src.bounds.x2}")
             val triggers = seam?.let { baked.seamTriggerLines[it.id] }.orEmpty()
             println("CENSUS     triggers=${triggers.size} $triggers")
+            val assemblies = seam?.let {
+                baked.seamTriggerAssemblies[it.id]
+            }.orEmpty()
+            println("CENSUS     assemblies=${assemblies.size} " +
+                assemblies.joinToString(" ") {
+                    "[${it.lineIndices} kind=${it.kind} " +
+                        "special=${it.special} " +
+                        "front=${it.frontSector} back=${it.backSector}]"
+                })
             for (idx in triggers) {
                 val line = map.linedefs.getOrNull(idx) ?: continue
                 val a = map.vertexes.getOrNull(line.v1)

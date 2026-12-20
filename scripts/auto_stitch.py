@@ -32,6 +32,13 @@ SeamCorridor.planSeam gates):
          skip / chapter / bridge / boss-exit / master branch),
          Operation boundary, a failed geometry gate, seam score
          below the planner floor, or a cluster cap exceeded.
+  YELLOW-AIRLOCK (R29) graft denied/deferred but a host-assisted
+         void airlock is census-proven (airlock_proven): one
+         chosen trigger assembly, non-secret front/entry sectors,
+         headroom, thing-free void rectangle. Explicitly NOT
+         GREEN and never a graft claim; denials[] keeps the exact
+         graft denial rules. Every seam also carries
+         fallback_mode graft|airlock|host.
 Every YELLOW/RED seam carries denials[] with a stable rule id, a
 human reason, and the evidence values the rule saw. GREEN seams
 carry an empty denials list. Nothing here claims a graft happened:
@@ -54,7 +61,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/1"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/2"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 10_000      # ClusterPlan assumed cap
 COORD_SPAN_LIMIT = 65_536          # int16 coordinate span
@@ -146,6 +153,10 @@ GEOMETRY_FIELDS = {
     "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
     "portal_secret", "seg_unsplit", "void_gap",
     "entry_sector_resolved", "portal_width", "min_stub",
+    # R29 assembly/airlock census facts (optional; absent = the
+    # pre-R29 count rule and host fallback, fail closed).
+    "trigger_assemblies", "trigger_assembly_choice",
+    "airlock_proven",
 }
 GEOMETRY_REQUIRED = [
     "trigger_count", "trigger_east_edge_vertical_one_sided",
@@ -342,7 +353,8 @@ def load_census(path, maps):
         for f, v in geom.items():
             if f in ("trigger_east_edge_vertical_one_sided",
                      "dst_west_entry_wall", "portal_secret",
-                     "seg_unsplit", "entry_sector_resolved"):
+                     "seg_unsplit", "entry_sector_resolved",
+                     "trigger_assembly_choice", "airlock_proven"):
                 if not isinstance(v, bool):
                     raise Fail("census seam %s>%s %s must be bool"
                                % (src, dst, f))
@@ -362,6 +374,7 @@ class Seam:
         self.denials = []            # {rule, reason, evidence}
         self.bucket = None
         self.cluster_join = False
+        self.fallback_mode = "host"  # graft | airlock | host
 
     @property
     def id(self):
@@ -481,10 +494,19 @@ def audit_geometry(seam, geom):
 
     need = geom.get("portal_width", PORTAL_WIDTH) \
         + 2 * geom.get("min_stub", MIN_STUB)
-    check("G-TRIGGER-COUNT", geom["trigger_count"] == 1,
-          "want exactly 1 recorded trigger line, have %d; host must "
-          "place/choose the portal" % geom["trigger_count"],
-          {"trigger_count": geom["trigger_count"]})
+    assemblies = geom.get("trigger_assemblies")
+    choice = geom.get("trigger_assembly_choice", False)
+    count_ok = (geom["trigger_count"] == 1 or assemblies == 1
+                or (assemblies is not None and assemblies > 1
+                    and choice))
+    check("G-TRIGGER-COUNT", count_ok,
+          "want exactly 1 recorded trigger line assembly, have "
+          "%d lines / %s assemblies (choice=%s); explicit spec "
+          "choice required, never nearest/longest"
+          % (geom["trigger_count"], assemblies, choice),
+          {"trigger_count": geom["trigger_count"],
+           "trigger_assemblies": assemblies,
+           "trigger_assembly_choice": choice})
     check("G-TRIGGER-EDGE",
           geom["trigger_east_edge_vertical_one_sided"],
           "trigger line is not a one-sided vertical wall on the "
@@ -581,8 +603,20 @@ def compile_all(census_path=None):
                           "%s extents unverified; shelf span unproven"
                           % mid, {"map": mid})
                 unverified = True
-        seam.bucket = ("RED" if geom_result == "fail" else
-                       "YELLOW" if unverified else "GREEN")
+        geom = fields.get("geometry") or {}
+        airlock = bool(geom.get("airlock_proven"))
+        if geom_result == "pass" and not unverified:
+            seam.bucket = "GREEN"
+            seam.fallback_mode = "graft"
+        elif airlock and geom_result != "missing":
+            # Graft denied/deferred, airlock census-proven:
+            # separate bucket, never GREEN.
+            seam.bucket = "YELLOW-AIRLOCK"
+            seam.fallback_mode = "airlock"
+        elif geom_result == "fail":
+            seam.bucket = "RED"
+        else:
+            seam.bucket = "YELLOW"
 
     # Candidate clusters: greedy route grouping inside each Operation,
     # splitting on RED seams and on proven cap overflow.
@@ -607,6 +641,7 @@ def compile_all(census_path=None):
                                           MAX_CLUSTER_LINEDEFS),
                           {"cluster_linedefs": sum(lines)})
                 seam.bucket = "RED"
+                seam.fallback_mode = "host"
                 clusters.append([dst])
                 continue
             if all(v is not None for v in widths):
@@ -623,6 +658,7 @@ def compile_all(census_path=None):
                               % (dst, span_x, span_y, COORD_SPAN_LIMIT),
                               {"span_x": span_x, "span_y": span_y})
                     seam.bucket = "RED"
+                    seam.fallback_mode = "host"
                     clusters.append([dst])
                     continue
             seam.cluster_join = True
@@ -641,6 +677,7 @@ def seam_record(seam, op_of):
         "id": seam.id, "src": seam.src, "dst": seam.dst,
         "kind": seam.kind, "kinds": seam.kinds,
         "bucket": seam.bucket,
+        "fallback_mode": seam.fallback_mode,
         "operation": "OP%02d" % (seam.operation + 1),
         "dst_operation": "OP%02d" % (op_of[seam.dst] + 1),
         "operation_boundary": seam.boundary,
@@ -661,7 +698,7 @@ def manifests(census_path=None):
                     if m["index"] is None and op_of[m["id"]] == oi]
         op_seams = [s for s in seam_list if s.operation == oi]
         buckets = {b: sum(1 for s in op_seams if s.bucket == b)
-                   for b in ("GREEN", "YELLOW", "RED")}
+                   for b in ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}
         cluster_docs = []
         for ci, origins in enumerate(clusters_by_op[oi]):
             lines = [maps[m]["linedefs"] for m in origins]
@@ -670,6 +707,8 @@ def manifests(census_path=None):
                       if (a, b) in seams]
             bucket = ("SINGLETON" if len(origins) == 1 else
                       "GREEN" if all(s.bucket == "GREEN" for s in inside)
+                      else "YELLOW-AIRLOCK" if any(
+                          s.bucket == "YELLOW-AIRLOCK" for s in inside)
                       else "YELLOW")
             cluster_docs.append({
                 "id": "%s-C%d" % (op_id, ci + 1),
@@ -720,7 +759,7 @@ def manifests(census_path=None):
         "clusters": sum(len(c) for c in clusters_by_op),
         "seams": len(seam_list),
         "seam_buckets": {b: sum(1 for s in seam_list if s.bucket == b)
-                         for b in ("GREEN", "YELLOW", "RED")},
+                         for b in ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")},
         "denials": sum(len(s.denials) for s in seam_list),
     }
     denial_doc = {
@@ -750,11 +789,12 @@ def denial_markdown(denial_doc):
     lines = [
         "# Auto-stitch grouped graft-denial report", "",
         "Maps %d (chapter %d + branch %d) | Operations %d | "
-        "Clusters %d | Seams %d | GREEN %d YELLOW %d RED %d | "
-        "Denial records %d" % (
+        "Clusters %d | Seams %d | GREEN %d YELLOW %d "
+        "YELLOW-AIRLOCK %d RED %d | Denial records %d" % (
             t["maps"], t["chapter_maps"], t["branch_maps"],
             t["operations"], t["clusters"], t["seams"],
             t["seam_buckets"]["GREEN"], t["seam_buckets"]["YELLOW"],
+            t["seam_buckets"]["YELLOW-AIRLOCK"],
             t["seam_buckets"]["RED"], t["denials"]),
         "", "| Rule | Count | Buckets |", "|---|---:|---|",
     ]
@@ -831,8 +871,16 @@ def cmd_check(args):
             seam_count += 1
             if seam["bucket"] == "GREEN" and seam["denials"]:
                 raise Fail("%s GREEN with denials" % seam["id"])
-            if seam["bucket"] in ("YELLOW", "RED") \
-                    and not seam["denials"]:
+            if seam["bucket"] == "GREEN" and \
+                    seam.get("fallback_mode") != "graft":
+                raise Fail("%s GREEN without graft fallback_mode"
+                           % seam["id"])
+            if seam["bucket"] == "YELLOW-AIRLOCK" and \
+                    seam.get("fallback_mode") != "airlock":
+                raise Fail("%s YELLOW-AIRLOCK without airlock "
+                           "fallback_mode" % seam["id"])
+            if seam["bucket"] in ("YELLOW", "YELLOW-AIRLOCK",
+                                  "RED") and not seam["denials"]:
                 raise Fail("%s %s without an audit denial"
                            % (seam["id"], seam["bucket"]))
             for denial in seam["denials"]:

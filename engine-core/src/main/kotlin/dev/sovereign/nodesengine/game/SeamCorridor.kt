@@ -59,11 +59,17 @@ import dev.sovereign.nodesengine.wad.Vertex
  *     host still owns key reset / checkpoint / origin entry,
  *     now triggered by walking the portal instead of teleporting.
  *
- * Fail-closed, all-or-nothing: every seam is validated before any
- * geometry is touched, and any failure returns
- * [SeamCorridorResult.Denied] with all reasons and the input
- * [BakedStitch] untouched -- the host-driven crossing remains the
- * fallback, exactly as before this lane. The gates are the point:
+ * Fail-closed per seam (R29): structural failures deny synthesis
+ * whole with the input [BakedStitch] untouched; per-seam geometry
+ * failures degrade that seam only, GRAFTED -> VOID_AIRLOCK
+ * (host-assisted synthesized sector in the void, append-only,
+ * REJECT-isolated, honestly labelled, never called grafted) ->
+ * HOST_DRIVEN_FALLBACK. If no seam synthesizes, the result is
+ * [SeamCorridorResult.Denied] with all reasons and the untouched
+ * bake, exactly as before R29. Trigger lines are resolved as
+ * proven assemblies (same special/kind, same sectors, collinear
+ * and contiguous; see [TriggerAssemblies]) or by explicit spec
+ * choice -- never nearest/longest. The gates are the point:
  * a real authored exit is often a switch line, a non-vertical
  * wall, a wall not on the shelf edge, or a line the node builder
  * split into several segs; each of those denies rather than
@@ -110,7 +116,24 @@ data class SeamCorridorOptions(
     val minClearance: Int = 64,
 )
 
-/** One grafted corridor: where it is and what it connects. */
+/** Per-seam crossing outcome (R29), in degradation order. Only
+ *  [GRAFTED] is a true physical graft; [VOID_AIRLOCK] is a
+ *  host-assisted synthesized sector in the void and must never
+ *  be labelled grafted/GREEN; [HOST_DRIVEN_FALLBACK] is the
+ *  pre-R29 proximity teleport over the untouched bake. */
+enum class SeamCrossing { GRAFTED, VOID_AIRLOCK, HOST_DRIVEN_FALLBACK }
+
+/** One seam's outcome plus the exact reasons it did not graft
+ *  (empty iff [SeamCrossing.GRAFTED]; airlock seams keep their
+ *  graft denial reasons, fallback seams also keep the airlock
+ *  denial reasons). */
+data class SeamOutcome(
+    val seamId: String,
+    val crossing: SeamCrossing,
+    val denialReasons: List<String> = emptyList(),
+)
+
+/** One synthesized corridor/airlock: where it is, what it connects. */
 data class SeamCorridorInfo(
     val seamId: String,
     val srcOrigin: String,
@@ -125,12 +148,24 @@ data class SeamCorridorInfo(
     val dstPortalLine: Int,
     /** Corridor rectangle in merged coordinates. */
     val rect: StitchMask.Extent,
+    /** GRAFTED (portal lines cut) or VOID_AIRLOCK (no authored
+     *  wall cut, portal line fields are -1). Never conflated. */
+    val crossing: SeamCrossing = SeamCrossing.GRAFTED,
+    /** Authored trigger assembly lines (airlock entry proof). */
+    val triggerLines: List<Int> = emptyList(),
 )
 
 class GraftedStitch(
     val baked: BakedStitch,
     val corridors: List<SeamCorridorInfo>,
+    /** Per-seam outcomes in shelf order (R29); includes fallback
+     *  seams that synthesized nothing in a mixed cluster. */
+    val outcomes: List<SeamOutcome> = emptyList(),
 ) {
+    /** Every non-grafted seam's denial reasons, shelf order. */
+    val denialReasons: List<String>
+        get() = outcomes.flatMap { it.denialReasons }
+
     fun corridor(seamId: String): SeamCorridorInfo? =
         corridors.firstOrNull { it.seamId == seamId }
 
@@ -149,9 +184,24 @@ class GraftedStitch(
             state = state,
             sectorOrigins = baked.sectorOrigins,
             secretSectors = baked.secretSectors,
-            seamApproachSectors = corridors.groupBy(
-                { it.srcSector }, { it.seamId },
-            ).mapValues { it.value.toSet() },
+            seamApproachSectors = (
+                corridors.map { it.srcSector to it.seamId } +
+                    outcomes.filter {
+                        it.crossing != SeamCrossing.GRAFTED
+                    }.flatMap { outcome ->
+                        baked.seamTriggerLines[outcome.seamId]
+                            .orEmpty().mapNotNull { index ->
+                                val line = baked.map.linedefs
+                                    .getOrNull(index)
+                                    ?: return@mapNotNull null
+                                val sector = baked.map.sidedefs
+                                    .getOrNull(line.side0)?.sector
+                                    ?: return@mapNotNull null
+                                sector to outcome.seamId
+                            }
+                    }
+                ).groupBy({ it.first }, { it.second })
+                .mapValues { it.value.toSet() },
         )
 }
 
@@ -168,6 +218,8 @@ object SeamCorridor {
     private const val SECRET_SPECIAL = 9
 
     private class Plan(
+        val crossing: SeamCrossing,
+        val assembly: TriggerAssembly?,
         val seam: ClusterSeam,
         val src: OriginPlacement,
         val dst: OriginPlacement,
@@ -235,7 +287,12 @@ object SeamCorridor {
             it.physical && it.src in baked.spec.origins &&
                 it.dst in baked.spec.origins
         }
-        val plans = mutableListOf<Plan>()
+        // Structural failures (options, BSP ranges, tags, caps,
+        // seam count) deny synthesis whole: no partial lump.
+        // Per-seam geometry failures degrade that seam only:
+        // GRAFTED -> VOID_AIRLOCK -> HOST_DRIVEN_FALLBACK (R29).
+        val plans = mutableListOf<Plan?>()
+        val outcomes = mutableListOf<SeamOutcome>()
         for (i in 0 until placements.size - 1) {
             val src = placements[i]
             val dst = placements[i + 1]
@@ -246,13 +303,213 @@ object SeamCorridor {
                 errs += "CORRIDOR ${baked.spec.name}: adjacent origins " +
                     "${src.origin}->${dst.origin} have ${seams.size} " +
                     "physical internal seams (want exactly 1)"
+                plans += null
                 continue
             }
-            planSeam(baked, seams[0], src, dst, options, errs)
-                ?.let { plans += it }
+            val (plan, outcome) =
+                planSeamCrossing(baked, seams[0], src, dst, options)
+            plans += plan
+            outcomes += outcome
         }
         if (errs.isNotEmpty()) return SeamCorridorResult.Denied(errs)
-        return SeamCorridorResult.Ok(build(baked, plans))
+        if (plans.all { it == null }) {
+            // Nothing synthesized: input bake stays untouched and
+            // the host-driven fallback is the whole story, exactly
+            // as before R29.
+            return SeamCorridorResult.Denied(
+                outcomes.flatMap { it.denialReasons },
+            )
+        }
+        return SeamCorridorResult.Ok(build(baked, plans, outcomes))
+    }
+
+    /**
+     * Resolve the one chosen trigger assembly for [seam], or
+     * return the exact denial reason. A single proven assembly
+     * clears the count gate however many segments it has;
+     * distinct assemblies need an explicit spec choice.
+     */
+    private fun resolveAssembly(
+        baked: BakedStitch,
+        seam: ClusterSeam,
+    ): Pair<TriggerAssembly?, String?> {
+        val tag = "CORRIDOR ${seam.id}"
+        val triggers = baked.seamTriggerLines[seam.id].orEmpty()
+        val assemblies =
+            baked.seamTriggerAssemblies[seam.id].orEmpty()
+        if (assemblies.isEmpty()) {
+            return null to if (triggers.isEmpty()) {
+                "$tag: want exactly 1 recorded trigger line " +
+                    "assembly have 0 assemblies 0 lines host " +
+                    "must place or choose the portal"
+            } else {
+                "$tag: recorded trigger lines ${triggers.size} " +
+                    "have no proven assembly bake recorded no " +
+                    "pre-inert trigger facts fail closed"
+            }
+        }
+        if (assemblies.size == 1) return assemblies[0] to null
+        val choice = baked.spec.triggerAssemblyChoices[seam.id]
+            ?: return null to "$tag: want exactly 1 recorded " +
+                "trigger line assembly have ${assemblies.size} " +
+                "assemblies ${triggers.size} lines explicit " +
+                "spec choice required never nearest or longest"
+        if (choice !in assemblies.indices) {
+            return null to "$tag: spec trigger assembly choice " +
+                "$choice out of range for ${assemblies.size} " +
+                "assemblies fail closed"
+        }
+        return assemblies[choice] to null
+    }
+
+    /** Plan one seam's crossing in degradation order. */
+    private fun planSeamCrossing(
+        baked: BakedStitch,
+        seam: ClusterSeam,
+        src: OriginPlacement,
+        dst: OriginPlacement,
+        options: SeamCorridorOptions,
+    ): Pair<Plan?, SeamOutcome> {
+        val (assembly, resolutionError) = resolveAssembly(baked, seam)
+        val graftErrs = mutableListOf<String>()
+        if (resolutionError != null) {
+            graftErrs += resolutionError
+        } else {
+            planSeam(baked, seam, src, dst, options, assembly!!, graftErrs)
+                ?.let {
+                    return it to SeamOutcome(
+                        seam.id, SeamCrossing.GRAFTED,
+                    )
+                }
+        }
+        val airlockErrs = mutableListOf<String>()
+        if (resolutionError != null) {
+            airlockErrs += "CORRIDOR ${seam.id}: void airlock " +
+                "denied: no single chosen trigger assembly"
+        } else {
+            planAirlock(
+                baked, seam, src, dst, options, assembly!!, airlockErrs,
+            )?.let {
+                return it to SeamOutcome(
+                    seam.id, SeamCrossing.VOID_AIRLOCK, graftErrs,
+                )
+            }
+        }
+        return null to SeamOutcome(
+            seam.id, SeamCrossing.HOST_DRIVEN_FALLBACK,
+            graftErrs + airlockErrs,
+        )
+    }
+
+    /**
+     * Validate a host-assisted void airlock for one seam (R29):
+     * a synthesized sector entirely in the void slab between the
+     * origins, append-only, REJECT-isolated, entered by host
+     * teleport at the authored exit assembly and exited by host
+     * teleport at the destination entry point. No authored wall
+     * is cut and no authored index moves. Every gate fails
+     * closed to host-driven fallback; the airlock is never
+     * labelled grafted.
+     */
+    private fun planAirlock(
+        baked: BakedStitch,
+        seam: ClusterSeam,
+        src: OriginPlacement,
+        dst: OriginPlacement,
+        options: SeamCorridorOptions,
+        assembly: TriggerAssembly,
+        errs: MutableList<String>,
+    ): Plan? {
+        val map = baked.map
+        var ok = true
+        fun fail(reason: String) {
+            errs += "CORRIDOR ${seam.id}: void airlock denied: $reason"
+            ok = false
+        }
+        if (seam.kind != "mainline" || !seam.physical) {
+            fail(
+                "seam kind ${seam.kind} physical=${seam.physical} " +
+                    "is hard-virtual; never airlocked",
+            )
+        }
+        val xs = src.bounds.x2
+        val xd = dst.bounds.x1
+        if (xd - xs < options.minGap) {
+            fail("void gap ${xd - xs} < minGap ${options.minGap}")
+        }
+        if (src.bounds.x1 >= xs || dst.bounds.x2 <= xd) {
+            fail("placements not shelf-ordered west->east")
+        }
+        for (index in assembly.lineIndices) {
+            val line = map.linedefs.getOrNull(index)
+            if (line == null) {
+                fail("assembly line $index out of bounds")
+            } else if (line.special != 0) {
+                fail(
+                    "assembly line $index special ${line.special} " +
+                        "not inert",
+                )
+            }
+        }
+        val srcSector = assembly.frontSector
+        if (srcSector !in map.sectors.indices) {
+            fail("assembly front sector $srcSector unresolvable")
+            return null
+        }
+        val srcSec = map.sectors[srcSector]
+        if (srcSec.special == SECRET_SPECIAL) {
+            fail("assembly front sector is secret (special 9)")
+        }
+        if (srcSec.ceilingHeight - srcSec.floorHeight <
+            options.minClearance
+        ) {
+            fail(
+                "airlock headroom " +
+                    "${srcSec.ceilingHeight - srcSec.floorHeight} " +
+                    "< minClearance ${options.minClearance}",
+            )
+        }
+        val entry = dst.entryPoint
+        if (entry == null) {
+            fail("${dst.origin} has no entry point for airlock exit")
+            return null
+        }
+        if (entry.x !in dst.bounds.x1..dst.bounds.x2 ||
+            entry.y !in dst.bounds.y1..dst.bounds.y2
+        ) {
+            fail("${dst.origin} entry point outside its bounds")
+        }
+        val entrySector = map.sectorIndexAt(entry.x, entry.y)
+        if (entrySector == null) {
+            fail("${dst.origin} entry point resolves to no sector")
+            return null
+        }
+        if (map.sectors[entrySector].special == SECRET_SPECIAL) {
+            fail("destination entry sector is secret (special 9)")
+        }
+        // Rectangle centred on destination entry y, clamped to
+        // int16; deterministic, no authored geometry touched.
+        val half = options.portalWidth / 2
+        val y0 = (entry.y - half).coerceIn(-32_768, 32_767 - 2 * half)
+        val y1 = y0 + 2 * half
+        if (xs !in -32_768..32_767 || xd !in -32_768..32_767) {
+            fail("airlock rectangle outside int16 coordinates")
+        }
+        for (thing in map.things) {
+            if (thing.x in (xs + 1) until xd &&
+                thing.y in (y0 + 1) until y1
+            ) {
+                fail("thing type ${thing.type} inside airlock rectangle")
+                break
+            }
+        }
+        if (!ok) return null
+        return Plan(
+            SeamCrossing.VOID_AIRLOCK, assembly, seam, src, dst,
+            srcLine = -1, dstLine = -1,
+            srcSector = srcSector, dstSector = entrySector,
+            xs = xs, xd = xd, y0 = y0, y1 = y1,
+        )
     }
 
     /** Validate one seam and, if it can be grafted, return its plan.
@@ -264,6 +521,7 @@ object SeamCorridor {
         src: OriginPlacement,
         dst: OriginPlacement,
         options: SeamCorridorOptions,
+        assembly: TriggerAssembly,
         errs: MutableList<String>,
     ): Plan? {
         val map = baked.map
@@ -283,15 +541,26 @@ object SeamCorridor {
             fail("placements not shelf-ordered west->east")
         }
 
-        val triggers = baked.seamTriggerLines[seam.id].orEmpty()
-        if (triggers.size != 1) {
+        if (seam.kind != "mainline" || !seam.physical) {
             fail(
-                "want exactly 1 recorded trigger line, have " +
-                    "${triggers.size} (host must place/choose the portal)",
+                "seam kind ${seam.kind} physical=${seam.physical} " +
+                    "is hard-virtual; never grafted",
             )
             return null
         }
-        val srcLineIdx = triggers[0]
+        // Assembly proof cleared the count gate; a true graft
+        // still cuts exactly one authored portal line. A
+        // segmented exit wall is an airlock candidate, not a
+        // graft -- never silently pick one segment to cut.
+        if (assembly.lineIndices.size != 1) {
+            fail(
+                "trigger assembly has ${assembly.lineIndices.size} " +
+                    "segments ${assembly.lineIndices}; true graft " +
+                    "cuts a single authored portal line only",
+            )
+            return null
+        }
+        val srcLineIdx = assembly.lineIndices[0]
         val srcLine = map.linedefs.getOrNull(srcLineIdx)
         if (srcLine == null) {
             fail("trigger line $srcLineIdx out of bounds")
@@ -411,8 +680,8 @@ object SeamCorridor {
         }
         if (!ok) return null
         return Plan(
-            seam, src, dst, srcLineIdx, bestLine,
-            srcSector, entrySector, xs, xd, y0, y1,
+            SeamCrossing.GRAFTED, assembly, seam, src, dst,
+            srcLineIdx, bestLine, srcSector, entrySector, xs, xd, y0, y1,
         )
     }
 
@@ -427,7 +696,11 @@ object SeamCorridor {
     }
 
     /** Apply validated plans. Only called with zero errors. */
-    private fun build(baked: BakedStitch, plans: List<Plan>): GraftedStitch {
+    private fun build(
+        baked: BakedStitch,
+        plans: List<Plan?>,
+        outcomes: List<SeamOutcome>,
+    ): GraftedStitch {
         val map = baked.map
         val vertexes = map.vertexes.toMutableList()
         val linedefs = map.linedefs.toMutableList()
@@ -500,56 +773,95 @@ object SeamCorridor {
             return portalIdx
         }
 
-        for ((n, plan) in plans.withIndex()) {
+        // Corridor index per adjacent pair, -1 for fallback seams
+        // (no geometry synthesized for those; slab BSP partitions
+        // origin-to-origin there).
+        val corridorOfPlan = IntArray(plans.size) { -1 }
+        for ((n, maybePlan) in plans.withIndex()) {
+            val plan = maybePlan ?: continue
+            corridorOfPlan[n] = corridors.size
             val srcSec = sectors[plan.srcSector]
             val dstSec = sectors[plan.dstSector]
+            val airlock = plan.crossing == SeamCrossing.VOID_AIRLOCK
             val corridorSector = sectors.size
-            sectors += Sector(
-                floorHeight = maxOf(srcSec.floorHeight, dstSec.floorHeight),
-                ceilingHeight = minOf(srcSec.ceilingHeight, dstSec.ceilingHeight),
-                floorFlat = srcSec.floorFlat,
-                ceilingFlat = srcSec.ceilingFlat,
-                lightLevel = (srcSec.lightLevel + dstSec.lightLevel) / 2,
-                special = 0,
-                tag = StitchBake.SEAM_TAG_FLOOR + n,
-            )
+            sectors += if (airlock) {
+                // Inherited from the trigger front sector: nothing
+                // invented the pack does not already carry.
+                Sector(
+                    floorHeight = srcSec.floorHeight,
+                    ceilingHeight = srcSec.ceilingHeight,
+                    floorFlat = srcSec.floorFlat,
+                    ceilingFlat = srcSec.ceilingFlat,
+                    lightLevel = srcSec.lightLevel,
+                    special = 0,
+                    tag = StitchBake.SEAM_TAG_FLOOR + n,
+                )
+            } else {
+                Sector(
+                    floorHeight = maxOf(srcSec.floorHeight, dstSec.floorHeight),
+                    ceilingHeight = minOf(srcSec.ceilingHeight, dstSec.ceilingHeight),
+                    floorFlat = srcSec.floorFlat,
+                    ceilingFlat = srcSec.ceilingFlat,
+                    lightLevel = (srcSec.lightLevel + dstSec.lightLevel) / 2,
+                    special = 0,
+                    tag = StitchBake.SEAM_TAG_FLOOR + n,
+                )
+            }
             val corridorSegs = mutableListOf<Seg>()
-            val srcPortal = splitPortal(plan, plan.srcLine, corridorSector, corridorSegs)
-            val dstPortal = splitPortal(plan, plan.dstLine, corridorSector, corridorSegs)
+            var srcPortal = -1
+            var dstPortal = -1
+            if (!airlock) {
+                srcPortal = splitPortal(plan, plan.srcLine, corridorSector, corridorSegs)
+                dstPortal = splitPortal(plan, plan.dstLine, corridorSector, corridorSegs)
+            }
 
-            // Corridor side walls. Front side is the right of the
-            // direction: north wall runs east (front = south =
-            // corridor), south wall runs west (front = north).
-            val srcFront = sidedefs[map.linedefs[plan.srcLine].side0]
+            // Rectangle walls, front side = corridor. Graft: north
+            // + south only (portals close east/west). Airlock: all
+            // four walls one-sided and impassable -- the sector is
+            // enclosed in the void, entered/exited only by host
+            // teleport, append-only (no authored wall cut).
+            val triggerLine = plan.assembly?.lineIndices?.firstOrNull()
+                ?.let { map.linedefs.getOrNull(it) }
+            val srcFront = sidedefs[
+                if (airlock) triggerLine!!.side0
+                else map.linedefs[plan.srcLine].side0
+            ]
             val nw0 = addVertex(plan.xs, plan.y1)
             val nw1 = addVertex(plan.xd, plan.y1)
             val sw0 = addVertex(plan.xd, plan.y0)
             val sw1 = addVertex(plan.xs, plan.y0)
             val wallFlags = FLAG_IMPASSABLE or
-                if (plan.seam.soundBlocked) FLAG_SOUNDBLOCK else 0
-            linedefs += Linedef(
-                nw0, nw1, wallFlags, 0, 0,
-                addSidedef(srcFront, corridorSector, srcFront.middleTexture), -1,
-            )
-            val northIdx = linedefs.size - 1
-            linedefs += Linedef(
-                sw0, sw1, wallFlags, 0, 0,
-                addSidedef(srcFront, corridorSector, srcFront.middleTexture), -1,
-            )
-            val southIdx = linedefs.size - 1
-            // North/south wall segs lead the corridor subsector:
-            // sectorIndexAt resolves a subsector by its FIRST seg's
-            // front sector, so that seg must front the corridor,
-            // not a portal stub fronting an origin sector.
-            val wallSegs = listOf(
-                Seg(nw0, nw1, 0, northIdx, 0, 0),
-                Seg(sw0, sw1, 0, southIdx, 0, 0),
-            )
-            for (idx in listOf(northIdx, southIdx)) {
+                if (airlock || plan.seam.soundBlocked) {
+                    FLAG_SOUNDBLOCK
+                } else 0
+            fun addWall(v1: Int, v2: Int): Int {
+                linedefs += Linedef(
+                    v1, v2, wallFlags, 0, 0,
+                    addSidedef(
+                        srcFront, corridorSector,
+                        srcFront.middleTexture,
+                    ), -1,
+                )
+                val idx = linedefs.size - 1
                 tagged += TaggedLine(
                     index = idx, origin = plan.seam.id,
                     flags = wallFlags, seam = true,
                 )
+                return idx
+            }
+            // Front is right of direction: north wall eastbound,
+            // south westbound, west wall southbound, east northbound.
+            val northIdx = addWall(nw0, nw1)
+            val southIdx = addWall(sw0, sw1)
+            val wallSegs = mutableListOf(
+                Seg(nw0, nw1, 0, northIdx, 0, 0),
+                Seg(sw0, sw1, 0, southIdx, 0, 0),
+            )
+            if (airlock) {
+                val westIdx = addWall(nw0, sw1)
+                val eastIdx = addWall(sw0, nw1)
+                wallSegs += Seg(nw0, sw1, 0, westIdx, 0, 0)
+                wallSegs += Seg(sw0, nw1, 0, eastIdx, 0, 0)
             }
 
             val allCorridorSegs = wallSegs + corridorSegs
@@ -557,7 +869,7 @@ object SeamCorridor {
             corridorSubsectors += subsectors.size - 1
             segs += allCorridorSegs
 
-            seamTriggers[plan.seam.id] = listOf(srcPortal)
+            if (!airlock) seamTriggers[plan.seam.id] = listOf(srcPortal)
             corridors += SeamCorridorInfo(
                 seamId = plan.seam.id,
                 srcOrigin = plan.src.origin,
@@ -568,6 +880,8 @@ object SeamCorridor {
                 srcPortalLine = srcPortal,
                 dstPortalLine = dstPortal,
                 rect = StitchMask.Extent(plan.xs, plan.y0, plan.xd, plan.y1),
+                crossing = plan.crossing,
+                triggerLines = plan.assembly?.lineIndices.orEmpty(),
             )
         }
 
@@ -583,11 +897,12 @@ object SeamCorridor {
                 BBox(p.bounds.y2, p.bounds.y1, p.bounds.x1, p.bounds.x2),
                 p.rootChild,
             )
-            if (i < corridors.size) {
-                val r = corridors[i].rect
+            if (i < corridorOfPlan.size && corridorOfPlan[i] >= 0) {
+                val ci = corridorOfPlan[i]
+                val r = corridors[ci].rect
                 slabs += Slab(
                     r.x1, r.x2, BBox(r.y2, r.y1, r.x1, r.x2),
-                    Node.SUBSECTOR_FLAG or corridorSubsectors[i],
+                    Node.SUBSECTOR_FLAG or corridorSubsectors[ci],
                 )
             }
         }
@@ -642,11 +957,20 @@ object SeamCorridor {
                         it.sectorIndex == a || it.sectorIndex == b
                     }
                     val other = if (corridor?.sectorIndex == a) b else a
-                    corridor == null || other !in setOf(
-                        corridor.sectorIndex,
-                        corridor.srcSector,
-                        corridor.dstSector,
-                    )
+                    // Grafted corridor can-see its portal sectors;
+                    // void airlock is REJECT-isolated (itself only):
+                    // no monster/sound path into either origin.
+                    corridor == null || other !in if (
+                        corridor.crossing == SeamCrossing.VOID_AIRLOCK
+                    ) {
+                        setOf(corridor.sectorIndex)
+                    } else {
+                        setOf(
+                            corridor.sectorIndex,
+                            corridor.srcSector,
+                            corridor.dstSector,
+                        )
+                    }
                 }
                 if (blocked) setBit(a, b)
             }
@@ -655,9 +979,25 @@ object SeamCorridor {
         val notes = baked.notes.filterNot {
             it.contains("seam corridor geometry not synthesised")
         } + corridors.map {
-            "seam corridor grafted ${it.seamId}: sector ${it.sectorIndex} " +
-                "rect ${it.rect} portals ${it.srcPortalLine}/${it.dstPortalLine}; " +
-                "host still owns key reset/checkpoint/origin entry at the portal"
+            if (it.crossing == SeamCrossing.VOID_AIRLOCK) {
+                "seam void airlock (host-assisted, NOT grafted) " +
+                    "${it.seamId}: sector ${it.sectorIndex} rect " +
+                    "${it.rect} trigger assembly lines " +
+                    "${it.triggerLines}; host teleports in at the " +
+                    "authored exit and out at destination entry; " +
+                    "one-way, REJECT-isolated"
+            } else {
+                "seam corridor grafted ${it.seamId}: sector " +
+                    "${it.sectorIndex} rect ${it.rect} portals " +
+                    "${it.srcPortalLine}/${it.dstPortalLine}; host " +
+                    "still owns key reset/checkpoint/origin entry " +
+                    "at the portal"
+            }
+        } + outcomes.filter {
+            it.crossing == SeamCrossing.HOST_DRIVEN_FALLBACK
+        }.map {
+            "seam ${it.seamId} host-driven fallback in mixed " +
+                "cluster: ${it.denialReasons.joinToString("; ")}"
         }
         val graftedMap = MapData(
             name = map.name,
@@ -685,8 +1025,10 @@ object SeamCorridor {
                 spanX = baked.spanX,
                 spanY = baked.spanY,
                 notes = notes,
+                seamTriggerAssemblies = baked.seamTriggerAssemblies,
             ),
             corridors = corridors,
+            outcomes = outcomes,
         )
     }
 }

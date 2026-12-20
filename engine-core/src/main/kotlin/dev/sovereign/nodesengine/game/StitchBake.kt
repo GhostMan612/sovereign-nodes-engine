@@ -107,6 +107,128 @@ import dev.sovereign.nodesengine.wad.Vertex
  * is an in-memory lump; nothing here reads files or imports maps.
  */
 
+/** Activation kind of an authored normal-exit line, recorded at
+ *  bake before the line is made inert (R29): switch 11, walk-over
+ *  52, gun 197. UNKNOWN never groups with anything. */
+enum class TriggerKind { SWITCH, WALK_OVER, GUN, UNKNOWN }
+
+/**
+ * One proven authored exit assembly (R29): recorded trigger lines
+ * that are the same authored exit wall authored as segments --
+ * same original special/kind, same front and back sector,
+ * collinear and contiguous (shared vertex or zero gap). Anything
+ * else is a distinct assembly; choosing between distinct
+ * assemblies is explicit spec data
+ * ([StitchClusterSpec.triggerAssemblyChoices]), never an
+ * algorithm's guess (nearest/longest/lowest-index is not proof).
+ */
+data class TriggerAssembly(
+    val seamId: String,
+    /** Merged linedef indices, ascending. */
+    val lineIndices: List<Int>,
+    /** Original authored special, before bake inerting. */
+    val special: Int,
+    val kind: TriggerKind,
+    /** Merged front (side0) sector index; -1 if unresolvable. */
+    val frontSector: Int,
+    /** Merged back (side1) sector index; -1 if one-sided. */
+    val backSector: Int,
+)
+
+/** Deterministic, fail-closed trigger-assembly grouping (R29). */
+object TriggerAssemblies {
+
+    /** One recorded trigger line with its pre-inert facts. */
+    data class Candidate(
+        val lineIndex: Int,
+        val special: Int,
+        val frontSector: Int,
+        val backSector: Int,
+        val ax: Int, val ay: Int, val bx: Int, val by: Int,
+    )
+
+    fun kindOf(special: Int): TriggerKind = when (special) {
+        11 -> TriggerKind.SWITCH
+        52 -> TriggerKind.WALK_OVER
+        197 -> TriggerKind.GUN
+        else -> TriggerKind.UNKNOWN
+    }
+
+    /**
+     * Group [candidates] into assemblies, ordered by lowest line
+     * index (the order spec choices index into). Two candidates
+     * join only on the full proof: same special, same front and
+     * back sector, both non-degenerate, collinear, and contiguous
+     * along that line (projection intervals overlap or touch).
+     * Chains merge transitively; every other pair stays distinct.
+     */
+    fun group(
+        seamId: String,
+        candidates: List<Candidate>,
+    ): List<TriggerAssembly> {
+        val sorted = candidates.sortedBy { it.lineIndex }
+        val parent = IntArray(sorted.size) { it }
+        fun find(i: Int): Int {
+            var r = i
+            while (parent[r] != r) r = parent[r]
+            var c = i
+            while (parent[c] != r) {
+                val next = parent[c]; parent[c] = r; c = next
+            }
+            return r
+        }
+        for (i in sorted.indices) {
+            for (j in i + 1 until sorted.size) {
+                if (joins(sorted[i], sorted[j])) {
+                    val ri = find(i); val rj = find(j)
+                    if (ri != rj) parent[maxOf(ri, rj)] = minOf(ri, rj)
+                }
+            }
+        }
+        return sorted.indices.groupBy { find(it) }
+            .values.map { members ->
+                val first = sorted[members.first()]
+                TriggerAssembly(
+                    seamId = seamId,
+                    lineIndices = members.map { sorted[it].lineIndex },
+                    special = first.special,
+                    kind = kindOf(first.special),
+                    frontSector = first.frontSector,
+                    backSector = first.backSector,
+                )
+            }.sortedBy { it.lineIndices.first() }
+    }
+
+    private fun joins(a: Candidate, b: Candidate): Boolean {
+        if (a.special != b.special || kindOf(a.special) ==
+            TriggerKind.UNKNOWN
+        ) return false
+        if (a.frontSector < 0 || a.frontSector != b.frontSector ||
+            a.backSector != b.backSector
+        ) return false
+        val adx = (a.bx - a.ax).toLong(); val ady = (a.by - a.ay).toLong()
+        val bdx = (b.bx - b.ax).toLong(); val bdy = (b.by - b.ay).toLong()
+        if ((adx == 0L && ady == 0L) || (bdx == 0L && bdy == 0L)) {
+            return false
+        }
+        // Parallel directions and b's start on a's line: collinear.
+        if (adx * bdy - ady * bdx != 0L) return false
+        if ((b.ax - a.ax).toLong() * ady -
+            (b.ay - a.ay).toLong() * adx != 0L
+        ) return false
+        // Contiguous: projection intervals on a's direction
+        // overlap or touch (zero gap). A gap, however small,
+        // keeps the assemblies distinct -- fail closed.
+        fun proj(x: Int, y: Int): Long =
+            (x - a.ax).toLong() * adx + (y - a.ay).toLong() * ady
+        val aLo = minOf(0L, proj(a.bx, a.by))
+        val aHi = maxOf(0L, proj(a.bx, a.by))
+        val bLo = minOf(proj(b.ax, b.ay), proj(b.bx, b.by))
+        val bHi = maxOf(proj(b.ax, b.ay), proj(b.bx, b.by))
+        return bLo <= aHi && aLo <= bHi
+    }
+}
+
 /** One bake unit: origins in shelf order plus every seam touching it. */
 data class StitchClusterSpec(
     val name: String,
@@ -114,6 +236,13 @@ data class StitchClusterSpec(
     val seams: List<ClusterSeam>,
     val secretMaps: Set<String> = emptySet(),
     val bossExitMaps: Set<String> = emptySet(),
+    /** Explicit reviewed choice between distinct proven trigger
+     *  assemblies (R29): seam id -> index into that seam's
+     *  [BakedStitch.seamTriggerAssemblies] list (ordered by lowest
+     *  line index). Absent = no choice; a seam with several
+     *  distinct assemblies and no choice can neither graft nor
+     *  airlock. Unchosen assemblies stay inert and are noted. */
+    val triggerAssemblyChoices: Map<String, Int> = emptyMap(),
 )
 
 /** Where one former map landed in the merged lump. */
@@ -164,6 +293,12 @@ class BakedStitch(
     val spanY: Int,
     /** Non-fatal bake facts the integrator must not lose. */
     val notes: List<String>,
+    /** Internal seam id -> proven trigger assemblies (R29),
+     *  ordered by lowest line index. Empty for hand-built bakes
+     *  that never recorded pre-inert trigger facts; consumers
+     *  must fail closed (no assembly proof) on those. */
+    val seamTriggerAssemblies: Map<String, List<TriggerAssembly>> =
+        emptyMap(),
 ) {
     val secretCount: Int get() = secretSectors.size
 
@@ -513,6 +648,11 @@ object StitchBake {
         val sectorOrigins = HashMap<Int, String>()
         val secretSectors = HashMap<Int, String>()
         val seamTriggers = LinkedHashMap<String, MutableList<Int>>()
+        // R29: pre-inert trigger facts per seam, grouped into
+        // proven assemblies after the merge (kind/sector proof
+        // would be lost once specials are zeroed).
+        val seamCandidates = LinkedHashMap<
+            String, MutableList<TriggerAssemblies.Candidate>>()
         val notes = mutableListOf<String>()
         val originRoots = IntArray(maps.size) // BSP child ref per origin
 
@@ -555,6 +695,21 @@ object StitchBake {
                 var special = line.special
                 if (seamOut != null && special in EXIT_NORMAL_SPECIALS) {
                     seamTriggers.getValue(seamOut.id) += lineOff + l
+                    fun sectorOf(side: Int): Int =
+                        map.sidedefs.getOrNull(side)?.sector
+                            ?.plus(secOff) ?: -1
+                    val va = map.vertexes[line.v1]
+                    val vb = map.vertexes[line.v2]
+                    seamCandidates.getOrPut(seamOut.id) { mutableListOf() } +=
+                        TriggerAssemblies.Candidate(
+                            lineIndex = lineOff + l,
+                            special = special,
+                            frontSector = sectorOf(line.side0),
+                            backSector = if (line.side1 < 0) -1
+                            else sectorOf(line.side1),
+                            ax = va.x + dx, ay = va.y + dy,
+                            bx = vb.x + dx, by = vb.y + dy,
+                        )
                     special = 0
                 } else if (seamOut != null &&
                     special in EXIT_SECRET_SPECIALS
@@ -627,6 +782,31 @@ object StitchBake {
             }
         }
 
+        // R29: proven trigger assemblies per seam. Several
+        // distinct assemblies with no explicit spec choice is a
+        // noted fact, not a bake denial: graft/airlock fail
+        // closed on that seam, host-driven fallback remains.
+        val seamAssemblies = seamCandidates.mapValues { (seamId, cands) ->
+            TriggerAssemblies.group(seamId, cands)
+        }
+        for ((seamId, assemblies) in seamAssemblies) {
+            if (assemblies.size > 1) {
+                val choice = spec.triggerAssemblyChoices[seamId]
+                notes += "$seamId has ${assemblies.size} distinct " +
+                    "proven trigger assemblies " +
+                    assemblies.joinToString(" ") {
+                        "[${it.lineIndices.joinToString(",")}" +
+                            " kind=${it.kind} sector=${it.frontSector}]"
+                    } + if (choice != null) {
+                    "; spec chooses assembly $choice, unchosen " +
+                        "assemblies stay inert"
+                } else {
+                    "; no spec choice recorded, graft/airlock " +
+                        "fail closed on this seam"
+                }
+            }
+        }
+
         // Join origin BSPs under void separators; root ends last.
         if (maps.size > 1) {
             joinBsps(placements, originRoots, nodes)
@@ -653,6 +833,7 @@ object StitchBake {
                 secretSectors = secretSectors,
                 seamTriggerLines = seamTriggers.mapValues { it.value.toList() },
                 spanX = spanX, spanY = spanY, notes = notes,
+                seamTriggerAssemblies = seamAssemblies,
             ),
         )
     }

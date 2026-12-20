@@ -27,7 +27,11 @@ import java.io.File
  */
 class SeamStatusSurfaceTest {
 
-    private fun room(name: String, exitOnEastWall: Boolean = true): MapData {
+    private fun room(
+        name: String,
+        exitOnEastWall: Boolean = true,
+        distinctExits: Boolean = false,
+    ): MapData {
         val w = 1024
         val h = 768
         val vertexes = listOf(
@@ -45,9 +49,14 @@ class SeamStatusSurfaceTest {
             )
         val linedefs = listOf(
             Linedef(0, 1, 1, 0, 5, 0, -1),
-            if (exitOnEastWall) Linedef(1, 2, 1, 11, 0, 1, -1)
-            else Linedef(2, 3, 1, 11, 0, 1, -1),
-            Linedef(2, 3, 1, 0, 0, 2, -1),
+            if (exitOnEastWall || distinctExits) {
+                Linedef(1, 2, 1, 11, 0, 1, -1)
+            } else Linedef(2, 3, 1, 11, 0, 1, -1),
+            // Distinct-exits fixture: a second, non-collinear
+            // exit assembly on the north wall (R29: no proof
+            // joins them, so graft+airlock fail closed).
+            if (distinctExits) Linedef(2, 3, 1, 11, 0, 1, -1)
+            else Linedef(2, 3, 1, 0, 0, 2, -1),
             Linedef(3, 0, 1, 0, 0, 3, -1),
             Linedef(4, 5, 4, 0, 0, 4, 5),
             Linedef(5, 4, 1, 0, 0, 6, -1),
@@ -90,9 +99,28 @@ class SeamStatusSurfaceTest {
     )
 
     private fun fallback(): SeamHostSession = ready(
+        // R29: a lone interior exit airlocks; true fallback
+        // needs distinct assemblies with no spec choice.
         SeamHost.prepareBaked(
             StitchBake.op1OpeningSpec(),
-            maps { it["E1M1"] = room("E1M1", exitOnEastWall = false) },
+            maps {
+                it["E1M1"] = room(
+                    "E1M1", exitOnEastWall = false, distinctExits = true,
+                )
+                it["E1M2"] = room(
+                    "E1M2", exitOnEastWall = false, distinctExits = true,
+                )
+            },
+        ),
+    )
+
+    private fun airlock(): SeamHostSession = ready(
+        SeamHost.prepareBaked(
+            StitchBake.op1OpeningSpec(),
+            maps {
+                it["E1M1"] = room("E1M1", exitOnEastWall = false)
+                it["E1M2"] = room("E1M2", exitOnEastWall = false)
+            },
         ),
     )
 
@@ -137,6 +165,25 @@ class SeamStatusSurfaceTest {
             },
             session.statusLine(),
         )
+    }
+
+    @Test
+    fun `void airlock status is labelled not grafted with reasons`() {
+        val session = airlock()
+        assertEquals(SeamHostMode.VOID_AIRLOCK, session.mode)
+        assertEquals(
+            "SEAM OP1-E1M1-E1M3: VOID AIRLOCK SEAMS=2 NOT GRAFTED",
+            session.statusLine(),
+        )
+        assertFalse(": GRAFTED" in session.statusLine())
+        assertTrue(session.statusLine().length <= 76)
+        val log = session.logLine()
+        assertTrue("SEAM:E1M1>E1M2=VOID_AIRLOCK" in log, log)
+        for (reason in session.denialReasons) {
+            assertTrue(reason in log, log)
+        }
+        // Detail lines keep the graft denial reasons visible.
+        assertTrue(session.detailLines().size > 1)
     }
 
     @Test

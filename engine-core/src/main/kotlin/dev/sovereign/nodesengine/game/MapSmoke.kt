@@ -104,10 +104,15 @@ object MapSmoke {
         val specName: String,
         val origins: List<String>,
         val pack: String?,
-        /** GRAFTED / HOST_DRIVEN_FALLBACK / BAKE_DENIED /
-         *  NOT_PRESENT, mirroring the production mode names. */
+        /** GRAFTED / VOID_AIRLOCK / MIXED /
+         *  HOST_DRIVEN_FALLBACK / BAKE_DENIED / NOT_PRESENT,
+         *  mirroring the production mode names. VOID_AIRLOCK is
+         *  host-assisted and never reported as grafted. */
         val mode: String,
         val denials: List<Denial>,
+        /** Per-seam outcomes, e.g. "SEAM:E1M1>E1M2=VOID_AIRLOCK"
+         *  (R29); empty when no session was prepared. */
+        val seamModes: List<String> = emptyList(),
     )
 
     data class Report(
@@ -173,7 +178,10 @@ object MapSmoke {
                         "origins=${cluster.origins.joinToString("+")} " +
                         "pack=${cluster.pack ?: "none"} " +
                         "mode=${cluster.mode} " +
-                        "denials=${cluster.denials.size}",
+                        "denials=${cluster.denials.size}" +
+                        if (cluster.seamModes.isEmpty()) "" else
+                            " seams=" +
+                                cluster.seamModes.joinToString(","),
                 )
             }
             // Denials grouped by audit rule, verbatim under each.
@@ -417,6 +425,9 @@ object MapSmoke {
                     denials = r.session.denialReasons.map {
                         Denial(auditRule(it), it)
                     },
+                    seamModes = r.session.seamOutcomes.map {
+                        "${it.seamId}=${it.crossing}"
+                    },
                 )
             }
         }
@@ -432,6 +443,12 @@ object MapSmoke {
     fun auditRule(reason: String): String {
         // Seam-corridor per-seam gates (planSeam), most specific.
         val corridorSeam = listOf(
+            "void airlock denied" to "AIRLOCK-DENIED",
+            "trigger assembly has" to "CORRIDOR-TRIGGER-ASSEMBLY",
+            "trigger assembly choice" to
+                "CORRIDOR-TRIGGER-ASSEMBLY-CHOICE",
+            "no proven assembly" to "CORRIDOR-TRIGGER-ASSEMBLY",
+            "hard-virtual; never" to "CORRIDOR-HARD-VIRTUAL",
             "void gap" to "CORRIDOR-GAP",
             "placements not shelf-ordered" to "CORRIDOR-SHELF-ORDER",
             "recorded trigger line" to "CORRIDOR-TRIGGER-COUNT",

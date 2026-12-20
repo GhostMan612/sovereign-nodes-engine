@@ -437,6 +437,12 @@ class EngineHost(
                     SeamHostMode.GRAFTED ->
                         "; ${session.baked.spec.name} corridors " +
                             "grafted (${session.corridors.size})"
+                    SeamHostMode.VOID_AIRLOCK ->
+                        "; ${session.baked.spec.name} seam void " +
+                            "airlock (host-assisted, not grafted)"
+                    SeamHostMode.MIXED ->
+                        "; ${session.baked.spec.name} seam mixed " +
+                            "grafted/airlock/fallback (see status)"
                     SeamHostMode.HOST_DRIVEN_FALLBACK ->
                         "; ${session.baked.spec.name} seam " +
                             "host-driven fallback (graft denied)"
@@ -881,6 +887,12 @@ class EngineHost(
         status = when (session.mode) {
             SeamHostMode.GRAFTED ->
                 "Playing ${session.baked.spec.name} (seam corridors grafted)"
+            SeamHostMode.VOID_AIRLOCK ->
+                "Playing ${session.baked.spec.name} (seam void " +
+                    "airlock, host-assisted, not grafted)"
+            SeamHostMode.MIXED ->
+                "Playing ${session.baked.spec.name} (seam mixed " +
+                    "grafted/airlock/fallback)"
             SeamHostMode.HOST_DRIVEN_FALLBACK ->
                 "Playing ${session.baked.spec.name} (seam host-driven fallback)"
         }
@@ -898,7 +910,9 @@ class EngineHost(
         val session = seamHostForLump(simulator.map.name) ?: return
         for (event in events) {
             when (event.kind) {
-                SeamHostEvent.Kind.HOST_DRIVEN_CROSSING -> {
+                SeamHostEvent.Kind.HOST_DRIVEN_CROSSING,
+                SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED,
+                SeamHostEvent.Kind.VOID_AIRLOCK_EXITED -> {
                     val lx = event.landingX ?: continue
                     val ly = event.landingY ?: continue
                     simulator.xRaw = lx shl 16
@@ -1124,6 +1138,10 @@ class EngineHost(
             status = "Playing ${session.baked.spec.name} " +
                 when (session.mode) {
                     SeamHostMode.GRAFTED -> "(seam corridors grafted)"
+                    SeamHostMode.VOID_AIRLOCK ->
+                        "(seam void airlock, host-assisted, not grafted)"
+                    SeamHostMode.MIXED ->
+                        "(seam mixed grafted/airlock/fallback)"
                     SeamHostMode.HOST_DRIVEN_FALLBACK ->
                         "(seam host-driven fallback)"
                 }

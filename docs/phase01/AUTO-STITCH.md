@@ -2,7 +2,8 @@
 
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
-into 30 Operation manifests with GREEN / YELLOW / RED seam buckets
+into 30 Operation manifests with GREEN / YELLOW /
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/2, R29)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
 nothing, and claims no graft acceptance. Demo-sync stays parked
@@ -34,15 +35,26 @@ transcription of any external Ops document.
 - **YELLOW** — mainline seam that may graft but is unverified
   (geometry, linedef census, or extents missing). Host-driven
   fallback until a real-pack census audit supplies them.
+- **YELLOW-AIRLOCK** (R29) — graft denied/deferred but a
+  host-assisted void airlock is census-proven
+  (`airlock_proven`: one chosen trigger assembly, non-secret
+  front/entry sectors, headroom, thing-free void rectangle).
+  Explicitly **not GREEN** and never a graft claim; `denials[]`
+  keeps the exact graft denial rules. Every seam also carries
+  `fallback_mode`: `graft` | `airlock` | `host`. Trigger count
+  clears on assembly proof (`trigger_assemblies: 1`) or an
+  explicit reviewed choice (`trigger_assembly_choice: true`
+  with several assemblies) — never nearest/longest.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`), seam score
   below the planner floor 70 (`S-SCORE`), or cluster cap exceeded
   (`C-*`, cluster split at that seam).
 
-Every YELLOW/RED seam carries `denials[]` with a stable rule id,
+Every YELLOW/YELLOW-AIRLOCK/RED seam carries `denials[]` with a stable rule id,
 reason, and evidence values. The default built-in census has no
-geometry, so it yields **0 GREEN / 115 YELLOW / 113 RED** over
+geometry, so it yields **0 GREEN / 115 YELLOW / 0 YELLOW-AIRLOCK /
+113 RED** over
 228 seams and 81 candidate clusters — honest, not a failure.
 
 ## Usage
@@ -57,7 +69,9 @@ Output is deterministic (no timestamps): `op-01.json` …
 `op-30.json`, `index.json` (totals + sha256 of every other file),
 `denial-report.json` and `denial-report.md` (denials grouped by
 rule). `check` re-verifies hashes, 196 unique maps, 30 Operations,
-and that every YELLOW/RED seam has a rule + reason.
+and that every YELLOW/YELLOW-AIRLOCK/RED seam has a
+rule + reason (GREEN requires `fallback_mode: graft`,
+YELLOW-AIRLOCK requires `fallback_mode: airlock`).
 
 ## Census input (real-pack opt-in, outside git)
 

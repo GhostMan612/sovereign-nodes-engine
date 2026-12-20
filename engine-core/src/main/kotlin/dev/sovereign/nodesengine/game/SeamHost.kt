@@ -14,6 +14,15 @@ import dev.sovereign.nodesengine.wad.MapData
  *    position and surfaces the host duties the graft deliberately
  *    left behind (seam approach for automap masking, origin entry,
  *    key reset / checkpoint on first entry via a seam).
+ *  - [SeamHostMode.VOID_AIRLOCK] / [SeamHostMode.MIXED] (R29):
+ *    per-seam outcomes degrade GRAFTED -> VOID_AIRLOCK
+ *    (host-assisted synthesized sector in the void, entered by
+ *    teleport at the authored exit assembly, exited by teleport
+ *    at destination entry, honestly labelled NOT grafted) ->
+ *    HOST_DRIVEN_FALLBACK. Cluster mode aggregates the mix;
+ *    graft denial reasons are retained for every non-grafted
+ *    seam. Airlock entry requires the chosen exit assembly --
+ *    no host shortcut bypasses exit gating.
  *  - [SeamHostMode.HOST_DRIVEN_FALLBACK]: the graft denied (or
  *    threw -- caught, never propagated into the host) and the
  *    input [BakedStitch] is used untouched, exactly as before this
@@ -52,7 +61,9 @@ import dev.sovereign.nodesengine.wad.MapData
  * caller already loaded from the personal baked pack.
  */
 
-enum class SeamHostMode { GRAFTED, HOST_DRIVEN_FALLBACK }
+enum class SeamHostMode {
+    GRAFTED, VOID_AIRLOCK, MIXED, HOST_DRIVEN_FALLBACK
+}
 
 /** One host duty surfaced by [SeamHostSession.onPlayerAt]. */
 data class SeamHostEvent(
@@ -65,7 +76,7 @@ data class SeamHostEvent(
     val keyReset: Boolean = false,
     /** ORIGIN_ENTERED only: host must arm a checkpoint. */
     val checkpoint: Boolean = false,
-    /** HOST_DRIVEN_CROSSING only: teleport landing (merged coords). */
+    /** Teleport events only: landing (merged coords). */
     val landingX: Int? = null,
     val landingY: Int? = null,
     val landingAngle: Int? = null,
@@ -73,6 +84,14 @@ data class SeamHostEvent(
     enum class Kind {
         SEAM_APPROACHED, CORRIDOR_ENTERED, ORIGIN_ENTERED,
         HOST_DRIVEN_CROSSING,
+        /** R29: authored exit assembly reached; teleport into the
+         *  void airlock west end (landing fields set). NOT a
+         *  graft crossing and NOT origin entry: no key reset /
+         *  checkpoint until destination entry. */
+        VOID_AIRLOCK_ENTERED,
+        /** R29: airlock east threshold crossed; teleport to the
+         *  destination entry point (landing fields set). */
+        VOID_AIRLOCK_EXITED,
     }
 }
 
@@ -175,19 +194,39 @@ object SeamHost {
             )
         }
         return when (result) {
-            is SeamCorridorResult.Ok -> SeamHostSession(
-                mode = SeamHostMode.GRAFTED,
-                baked = result.grafted.baked,
-                grafted = result.grafted,
-                denialReasons = emptyList(),
-                binding = result.grafted.binding(state),
-            )
+            is SeamCorridorResult.Ok -> {
+                val outcomes = result.grafted.outcomes
+                val kinds = outcomes.map { it.crossing }.toSet()
+                val mode = when {
+                    kinds == setOf(SeamCrossing.GRAFTED) ->
+                        SeamHostMode.GRAFTED
+                    kinds == setOf(SeamCrossing.VOID_AIRLOCK) ->
+                        SeamHostMode.VOID_AIRLOCK
+                    else -> SeamHostMode.MIXED
+                }
+                SeamHostSession(
+                    mode = mode,
+                    baked = result.grafted.baked,
+                    grafted = result.grafted,
+                    denialReasons = result.grafted.denialReasons,
+                    binding = result.grafted.binding(state),
+                    seamOutcomes = outcomes,
+                )
+            }
             is SeamCorridorResult.Denied -> SeamHostSession(
                 mode = SeamHostMode.HOST_DRIVEN_FALLBACK,
                 baked = baked,
                 grafted = null,
                 denialReasons = result.reasons,
                 binding = fallbackBinding(baked, state),
+                seamOutcomes = baked.spec.seams.filter {
+                    it.physical && it.src in baked.spec.origins &&
+                        it.dst in baked.spec.origins
+                }.map {
+                    SeamOutcome(
+                        it.id, SeamCrossing.HOST_DRIVEN_FALLBACK,
+                    )
+                },
             )
         }
     }
@@ -236,7 +275,13 @@ class SeamHostSession internal constructor(
     val binding: StitchAutomapBinding,
     /** Fallback trigger proximity radius, map units. */
     val triggerRadius: Int = 48,
+    /** Per-seam crossing outcomes (R29), shelf order. */
+    val seamOutcomes: List<SeamOutcome> = emptyList(),
 ) {
+    fun outcome(seamId: String): SeamCrossing? =
+        seamOutcomes.firstOrNull { it.seamId == seamId }?.crossing
+            ?: corridors.firstOrNull { it.seamId == seamId }?.crossing
+
     val corridors: List<SeamCorridorInfo> get() = grafted?.corridors.orEmpty()
     val state: MaskState get() = binding.state
 
@@ -255,10 +300,29 @@ class SeamHostSession internal constructor(
         val name = baked.spec.name.uppercase().map { ch ->
             if (ch in 'A'..'Z' || ch in '0'..'9' || ch == '-') ch else '-'
         }.joinToString("")
+        val graftedCount = corridors.count {
+            it.crossing == SeamCrossing.GRAFTED
+        }
+        val airlockCount = corridors.count {
+            it.crossing == SeamCrossing.VOID_AIRLOCK
+        }
+        val fallbackCount = seamOutcomes.count {
+            it.crossing == SeamCrossing.HOST_DRIVEN_FALLBACK
+        }
         val line = when {
             mode == SeamHostMode.GRAFTED && grafted != null &&
-                corridors.isNotEmpty() && denialReasons.isEmpty() ->
+                corridors.isNotEmpty() && airlockCount == 0 &&
+                fallbackCount == 0 && denialReasons.isEmpty() ->
                 "SEAM $name: GRAFTED CORRIDORS=${corridors.size}"
+            mode == SeamHostMode.VOID_AIRLOCK && grafted != null &&
+                airlockCount > 0 && graftedCount == 0 &&
+                fallbackCount == 0 ->
+                "SEAM $name: VOID AIRLOCK SEAMS=$airlockCount" +
+                    " NOT GRAFTED"
+            mode == SeamHostMode.MIXED && grafted != null &&
+                corridors.isNotEmpty() ->
+                "SEAM $name: MIXED GRAFTED=$graftedCount" +
+                    " AIRLOCK=$airlockCount FALLBACK=$fallbackCount"
             mode == SeamHostMode.HOST_DRIVEN_FALLBACK &&
                 grafted == null && denialReasons.isNotEmpty() ->
                 "SEAM $name: HOST-DRIVEN FALLBACK - GRAFT DENIED" +
@@ -284,6 +348,7 @@ class SeamHostSession internal constructor(
     fun detailLines(): List<String> {
         val graftedOk = mode == SeamHostMode.GRAFTED &&
             grafted != null && corridors.isNotEmpty() &&
+            corridors.all { it.crossing == SeamCrossing.GRAFTED } &&
             denialReasons.isEmpty()
         if (graftedOk || denialReasons.isEmpty()) {
             return listOf(statusLine())
@@ -332,15 +397,26 @@ class SeamHostSession internal constructor(
      *  log: corridor seam ids when grafted, denial reasons
      *  verbatim when fallback/inconsistent. One physical line. */
     fun logLine(): String {
+        val seamDetail = if (seamOutcomes.isNotEmpty()) {
+            " seams=" + seamOutcomes.joinToString(",") {
+                "${it.seamId}=${it.crossing}"
+            }
+        } else if (corridors.isNotEmpty()) {
+            " seams=" + corridors.joinToString(",") {
+                "${it.seamId}=${it.crossing}"
+            }
+        } else ""
         val detail = when {
             mode == SeamHostMode.GRAFTED && grafted != null &&
                 corridors.isNotEmpty() && denialReasons.isEmpty() ->
-                " seams=" + corridors.joinToString(",") { it.seamId }
+                seamDetail
             denialReasons.isNotEmpty() ->
-                " denial: " + denialReasons.joinToString("; ") {
-                    it.replace(Regex("\\s+"), " ").trim()
-                }
-            else -> " mode=$mode corridors=${corridors.size}" +
+                seamDetail + " denial: " +
+                    denialReasons.joinToString("; ") {
+                        it.replace(Regex("\\s+"), " ").trim()
+                    }
+            else -> seamDetail + " mode=$mode" +
+                " corridors=${corridors.size}" +
                 " grafted=${grafted != null}"
         }
         return statusLine() + detail
@@ -369,16 +445,17 @@ class SeamHostSession internal constructor(
         val events = mutableListOf<SeamHostEvent>()
         val sector = baked.map.sectorIndexAt(x, y)
 
-        // Seam approach (automap connector reveal), both modes:
-        // grafted portal sectors, fallback trigger front sectors.
+        // Seam approach (automap connector reveal), all modes:
+        // grafted portal sectors plus trigger front sectors for
+        // airlock/fallback seams (binding carries both).
         if (sector != null) {
-            val approached = when (mode) {
-                SeamHostMode.GRAFTED -> corridors.filter {
+            val approached = (
+                corridors.filter {
                     sector == it.srcSector || sector == it.dstSector
-                }.map { it.seamId }
-                SeamHostMode.HOST_DRIVEN_FALLBACK ->
-                    binding.seamApproachSectors[sector].orEmpty().sorted()
-            }
+                }.map { it.seamId } +
+                    binding.seamApproachSectors[sector]
+                        .orEmpty().sorted()
+                ).distinct()
             for (seamId in approached) {
                 if (seamId !in state.seamsApproached) {
                     state.approachSeam(seamId)
@@ -389,7 +466,11 @@ class SeamHostSession internal constructor(
             }
         }
 
-        // Corridor occupancy (grafted only; fallback has none).
+        // Corridor/airlock occupancy. Grafted: walked in through
+        // a portal. Airlock: enclosed void sector, reachable
+        // only by the host teleport at the authored exit (or a
+        // save restored inside it) -- occupancy alone never
+        // credits origin entry, key reset, or checkpoint.
         val corridor = grafted?.corridorAt(x, y)
         if (corridor != currentCorridor) {
             if (corridor != null) {
@@ -401,12 +482,42 @@ class SeamHostSession internal constructor(
                         seamId = corridor.seamId,
                     )
                 }
-                events += SeamHostEvent(
-                    SeamHostEvent.Kind.CORRIDOR_ENTERED,
-                    seamId = corridor.seamId,
-                )
+                if (corridor.crossing == SeamCrossing.GRAFTED) {
+                    events += SeamHostEvent(
+                        SeamHostEvent.Kind.CORRIDOR_ENTERED,
+                        seamId = corridor.seamId,
+                    )
+                }
             }
             currentCorridor = corridor
+        }
+
+        // Airlock east threshold: walk to the east end, host
+        // teleports to destination entry. One-way by design
+        // (like fallback); west wall is impassable, no backtrack
+        // teleport is invented. Armed once per airlock entry.
+        val airlock = corridor?.takeIf {
+            it.crossing == SeamCrossing.VOID_AIRLOCK
+        }
+        if (airlock != null && x >= airlock.rect.x2 - triggerRadius) {
+            val exitKey = airlock.seamId + ":airlock-exit"
+            if (armedTriggers.add(exitKey)) {
+                val seam = seam(airlock.seamId)
+                val entry = seam?.let {
+                    baked.placement(it.dst)?.entryPoint
+                }
+                if (seam != null && entry != null) {
+                    pendingSeamId = seam.id
+                    events += SeamHostEvent(
+                        kind = SeamHostEvent.Kind.VOID_AIRLOCK_EXITED,
+                        seamId = seam.id,
+                        origin = seam.dst,
+                        landingX = entry.x,
+                        landingY = entry.y,
+                        landingAngle = entry.angle,
+                    )
+                }
+            }
         }
 
         // Origin entry: spawn, corridor exit, fallback landing,
@@ -434,15 +545,17 @@ class SeamHostSession internal constructor(
         // A pending fallback crossing the host never applied (the
         // player walked away from the trigger) must not credit a
         // later, unrelated origin change to this seam.
-        if (mode == SeamHostMode.HOST_DRIVEN_FALLBACK &&
-            pendingSeamId != null && origin == seam(pendingSeamId)?.src &&
+        if (pendingSeamId != null &&
+            outcome(pendingSeamId!!) != SeamCrossing.GRAFTED &&
+            corridor == null &&
+            origin == seam(pendingSeamId)?.src &&
             triggerDistance(pendingSeamId!!, x, y) > triggerRadius * 2
         ) {
             pendingSeamId = null
         }
 
-        if (mode == SeamHostMode.HOST_DRIVEN_FALLBACK && origin != null) {
-            fallbackCrossing(origin, x, y)?.let { events += it }
+        if (origin != null) {
+            triggerCrossing(origin, x, y)?.let { events += it }
         }
         return events
     }
@@ -454,13 +567,31 @@ class SeamHostSession internal constructor(
      * a destination with no entry point all refuse whole.
      */
     fun crossHostDriven(seamId: String): SeamHostEvent? {
-        if (mode != SeamHostMode.HOST_DRIVEN_FALLBACK) return null
+        // Explicit teleport is fallback-only: grafted seams are
+        // walkable, airlock seams enter at the authored exit
+        // assembly (proximity), never by a host shortcut that
+        // would bypass exit gating.
+        if (outcome(seamId) != SeamCrossing.HOST_DRIVEN_FALLBACK) {
+            return null
+        }
         val seam = seam(seamId) ?: return null
         if (!seam.physical || seam.src != currentOrigin) return null
         return crossingEvent(seam)
     }
 
-    private fun fallbackCrossing(
+    /**
+     * Trigger-proximity crossing per seam outcome: fallback
+     * seams teleport straight to destination entry (pre-R29);
+     * airlock seams teleport into the void airlock west end,
+     * facing east, and only the east threshold + destination
+     * entry complete the crossing. Proximity is to the chosen
+     * assembly lines only for airlock seams -- an unchosen
+     * assembly or secret exit nearby never fires it. (Known
+     * fidelity gap, unchanged from fallback: proximity stands in
+     * for switch-press / walk-cross / gun activation; the
+     * recorded assembly kind is on the bake for a later round.)
+     */
+    private fun triggerCrossing(
         origin: String,
         x: Int,
         y: Int,
@@ -468,15 +599,47 @@ class SeamHostSession internal constructor(
         for (seam in baked.spec.seams) {
             if (!seam.physical || seam.src != origin) continue
             if (seam.dst !in baked.spec.origins) continue
-            val near = triggerDistance(seam.id, x, y) <= triggerRadius
+            val crossing = outcome(seam.id)
+                ?: SeamCrossing.HOST_DRIVEN_FALLBACK
+            if (crossing == SeamCrossing.GRAFTED) continue
+            val lines = if (crossing == SeamCrossing.VOID_AIRLOCK) {
+                corridors.firstOrNull { it.seamId == seam.id }
+                    ?.triggerLines.orEmpty()
+            } else {
+                baked.seamTriggerLines[seam.id].orEmpty()
+            }
+            if (lines.isEmpty()) continue
+            val near = lines.minOf { lineDistance(it, x, y) } <=
+                triggerRadius
             if (!near) {
                 armedTriggers.remove(seam.id)
                 continue
             }
             if (!armedTriggers.add(seam.id)) continue // already fired
-            return crossingEvent(seam)
+            return if (crossing == SeamCrossing.VOID_AIRLOCK) {
+                airlockEntryEvent(seam)
+            } else {
+                crossingEvent(seam)
+            }
         }
         return null
+    }
+
+    private fun airlockEntryEvent(seam: ClusterSeam): SeamHostEvent? {
+        val airlock = corridors.firstOrNull {
+            it.seamId == seam.id &&
+                it.crossing == SeamCrossing.VOID_AIRLOCK
+        } ?: return null
+        pendingSeamId = seam.id
+        if (seam.id !in state.seamsApproached) state.approachSeam(seam.id)
+        return SeamHostEvent(
+            kind = SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED,
+            seamId = seam.id,
+            origin = seam.dst,
+            landingX = airlock.rect.x1 + 64,
+            landingY = (airlock.rect.y1 + airlock.rect.y2) / 2,
+            landingAngle = 0, // facing east, down the airlock
+        )
     }
 
     private fun crossingEvent(seam: ClusterSeam): SeamHostEvent? {
@@ -499,12 +662,19 @@ class SeamHostSession internal constructor(
     private fun triggerDistance(seamId: String, x: Int, y: Int): Int {
         var best = Int.MAX_VALUE
         for (index in baked.seamTriggerLines[seamId].orEmpty()) {
-            val line = baked.map.linedefs.getOrNull(index) ?: continue
-            val a = baked.map.vertexes.getOrNull(line.v1) ?: continue
-            val b = baked.map.vertexes.getOrNull(line.v2) ?: continue
-            best = minOf(best, pointSegmentDistance(x, y, a.x, a.y, b.x, b.y))
+            best = minOf(best, lineDistance(index, x, y))
         }
         return best
+    }
+
+    private fun lineDistance(index: Int, x: Int, y: Int): Int {
+        val line = baked.map.linedefs.getOrNull(index)
+            ?: return Int.MAX_VALUE
+        val a = baked.map.vertexes.getOrNull(line.v1)
+            ?: return Int.MAX_VALUE
+        val b = baked.map.vertexes.getOrNull(line.v2)
+            ?: return Int.MAX_VALUE
+        return pointSegmentDistance(x, y, a.x, a.y, b.x, b.y)
     }
 
     /** Integer point-to-segment distance (floor); deterministic. */
