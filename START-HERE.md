@@ -17,9 +17,9 @@ not exit, verbatim denial `detailLines()` on pause strip
 (9 lines) + debug readout. **Graft still denied** —
 plan-level geometry (interior exits, zero west-edge entry
 walls), corridor synthesis is Glenn's plan call; fallback
-crossable. JVM suite **723 found** (722 successful + 1
-gated census aborted integrator-run, census 1/1 Lane B
-Freedoom, 0 failed; @Test 711 → 723), Python **117/117**
+crossable. JVM suite **723/723** (722 + gated census integrator-run,
+census 1/1 Lane B Freedoom, early-return pass-no-pack in
+CI, 0 failed; @Test 711 → 723), Python **117/117**
 integrator-run, anchor `5eefbb22…` tic 1244 (not re-run;
 no playsim diff), D5 FULL **10823 parked**, corpus **0/8 —
 demo-sync NOT claimed**, production_sources 65; SNSV

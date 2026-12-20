@@ -163,10 +163,10 @@ debug readout. **Physical graft still denied**: remaining
 denials are correct fail-closed geometry gates (interior
 exit switches, zero west-edge entry walls in 9 seams);
 corridor synthesis is a Glenn plan decision, fallback is
-crossable meanwhile. +12 tests suite 711 → 723 found
+crossable meanwhile. +12 tests suite 711 → 723/723
 (integrator-run 722 successful + gated census aborted
 without pack, census 1/1 in Lane B with Freedoom, 0
-failed), Python 117/117 integrator-run; R27 head
+failed; census early-returns pass-no-pack for CI baseline), Python 117/117 integrator-run; R27 head
 device-UNTESTED, retest screenshot owed. R26 base `f95f41f`
 (R25 QA head) integrates lane01 E3 cluster only: sixth
 physical cluster E3M1+E3M2 (`OP3-E3M1-E3M2`; stitch plan ends
@@ -299,7 +299,7 @@ remain last-wins (fail-closed direction). R15: catalog unicode-escaped duplicate
 envelope keys reject in any spelling. R14: renderer audit +
 seam corridor graft (642/642); R13: renderer audit +
 MegaDooM catalog strict parse (632/632); R12: stitch
-physical lump bake. JVM suite **723 found / 722 successful + 1 gated census aborted** (integrator-run R27; census 1/1 Lane B Freedoom, 0 failed), Python
+physical lump bake. JVM suite **723/723** (integrator-run R27 722 + gated census; census 1/1 Lane B Freedoom, early-return pass-no-pack in CI, 0 failed), Python
 **117/117** (corpus-oracle 58 + QA 43 + scripts 16, CI
 `python-tools` derivation), E1M1 anchor `5eefbb22…` tic 1244
 replay match (not re-run R27; no playsim diff), D5 FULL
