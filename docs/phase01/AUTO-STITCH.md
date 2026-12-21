@@ -3,7 +3,8 @@
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
 into 30 Operation manifests with GREEN / YELLOW /
-YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/5, R34: unified-all grouping)
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/6, R36:
+sector-special-11 triggers; /5 R34 unified-all grouping)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
 nothing, and claims no graft acceptance. Demo-sync stays parked
@@ -30,7 +31,7 @@ transcription of any external Ops document.
   one-sided vertical on the source east edge, aligned destination
   west-edge entry wall, floor step ≤ 24, clearance ≥ 56 (= player height; R35),
   non-secret portal, unsplit seg, void gap ≥ 256, entry sector
-  resolved) with cluster linedef (≤ 10,000) and shelf-span
+  resolved) with cluster linedef (≤ 65,535 measured cap, R36) and shelf-span
   (≤ 65,536) caps proven from supplied counts. GREEN means
   eligible for `SeamCorridor.graft` to attempt, nothing more.
 - **YELLOW** — mainline seam that may graft but is unverified
@@ -68,6 +69,27 @@ transcription of any external Ops document.
   assembly count) fail closed to host fallback. Seam records
   echo grouping/segments; `check` rejects a GREEN seam
   carrying a multi-segment assembly.
+- **Sector-special-11 triggers (R36, mirroring R35)** —
+  `geometry.sector_exit_triggers` (required; absent is
+  missing geometry, never assumed zero) counts authored
+  damaging-exit sectors (special 11) in the source map. Any
+  sector trigger denies the true graft (`G-SECTOR-TRIGGER`:
+  no authored portal line to cut), airlock-at-best, GREEN
+  stays true-graft-only; seam records echo the count and
+  `check` rejects a GREEN seam carrying one. Resolution
+  mirrors `SeamCorridor.resolveAssemblies`: a sector-only
+  seam (0 trigger lines, 0 assemblies, grouping
+  `sector-exit`, segments 0) resolves unchosen or under the
+  trivial unified choice; one assembly beside sector
+  triggers resolves unchosen; several assemblies beside
+  sector triggers resolve only under unified-all (covers
+  both); an explicit single-assembly choice does not cover
+  sector triggers and fails closed to host. The census
+  producer (outside git, aggregate only) mirrors the R35
+  headroom gate (`MIN_CLEARANCE` 56 = player height, not
+  64) in its airlock proof and gates sector-trigger sectors
+  like assembly fronts (headroom ≥ 56, sidedef present,
+  non-secret entry).
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`) without a
@@ -114,7 +136,8 @@ manifests' RED seams.
                "dst_west_entry_wall": true, "y_overlap": 256,
                "floor_step": 8, "clearance": 128,
                "portal_secret": false, "seg_unsplit": true,
-               "void_gap": 512, "entry_sector_resolved": true}}]
+               "void_gap": 512, "entry_sector_resolved": true,
+               "sector_exit_triggers": 0}}]
 }
 ```
 

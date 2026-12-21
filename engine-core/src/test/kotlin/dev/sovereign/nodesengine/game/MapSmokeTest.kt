@@ -258,6 +258,8 @@ class MapSmokeTest {
             "CORRIDOR OP1: graft threw " +
                 "IndexOutOfBoundsException; host-driven " +
                 "fallback" to "CORRIDOR-GRAFT-THREW",
+            "CLUSTER [MAP13, MAP14]: 65536 linedefs over " +
+                "65535 measured cap" to "CLUSTER-LINEDEF-CAP",
             "something entirely new" to MapSmoke.RULE_UNCLASSIFIED,
         )
         for ((reason, rule) in cases) {

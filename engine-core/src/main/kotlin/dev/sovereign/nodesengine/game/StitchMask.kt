@@ -1717,7 +1717,33 @@ object E3ContinuationPlan {
 
 /** Bake gates for a cluster plan. Empty result = plan may be baked. */
 object ClusterPlan {
-    const val MAX_CLUSTER_LINEDEFS = 10_000 // assumed cap, pending BLOCKMAP measurement
+    /**
+     * Measured cluster linedef ceiling (R36 cap lane; replaces the
+     * Round-1 assumed 10,000, which was never a code limit).
+     * Inventory: every in-memory index is Int (linedef/vertex/
+     * sidedef/sector/seg, 31-bit node children since R32), the
+     * baked lump is never serialised back to WAD lumps, BLOCKMAP
+     * is rebuilt as IntArray lists, and collision scans blockmap
+     * cells, not the whole lump. The remaining O(linedefs) scans
+     * (line-of-sight, hitscan, render copy, automap) are linear
+     * and already paid by cap-exempt singletons (RUST MAP13:
+     * 32,993 subsectors, loads/boots/ticks R32). Synthetic
+     * two-origin bakes at census ratio (~6 linedefs/sector)
+     * measured on the VM at the RUST MAP13>MAP14 join size
+     * 42,718 and at this ceiling: bake, Simulator init/ticks,
+     * LOS and render copy all scale linearly with no cliff
+     * (numbers in the R36 lane REPORT). The ceiling itself is
+     * the documented u16 linedef-index limit of the seg and
+     * BLOCKMAP lump fields (0xFFFF is the blockmap terminator /
+     * no-sidedef sentinel): a cluster at or under it keeps every
+     * merged linedef index representable in those fields, and
+     * anything over it denies fail-closed instead of relying on
+     * unmeasured device headroom. Device timing at this size is
+     * UNTESTED; the shelf-span, tag-range and per-lump loader
+     * caps still gate independently. Singletons stay exempt:
+     * an authored map is bounded by the loader, not this gate.
+     */
+    const val MAX_CLUSTER_LINEDEFS = 65_535
     const val COORD_SPAN_LIMIT = 65_536 // int16 coordinate span
 
     private val HARD_VIRTUAL = setOf(
@@ -1738,7 +1764,7 @@ object ClusterPlan {
         val errs = mutableListOf<String>()
         if (iddtInRelease) errs += "MASK: IDDT enabled in release profile"
         if (origins.size > 1 && linedefs > MAX_CLUSTER_LINEDEFS) {
-            errs += "CLUSTER $origins: $linedefs linedefs over $MAX_CLUSTER_LINEDEFS assumed cap"
+            errs += "CLUSTER $origins: $linedefs linedefs over $MAX_CLUSTER_LINEDEFS measured cap"
         }
         if (shelfSpanX > COORD_SPAN_LIMIT || shelfSpanY > COORD_SPAN_LIMIT) {
             errs += "CLUSTER $origins: shelf span ${shelfSpanX}x$shelfSpanY " +

@@ -449,7 +449,7 @@ class StitchMaskTest {
     @Test
     fun `validator rejects over-budget, over-span, and iddt in release`() {
         val errs = ClusterPlan.validate(
-            origins = E1M4E1M5Cluster.origins, linedefs = 10_001,
+            origins = E1M4E1M5Cluster.origins, linedefs = 65_536,
             shelfSpanX = 65_537, shelfSpanY = 3232,
             seams = E1M4E1M5Cluster.seams, iddtInRelease = true,
         )

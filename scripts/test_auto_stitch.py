@@ -26,6 +26,7 @@ def good_geometry(**over):
         "seg_unsplit": True,
         "void_gap": 512,
         "entry_sector_resolved": True,
+        "sector_exit_triggers": 0,
     }
     geom.update(over)
     return geom
@@ -414,6 +415,89 @@ class CensusAuditTest(unittest.TestCase):
         self.assertEqual(seam.bucket, "RED")
         self.assertEqual(seam.fallback_mode, "host")
 
+    def test_sector_exit_trigger_airlock_never_green(self):
+        # R36 schema /6 mirroring R35: any sector-special-11
+        # trigger denies the true graft (G-SECTOR-TRIGGER),
+        # airlock at best -- sector-only, single assembly
+        # beside one, and unified-all covering both.
+        cases = [
+            # Sector-only: 0 lines / 0 assemblies.
+            {"trigger_count": 0, "trigger_assemblies": 0,
+             "trigger_assembly_grouping": "sector-exit",
+             "trigger_assembly_segments": 0,
+             "sector_exit_triggers": 1},
+            # Single chosen segment beside a sector trigger:
+            # every line gate green, still never GREEN.
+            {"sector_exit_triggers": 2},
+            # Unified-all covers line assemblies + sector.
+            {"trigger_count": 8, "trigger_assemblies": 4,
+             "trigger_assembly_choice": True,
+             "trigger_assembly_grouping": "unified-all",
+             "trigger_assembly_segments": 8,
+             "sector_exit_triggers": 1},
+        ]
+        for over in cases:
+            geom = good_geometry(airlock_proven=True, **over)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "YELLOW-AIRLOCK", over)
+            self.assertEqual(seam.fallback_mode, "airlock", over)
+            self.assertEqual(seam.sector_exit_triggers,
+                             over["sector_exit_triggers"])
+            rules = [d["rule"] for d in seam.denials]
+            self.assertIn("G-SECTOR-TRIGGER", rules, over)
+            self.assertNotIn("G-TRIGGER-COUNT", rules, over)
+            # Without airlock proof: host/RED, never GREEN.
+            geom["airlock_proven"] = False
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
+
+    def test_sector_trigger_choice_and_claims_fail_closed(self):
+        # A single-assembly choice does not cover sector
+        # triggers; distinct assemblies beside one need the
+        # unified choice; inconsistent sector-exit claims and
+        # negative counts fail closed however airlock claims.
+        for over in (
+                {"trigger_count": 5, "trigger_assemblies": 1,
+                 "trigger_assembly_choice": True,
+                 "sector_exit_triggers": 1},
+                {"trigger_count": 5, "trigger_assemblies": 2,
+                 "sector_exit_triggers": 1},
+                {"trigger_count": 1, "trigger_assemblies": 1,
+                 "trigger_assembly_grouping": "sector-exit",
+                 "trigger_assembly_segments": 0,
+                 "sector_exit_triggers": 1},
+                {"trigger_count": 0, "trigger_assemblies": 0,
+                 "trigger_assembly_grouping": "sector-exit",
+                 "trigger_assembly_segments": 0,
+                 "sector_exit_triggers": 0}):
+            geom = good_geometry(airlock_proven=True, **over)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
+        with self.assertRaises(az.Fail):
+            self.compile_with(self.green_census(
+                good_geometry(sector_exit_triggers=-1)))
+        # Absent sector facts are missing geometry, never
+        # assumed zero: YELLOW/host even if airlock claimed.
+        geom = good_geometry(airlock_proven=True)
+        del geom["sector_exit_triggers"]
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW")
+        self.assertEqual(seam.fallback_mode, "host")
+        denial = next(d for d in seam.denials
+                      if d["rule"] == "A-GEOMETRY-UNVERIFIED")
+        self.assertEqual(denial["evidence"]["missing_fields"],
+                         ["sector_exit_triggers"])
+
     def test_unknown_grouping_value_fails_closed(self):
         geom = good_geometry(trigger_assembly_grouping="nearest")
         with self.assertRaises(az.Fail):
@@ -438,16 +522,35 @@ class CensusAuditTest(unittest.TestCase):
         self.assertEqual(seam.bucket, "RED")
         self.assertIn("S-SCORE", [d["rule"] for d in seam.denials])
 
+    def test_linedef_cap_is_measured_u16_ceiling(self):
+        # R36: assumed 10000 replaced by measured 65535
+        # (ClusterPlan.MAX_CLUSTER_LINEDEFS mirror).
+        self.assertEqual(az.MAX_CLUSTER_LINEDEFS, 65535)
+
+    def test_rust_join_size_does_not_split(self):
+        # 21359 + 21359 = 42718, the RUST MAP13>MAP14 join the
+        # old assumed cap held RED: now joins, no C-LINEDEF-CAP.
+        data = self.green_census()
+        data["maps"][0]["linedefs"] = 21359
+        data["maps"][1]["linedefs"] = 21359
+        _m, _o, _oo, seams, clusters = self.compile_with(data)
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertNotEqual(seam.bucket, "RED")
+        self.assertNotIn("C-LINEDEF-CAP",
+                         [d["rule"] for d in seam.denials])
+        self.assertIn(["E1:E1M1", "E1:E1M2", "E1:E1M3"],
+                      clusters[0])
+
     def test_linedef_cap_splits_cluster_red(self):
         data = self.green_census()
-        data["maps"][0]["linedefs"] = 9000
-        data["maps"][1]["linedefs"] = 2000
+        data["maps"][0]["linedefs"] = 40000
+        data["maps"][1]["linedefs"] = 30000
         _m, _o, _oo, seams, clusters = self.compile_with(data)
         seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
         self.assertEqual(seam.bucket, "RED")
         denial = next(d for d in seam.denials
                       if d["rule"] == "C-LINEDEF-CAP")
-        self.assertEqual(denial["evidence"]["cluster_linedefs"], 11000)
+        self.assertEqual(denial["evidence"]["cluster_linedefs"], 70000)
         self.assertIn(["E1:E1M1"], clusters[0])
         self.assertIn(["E1:E1M2", "E1:E1M3"], clusters[0])
 

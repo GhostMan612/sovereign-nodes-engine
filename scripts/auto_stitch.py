@@ -62,6 +62,20 @@ SeamCorridor.planSeam gates):
   the graft, so GREEN stays true-graft-only (exactly one chosen
   segment). Distinct assemblies without an explicit choice can
   neither graft nor airlock, whatever airlock_proven claims.
+  Sector-special-11 triggers (R36 schema /6, mirroring R35):
+  geometry.sector_exit_triggers (required) counts authored
+  damaging-exit sectors (special 11) in the source map. Any
+  sector trigger denies the true graft (G-SECTOR-TRIGGER: no
+  authored portal line to cut), airlock at best, GREEN stays
+  true-graft-only. A sector-only seam (0 trigger lines, 0
+  assemblies, grouping "sector-exit", segments 0) resolves
+  with no choice (or the trivial unified choice); a single
+  assembly beside sector triggers resolves unchosen; several
+  assemblies beside sector triggers resolve only under the
+  unified-all choice, which covers both -- an explicit
+  single-assembly choice does not cover sector triggers and
+  fails closed. Absent sector facts are missing geometry
+  (YELLOW/host), never assumed zero.
 Every YELLOW/RED seam carries denials[] with a stable rule id, a
 human reason, and the evidence values the rule saw. GREEN seams
 carry an empty denials list. Nothing here claims a graft happened:
@@ -84,9 +98,11 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/5"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/6"
 MAX_OP_ROUTE_MAPS = 7
-MAX_CLUSTER_LINEDEFS = 10_000      # ClusterPlan assumed cap
+MAX_CLUSTER_LINEDEFS = 65_535      # ClusterPlan measured cap (R36:
+                                   # u16 linedef-index ceiling, bake
+                                   # measured at 42718 and 65535)
 COORD_SPAN_LIMIT = 65_536          # int16 coordinate span
 VOID_GAP = 512                     # StitchBake shelf void
 SEAM_SCORE_FLOOR = 70              # stitch PLAN planner floor
@@ -188,15 +204,19 @@ GEOMETRY_FIELDS = {
     # with trigger_count > 1 cannot prove a single-segment
     # graft, so GREEN fails closed to airlock/host.
     "trigger_assembly_grouping", "trigger_assembly_segments",
+    # R36 sector-special-11 census fact (required, see
+    # GEOMETRY_REQUIRED): count of authored damaging-exit
+    # sectors in the source map.
+    "sector_exit_triggers",
 }
 ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
                       "closed-perimeter", "contiguous-chain",
-                      "unified-all"}
+                      "unified-all", "sector-exit"}
 GEOMETRY_REQUIRED = [
     "trigger_count", "trigger_east_edge_vertical_one_sided",
     "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
     "portal_secret", "seg_unsplit", "void_gap",
-    "entry_sector_resolved",
+    "entry_sector_resolved", "sector_exit_triggers",
 ]
 
 
@@ -400,6 +420,9 @@ def load_census(path, maps):
             elif not _is_int(v):
                 raise Fail("census seam %s>%s %s must be int"
                            % (src, dst, f))
+            if f == "sector_exit_triggers" and v < 0:
+                raise Fail("census seam %s>%s %s must be >= 0"
+                           % (src, dst, f))
         seam_fields[(src, dst)] = {"seam_score": score, "geometry": geom}
     return map_fields, seam_fields
 
@@ -416,6 +439,7 @@ class Seam:
         self.fallback_mode = "host"  # graft | airlock | host
         self.assembly_grouping = None
         self.assembly_segments = None
+        self.sector_exit_triggers = None
 
     @property
     def id(self):
@@ -541,18 +565,44 @@ def audit_geometry(seam, geom):
         + 2 * geom.get("min_stub", MIN_STUB)
     assemblies = geom.get("trigger_assemblies")
     choice = geom.get("trigger_assembly_choice", False)
-    count_ok = (geom["trigger_count"] >= 1
-                and (geom["trigger_count"] == 1 or assemblies == 1
-                     or (assemblies is not None and assemblies > 1
-                         and choice)))
+    sector_triggers = geom["sector_exit_triggers"]
+    seam.sector_exit_triggers = sector_triggers
+    sector_only = sector_triggers > 0 and geom["trigger_count"] == 0
+    # R36 resolution mirrors SeamCorridor.resolveAssemblies:
+    # sector-only resolves unchosen (or trivial unified); one
+    # assembly beside sector triggers resolves unchosen;
+    # several assemblies beside sector triggers resolve only
+    # unified-all (covers both); a single-assembly choice
+    # beside sector triggers does not cover them. With no
+    # sector triggers the pre-R36 count rule is unchanged.
+    if sector_only:
+        count_ok = assemblies in (None, 0)
+    elif sector_triggers > 0:
+        count_ok = (geom["trigger_count"] >= 1
+                    and ((assemblies == 1 and not choice)
+                         or (assemblies is None
+                             and geom["trigger_count"] == 1
+                             and not choice)
+                         or (assemblies is not None
+                             and assemblies > 1 and choice)))
+    else:
+        count_ok = (geom["trigger_count"] >= 1
+                    and (geom["trigger_count"] == 1
+                         or assemblies == 1
+                         or (assemblies is not None
+                             and assemblies > 1 and choice)))
     check("G-TRIGGER-COUNT", count_ok,
           "want exactly 1 recorded trigger line assembly, have "
-          "%d lines / %s assemblies (choice=%s); explicit spec "
-          "choice required, never nearest/longest"
-          % (geom["trigger_count"], assemblies, choice),
+          "%d lines / %s assemblies (choice=%s, "
+          "sector_exit_triggers=%d); explicit spec choice "
+          "required, never nearest/longest; a single-assembly "
+          "choice does not cover sector-special-11 triggers"
+          % (geom["trigger_count"], assemblies, choice,
+             sector_triggers),
           {"trigger_count": geom["trigger_count"],
            "trigger_assemblies": assemblies,
-           "trigger_assembly_choice": choice})
+           "trigger_assembly_choice": choice,
+           "sector_exit_triggers": sector_triggers})
     # R30: a multi-segment chosen assembly never true-grafts.
     # The chosen segment count is census-supplied, or 1 when a
     # single trigger line is the whole exit; anything else is
@@ -561,15 +611,23 @@ def audit_geometry(seam, geom):
     segments = geom.get("trigger_assembly_segments")
     if segments is None and geom["trigger_count"] == 1:
         segments = 1
+    if sector_only and segments is None:
+        segments = 0
     if grouping is None and segments == 1:
         grouping = "single"
+    if grouping is None and sector_only:
+        grouping = "sector-exit"
     seam.assembly_grouping = grouping
     seam.assembly_segments = segments
     grouping_ok = (
         (grouping is None or assemblies is not None
-         or geom["trigger_count"] == 1)
+         or geom["trigger_count"] == 1 or sector_only)
         and (segments is None
+             or (segments == 0 and grouping == "sector-exit")
              or 1 <= segments <= geom["trigger_count"])
+        and (grouping != "sector-exit"
+             or (sector_only and segments == 0
+                 and assemblies in (None, 0)))
         and (grouping != "single" or segments == 1)
         and (grouping != "collinear-contiguous"
              or (segments is not None and segments >= 2))
@@ -581,7 +639,10 @@ def audit_geometry(seam, geom):
              or (choice and assemblies is not None
                  and assemblies > 1
                  and segments == geom["trigger_count"])))
-    check("G-TRIGGER-ASSEMBLY", grouping_ok and segments == 1,
+    # Sector-only has no line assembly to cut; G-SECTOR-TRIGGER
+    # below is its graft denial, not a second assembly denial.
+    check("G-TRIGGER-ASSEMBLY",
+          grouping_ok and (segments == 1 or sector_only),
           "chosen trigger assembly has %s segments "
           "(grouping=%s, consistent=%s); a multi-segment unified "
           "assembly airlocks at best, true graft cuts a single "
@@ -590,6 +651,13 @@ def audit_geometry(seam, geom):
           {"trigger_count": geom["trigger_count"],
            "trigger_assembly_grouping": grouping,
            "trigger_assembly_segments": segments})
+    check("G-SECTOR-TRIGGER", sector_triggers == 0,
+          "%d sector-special-11 damaging-exit trigger sector(s): "
+          "no authored portal line to cut; true graft cuts a "
+          "single authored portal line only, sector triggers "
+          "airlock at best (never GREEN/GRAFTED)"
+          % sector_triggers,
+          {"sector_exit_triggers": sector_triggers})
     check("G-TRIGGER-EDGE",
           geom["trigger_east_edge_vertical_one_sided"],
           "trigger line is not a one-sided vertical wall on the "
@@ -728,7 +796,7 @@ def compile_all(census_path=None):
                     sum(lines) > MAX_CLUSTER_LINEDEFS:
                 seam.deny("C-LINEDEF-CAP",
                           "joining %s would take the cluster to %d "
-                          "linedefs, over the %d assumed cap; cluster "
+                          "linedefs, over the %d measured cap; cluster "
                           "split here" % (dst, sum(lines),
                                           MAX_CLUSTER_LINEDEFS),
                           {"cluster_linedefs": sum(lines)})
@@ -776,6 +844,7 @@ def seam_record(seam, op_of):
         "cluster_join": seam.cluster_join,
         "trigger_assembly_grouping": seam.assembly_grouping,
         "trigger_assembly_segments": seam.assembly_segments,
+        "sector_exit_triggers": seam.sector_exit_triggers,
         "denials": seam.denials,
     }
 
@@ -999,6 +1068,11 @@ def cmd_check(args):
                     seam.get("fallback_mode") != "graft":
                 raise Fail("%s GREEN without graft fallback_mode"
                            % seam["id"])
+            if seam["bucket"] == "GREEN" and \
+                    seam.get("sector_exit_triggers"):
+                raise Fail("%s GREEN with sector-special-11 "
+                           "trigger sectors; GREEN is "
+                           "true-graft-only" % seam["id"])
             if seam["bucket"] == "GREEN" and (
                     seam.get("trigger_assembly_segments") not in
                     (None, 1)

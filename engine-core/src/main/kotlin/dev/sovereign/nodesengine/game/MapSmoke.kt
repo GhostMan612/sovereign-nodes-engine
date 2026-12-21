@@ -508,7 +508,7 @@ object MapSmoke {
             "secret leg" to "PLAN-SECRET-LEG",
             "hard break" to "PLAN-HARD-BREAK",
             "IDDT enabled" to "MASK-IDDT-RELEASE",
-            "assumed cap" to "CLUSTER-LINEDEF-CAP",
+            "measured cap" to "CLUSTER-LINEDEF-CAP",
             "shelf span" to "CLUSTER-SHELF-SPAN",
             "secret map" to "CLUSTER-SECRET-LEAK",
             "boss-exit map" to "CLUSTER-BOSS-GRAFTED",
