@@ -346,9 +346,14 @@ object MapSmoke {
         }
         facts["exitNormal"] = exitNormal.toString()
         facts["exitSecret"] = exitSecret.toString()
-        facts["sectorSpecial11"] =
-            map.sectors.count { it.special == 11 }.toString()
-        if (exitNormal + exitSecret == 0) findings += "NO_EXIT_LINE"
+        val sectorExit = map.sectors.count { it.special == 11 }
+        facts["sectorSpecial11"] = sectorExit.toString()
+        // A sector-special-11 damaging-exit sector is an exit
+        // with no exit linedef (R35); only flag maps with
+        // neither.
+        if (exitNormal + exitSecret + sectorExit == 0) {
+            findings += "NO_EXIT_LINE"
+        }
 
         val sim = try {
             Simulator(map, registries, seed = 1, skill = 4)

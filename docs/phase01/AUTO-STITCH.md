@@ -28,7 +28,7 @@ transcription of any external Ops document.
   every `SeamCorridor.planSeam` gate (exactly one chosen trigger
   segment — a multi-segment assembly can never be GREEN,
   one-sided vertical on the source east edge, aligned destination
-  west-edge entry wall, floor step ≤ 24, clearance ≥ 64,
+  west-edge entry wall, floor step ≤ 24, clearance ≥ 56 (= player height; R35),
   non-secret portal, unsplit seg, void gap ≥ 256, entry sector
   resolved) with cluster linedef (≤ 10,000) and shelf-span
   (≤ 65,536) caps proven from supplied counts. GREEN means

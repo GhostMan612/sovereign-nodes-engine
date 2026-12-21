@@ -1,5 +1,8 @@
 package dev.sovereign.nodesengine.game
 
+import dev.sovereign.nodesengine.core.EngineRegistries
+import dev.sovereign.nodesengine.sim.Simulator
+import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Linedef
 import dev.sovereign.nodesengine.wad.MapData
 import dev.sovereign.nodesengine.wad.Sector
@@ -324,7 +327,7 @@ class SeamCorridorTest {
         )
         // Ceiling too low: seam into E1M2 airlocks (front sector
         // headroom is E1M1's), seam out of E1M2 cannot airlock
-        // (front headroom 48 < 64) and falls back.
+        // (front headroom 48 < 56) and falls back.
         val low = bakedOpening { it["E1M2"] = room("E1M2", ceil = 48) }
         val lowOutcomes = outcomes(low)
         assertEquals(SeamCrossing.VOID_AIRLOCK, lowOutcomes[0].crossing)
@@ -401,5 +404,121 @@ class SeamCorridorTest {
         )
         // Final origin exit stays live and untouched.
         assertTrue(grafted.baked.map.linedefs.any { it.special == 11 })
+    }
+
+    @Test
+    fun `headroom gate is exactly player height 56 fits 55 fails closed`() {
+        // R35 headroom lane: default minClearance is the playsim
+        // passability threshold itself, not player height + 8.
+        assertEquals(
+            Simulator.PLAYER_HEIGHT,
+            SeamCorridorOptions().minClearance,
+        )
+        assertEquals(56, Simulator.PLAYER_HEIGHT)
+        fun outcomes(baked: BakedStitch): List<SeamOutcome> =
+            when (val r = SeamCorridor.graft(baked)) {
+                is SeamCorridorResult.Ok -> r.grafted.outcomes
+                is SeamCorridorResult.Denied ->
+                    error("denied: ${r.reasons}")
+            }
+        // 56..63 band (held RED by the old >=64 gate): both
+        // seams true-graft; corridor headroom is exactly the
+        // low ceiling, still >= player height.
+        for (ceil in listOf(56, 63)) {
+            val grafted = ok(
+                SeamCorridor.graft(
+                    bakedOpening {
+                        it["E1M2"] = room("E1M2", ceil = ceil)
+                    },
+                ),
+            )
+            assertEquals(
+                listOf(
+                    SeamCrossing.GRAFTED, SeamCrossing.GRAFTED,
+                ),
+                grafted.outcomes.map { it.crossing },
+                "ceil=$ceil",
+            )
+            for (corridor in grafted.corridors) {
+                val sector =
+                    grafted.baked.map.sectors[corridor.sectorIndex]
+                assertEquals(
+                    ceil,
+                    sector.ceilingHeight - sector.floorHeight,
+                )
+            }
+        }
+        // 55: seam into E1M2 airlocks (front headroom is
+        // E1M1's 128; graft headroom denial retained), seam
+        // out of E1M2 cannot airlock (front 55 < 56) and
+        // falls back closed -- never an impassable airlock.
+        val low = outcomes(
+            bakedOpening { it["E1M2"] = room("E1M2", ceil = 55) },
+        )
+        assertEquals(SeamCrossing.VOID_AIRLOCK, low[0].crossing)
+        assertEquals(
+            SeamCrossing.HOST_DRIVEN_FALLBACK, low[1].crossing,
+        )
+        assertTrue(
+            low.flatMap { it.denialReasons }
+                .any { it.contains("headroom") },
+        )
+        // Below player height is not a caller choice: options
+        // deny structurally instead of synthesizing a sector
+        // the player cannot move in (airlock soft-lock).
+        assertTrue(
+            denied(
+                SeamCorridor.graft(
+                    bakedOpening(),
+                    SeamCorridorOptions(minClearance = 55),
+                ),
+            ).any { it.contains("invalid options") },
+        )
+        // A stricter caller gate is still honoured: explicit
+        // 64 keeps the 56-ceiling seams from true-grafting.
+        val strict = SeamCorridor.graft(
+            bakedOpening { it["E1M2"] = room("E1M2", ceil = 56) },
+            SeamCorridorOptions(minClearance = 64),
+        )
+        val strictOutcomes = when (strict) {
+            is SeamCorridorResult.Ok -> strict.grafted.outcomes
+            is SeamCorridorResult.Denied ->
+                error("denied: ${strict.reasons}")
+        }
+        assertTrue(
+            strictOutcomes.none {
+                it.crossing == SeamCrossing.GRAFTED
+            },
+        )
+    }
+
+    @Test
+    fun `player walks at headroom 56 and is stuck at 55`() {
+        // Physics half of the R35 proof, on the real Simulator:
+        // a 56-high room (exactly PLAYER_HEIGHT) is walkable,
+        // a 55-high room rejects every move. The airlock /
+        // corridor gate therefore needs 56, no more, no less.
+        fun walkEast(ceil: Int): Double {
+            val base = room("E1M1", ceil = ceil)
+            val map = MapData(
+                name = base.name,
+                things = listOf(Thing(64, 384, 0, 1, 7)),
+                linedefs = base.linedefs,
+                sidedefs = base.sidedefs,
+                vertexes = base.vertexes,
+                segs = base.segs,
+                subsectors = base.subsectors,
+                nodes = base.nodes,
+                sectors = base.sectors,
+                rejectSize = base.rejectSize,
+                blockmap = base.blockmap,
+                reject = base.reject,
+            )
+            val sim = Simulator(map, EngineRegistries(), 42)
+            repeat(70) { sim.tick(TicCmd(forward = 50)) }
+            return sim.xUnits
+        }
+        assertTrue(walkEast(56) > 64.0 + 128.0, "56 must walk")
+        assertEquals(64.0, walkEast(55), 0.001)
     }
 }

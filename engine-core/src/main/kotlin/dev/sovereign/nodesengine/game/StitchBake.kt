@@ -736,6 +736,18 @@ class BakedStitch(
      *  must fail closed (no assembly proof) on those. */
     val seamTriggerAssemblies: Map<String, List<TriggerAssembly>> =
         emptyMap(),
+    /** Internal seam id -> merged sector indices of its authored
+     *  sector-special-11 damaging-exit sectors in the source
+     *  origin (R35: the RUST:MAP07>MAP08 shape, no exit linedef
+     *  at all). The sector keeps special 11 in the lump, so the
+     *  playsim damage/health-floor gating is exactly as
+     *  authored; the host suppresses the level-complete firing
+     *  for these sectors (Simulator.sectorExitSuppressed) and
+     *  fires the seam crossing/airlock when health drops below
+     *  11 inside one. A sector trigger never true-grafts (there
+     *  is no authored portal line to cut): airlock at best.
+     *  Empty for hand-built bakes; consumers fail closed. */
+    val seamSectorExitTriggers: Map<String, List<Int>> = emptyMap(),
 ) {
     val secretCount: Int get() = secretSectors.size
 
@@ -1138,6 +1150,14 @@ object StitchBake {
         // would be lost once specials are zeroed).
         val seamCandidates = LinkedHashMap<
             String, MutableList<TriggerAssemblies.Candidate>>()
+        // R35: authored sector-special-11 damaging-exit sectors
+        // per internal seam (merged indices, ascending by
+        // construction). Recorded, not inerted: special 11
+        // stays in the lump so damage/health-floor gating is
+        // authored-exact; the host suppresses the playsim
+        // level-complete firing for exactly these sectors.
+        val seamSectorTriggers =
+            LinkedHashMap<String, MutableList<Int>>()
         val notes = mutableListOf<String>()
         val originRoots = IntArray(maps.size) // BSP child ref per origin
 
@@ -1171,6 +1191,16 @@ object StitchBake {
                 )
                 sectorOrigins[secOff + s] = origin
                 if (sector.special == 9) secretSectors[secOff + s] = "$origin:S$s"
+                // R35: only an origin with a physical internal
+                // seam out records its special-11 sectors as
+                // seam triggers. A last/boss origin's special
+                // 11 is the genuine level exit and stays
+                // playsim-owned, unrecorded.
+                if (seamOut != null && sector.special == 11) {
+                    seamSectorTriggers.getOrPut(seamOut.id) {
+                        mutableListOf()
+                    } += secOff + s
+                }
             }
             map.sidedefs.forEach {
                 sidedefs += it.copy(sector = it.sector + secOff)
@@ -1253,10 +1283,23 @@ object StitchBake {
                 tagBlockSize = tagBlockSizes[i],
             )
             if (seamOut != null &&
-                seamTriggers.getValue(seamOut.id).isEmpty()
+                seamTriggers.getValue(seamOut.id).isEmpty() &&
+                seamSectorTriggers[seamOut.id].isNullOrEmpty()
             ) {
                 notes += "$origin authors no exit line for seam " +
                     "${seamOut.id}: host must place the seam trigger"
+            }
+            if (seamOut != null &&
+                !seamSectorTriggers[seamOut.id].isNullOrEmpty()
+            ) {
+                notes += "$origin sector-special-11 damaging-exit " +
+                    "sector(s) ${seamSectorTriggers[seamOut.id]} " +
+                    "recorded as seam triggers for ${seamOut.id}: " +
+                    "special 11 kept in lump (damage/health-floor " +
+                    "gating authored-exact), host must suppress " +
+                    "playsim level-complete for these sectors and " +
+                    "fire the seam at health below 11; sector " +
+                    "triggers airlock at best, never true-graft"
             }
             if (secretExitLines > 0) {
                 notes += "$origin secret exit line(s) x$secretExitLines " +
@@ -1355,6 +1398,8 @@ object StitchBake {
                 seamTriggerLines = seamTriggers.mapValues { it.value.toList() },
                 spanX = spanX, spanY = spanY, notes = notes,
                 seamTriggerAssemblies = seamAssemblies,
+                seamSectorExitTriggers = seamSectorTriggers
+                    .mapValues { it.value.toList() },
             ),
         )
     }

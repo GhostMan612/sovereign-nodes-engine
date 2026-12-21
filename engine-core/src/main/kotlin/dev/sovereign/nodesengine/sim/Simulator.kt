@@ -125,6 +125,20 @@ class Simulator(
      *  unrecorded, unhashed) unless [directorActive]: strict and
      *  Classic/Power Fantasy saves and hashes never see it (Q5). */
     val directorCarryIn: Int = 0,
+    /** R35 sector-special-11 seam triggers: merged-lump sector
+     *  indices whose authored damaging-exit sector (special 11)
+     *  is a seam trigger owned by the seam host, not a level
+     *  exit. Damage and the health floor still apply exactly as
+     *  authored; only the level-complete firing is suppressed,
+     *  and the host fires the seam crossing/airlock when the
+     *  player's health drops below 11 in the sector. Empty (the
+     *  default) = authored behaviour everywhere: special 11
+     *  ends the level. Host-supplied config, never saved state;
+     *  a host running a stitched lump must pass the bake's
+     *  recorded trigger sectors or the authored exit fires
+     *  inside the lump (health gating still applies either way,
+     *  so this is never an exit-gating bypass). */
+    val sectorExitSuppressed: Set<Int> = emptySet(),
 ) {
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -193,6 +207,8 @@ class Simulator(
         }
 
         const val TICS_PER_SECOND = 35
+        /** Sector special 11: damaging exit sector (R35). */
+        const val SECTOR_SPECIAL_EXIT = 11
         const val PLAYER_RADIUS = 16
         const val PLAYER_HEIGHT = 56
         const val VIEW_HEIGHT = 41
@@ -5964,6 +5980,38 @@ class Simulator(
         expired.forEach { powerupTics.remove(it) }
         // Damaging floors: documented percents applied as points every
         // 32 tics (approximation); radsuit/invulnerability protect.
+        // Sector special 11 (documented damaging-exit sector,
+        // DoomWiki sector-type table) is the exception on every
+        // axis: 20 points per 32 tics regardless of radsuit
+        // (invulnerability powerup still protects, via
+        // damagePlayer), health cannot drop below 1 while in the
+        // sector, and the level ends when health is below 11
+        // with the player touching the floor. Note this is the
+        // SECTOR special namespace; linedef special 11 is the
+        // switch exit. In a stitched lump the bake records
+        // special-11 seam triggers and the host suppresses the
+        // level-complete firing per sector
+        // ([sectorExitSuppressed]); damage/clamp are unchanged
+        // and the host owns the crossing, so exit gating (the
+        // health drain) is never bypassed.
+        val sector = playerSector
+        val special = sectors.getOrNull(sector)?.special ?: 0
+        if (special == SECTOR_SPECIAL_EXIT) {
+            if (onGround && tic % 32 == 0 && health > 1) {
+                // Cap the chunk so health floors at 1: this
+                // floor can never kill, it exits instead.
+                damagePlayer(minOf(20, health - 1), -1)
+            }
+            if (onGround && !playerDead && health < 11 &&
+                isolation == DemoIsolation.FULL &&
+                sector !in sectorExitSuppressed
+            ) {
+                levelComplete = true
+                secretExit = false
+                events += Event.LevelComplete(false)
+            }
+            return
+        }
         val percent = playerSectorDamagePercent
         if (percent > 0 && onGround && tic % 32 == 0 &&
             !powerupTics.containsKey("radsuit")

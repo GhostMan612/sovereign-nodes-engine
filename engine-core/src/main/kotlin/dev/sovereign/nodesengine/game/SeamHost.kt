@@ -53,6 +53,13 @@ import dev.sovereign.nodesengine.wad.MapData
  *    A seam whose source origin authored no exit line, or whose
  *    destination has no entry point, can never fire: fail-closed,
  *    the host must place that trigger itself (bake notes say so).
+ *  - Sector-special-11 damaging-exit sectors (R35) are trigger
+ *    sectors: they fire fallback/airlock entry only inside the
+ *    sector at health below 11 (the authored gating; [onPlayerAt]
+ *    takes health, default full = never fires), and the host
+ *    must suppress the playsim level-complete for
+ *    [SeamHostSession.sectorExitSuppressed] sectors. Explicit
+ *    host crossing never fires a sector trigger.
  *  - [MaskState] persistence, thinker dormancy, and sky/music
  *    crossfade remain host/save duties, unchanged.
  *
@@ -247,6 +254,11 @@ object SeamHost {
                 approach.getOrPut(sector) { mutableSetOf() } += seamId
             }
         }
+        for ((seamId, sectors) in baked.seamSectorExitTriggers) {
+            for (sector in sectors) {
+                approach.getOrPut(sector) { mutableSetOf() } += seamId
+            }
+        }
         return StitchAutomapBinding(
             lines = baked.taggedLines,
             state = state,
@@ -284,6 +296,17 @@ class SeamHostSession internal constructor(
 
     val corridors: List<SeamCorridorInfo> get() = grafted?.corridors.orEmpty()
     val state: MaskState get() = binding.state
+
+    /** Merged sector indices whose authored sector-special-11
+     *  exit is a seam trigger owned by this host (R35). The
+     *  platform host must pass this to the simulator running
+     *  [baked]'s lump (Simulator.sectorExitSuppressed) so the
+     *  playsim level-complete does not fire inside the cluster;
+     *  damage/health-floor gating stays authored-exact and
+     *  this session fires the crossing at health below 11. */
+    val sectorExitSuppressed: Set<Int>
+        get() = baked.seamSectorExitTriggers.values
+            .flatMap { it }.toSet()
 
     /**
      * Short status line for menu/debug-HUD surfaces (R22 lane02;
@@ -436,12 +459,21 @@ class SeamHostSession internal constructor(
         id?.let { wanted -> baked.spec.seams.firstOrNull { it.id == wanted } }
 
     /**
-     * Observe the player at merged ([x], [y]). Returns host-duty
-     * events in deterministic order: approach, corridor, origin
-     * entry, fallback crossing. Idempotent at a fixed position:
-     * standing still never re-fires an event.
+     * Observe the player at merged ([x], [y]) with [health].
+     * Returns host-duty events in deterministic order: approach,
+     * corridor, origin entry, fallback crossing. Idempotent at
+     * a fixed position: standing still never re-fires an event.
+     * [health] gates sector-special-11 trigger sectors (R35):
+     * they fire only below 11, the authored gating. The
+     * default (full health) never fires a sector trigger --
+     * a caller that does not supply health fails closed, it
+     * does not bypass the drain.
      */
-    fun onPlayerAt(x: Int, y: Int): List<SeamHostEvent> {
+    fun onPlayerAt(
+        x: Int,
+        y: Int,
+        health: Int = Int.MAX_VALUE,
+    ): List<SeamHostEvent> {
         val events = mutableListOf<SeamHostEvent>()
         val sector = baked.map.sectorIndexAt(x, y)
 
@@ -549,13 +581,15 @@ class SeamHostSession internal constructor(
             outcome(pendingSeamId!!) != SeamCrossing.GRAFTED &&
             corridor == null &&
             origin == seam(pendingSeamId)?.src &&
-            triggerDistance(pendingSeamId!!, x, y) > triggerRadius * 2
+            triggerDistance(pendingSeamId!!, x, y) > triggerRadius * 2 &&
+            !sectorTriggerActive(pendingSeamId!!, sector, health)
         ) {
             pendingSeamId = null
         }
 
         if (origin != null) {
-            triggerCrossing(origin, x, y)?.let { events += it }
+            triggerCrossing(origin, x, y, sector, health)
+                ?.let { events += it }
         }
         return events
     }
@@ -579,6 +613,16 @@ class SeamHostSession internal constructor(
         return crossingEvent(seam)
     }
 
+    /** Sector-special-11 trigger condition (R35): player sector
+     *  is a recorded trigger sector of [seamId] and health is
+     *  below 11 -- the authored gating, never mere entry. */
+    private fun sectorTriggerActive(
+        seamId: String,
+        sector: Int?,
+        health: Int,
+    ): Boolean = health in 1..10 && sector != null &&
+        sector in baked.seamSectorExitTriggers[seamId].orEmpty()
+
     /**
      * Trigger-proximity crossing per seam outcome: fallback
      * seams teleport straight to destination entry (pre-R29);
@@ -590,11 +634,18 @@ class SeamHostSession internal constructor(
      * fidelity gap, unchanged from fallback: proximity stands in
      * for switch-press / walk-cross / gun activation; the
      * recorded assembly kind is on the bake for a later round.)
+     * Sector-special-11 trigger sectors (R35) fire on the
+     * authored condition instead -- inside the sector at
+     * health below 11 -- for fallback and airlock seams alike;
+     * for airlock seams only the corridor's gated trigger
+     * sectors count, never an ungated recorded sector.
      */
     private fun triggerCrossing(
         origin: String,
         x: Int,
         y: Int,
+        sector: Int?,
+        health: Int,
     ): SeamHostEvent? {
         for (seam in baked.spec.seams) {
             if (!seam.physical || seam.src != origin) continue
@@ -602,16 +653,26 @@ class SeamHostSession internal constructor(
             val crossing = outcome(seam.id)
                 ?: SeamCrossing.HOST_DRIVEN_FALLBACK
             if (crossing == SeamCrossing.GRAFTED) continue
+            val corridor = corridors.firstOrNull {
+                it.seamId == seam.id
+            }
             val lines = if (crossing == SeamCrossing.VOID_AIRLOCK) {
-                corridors.firstOrNull { it.seamId == seam.id }
-                    ?.triggerLines.orEmpty()
+                corridor?.triggerLines.orEmpty()
             } else {
                 baked.seamTriggerLines[seam.id].orEmpty()
             }
-            if (lines.isEmpty()) continue
-            val near = lines.minOf { lineDistance(it, x, y) } <=
-                triggerRadius
-            if (!near) {
+            val sectorSectors =
+                if (crossing == SeamCrossing.VOID_AIRLOCK) {
+                    corridor?.triggerSectors.orEmpty()
+                } else {
+                    baked.seamSectorExitTriggers[seam.id].orEmpty()
+                }
+            if (lines.isEmpty() && sectorSectors.isEmpty()) continue
+            val near = lines.isNotEmpty() &&
+                lines.minOf { lineDistance(it, x, y) } <= triggerRadius
+            val sectorFired = health in 1..10 && sector != null &&
+                sector in sectorSectors
+            if (!near && !sectorFired) {
                 armedTriggers.remove(seam.id)
                 continue
             }
@@ -619,7 +680,7 @@ class SeamHostSession internal constructor(
             return if (crossing == SeamCrossing.VOID_AIRLOCK) {
                 airlockEntryEvent(seam)
             } else {
-                crossingEvent(seam)
+                crossingEvent(seam, viaSectorTrigger = sectorFired)
             }
         }
         return null
@@ -642,9 +703,18 @@ class SeamHostSession internal constructor(
         )
     }
 
-    private fun crossingEvent(seam: ClusterSeam): SeamHostEvent? {
+    private fun crossingEvent(
+        seam: ClusterSeam,
+        viaSectorTrigger: Boolean = false,
+    ): SeamHostEvent? {
         val entry = baked.placement(seam.dst)?.entryPoint ?: return null
-        if (baked.seamTriggerLines[seam.id].isNullOrEmpty()) return null
+        // Explicit host crossing (use-key) requires a recorded
+        // exit line; a sector-special-11 trigger crosses only
+        // via its authored health gating in triggerCrossing,
+        // never by host shortcut (R35, no gating bypass).
+        if (!viaSectorTrigger &&
+            baked.seamTriggerLines[seam.id].isNullOrEmpty()
+        ) return null
         pendingSeamId = seam.id
         if (seam.id !in state.seamsApproached) state.approachSeam(seam.id)
         return SeamHostEvent(

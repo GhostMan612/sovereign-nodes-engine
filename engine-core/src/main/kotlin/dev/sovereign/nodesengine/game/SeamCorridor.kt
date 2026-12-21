@@ -1,5 +1,6 @@
 package dev.sovereign.nodesengine.game
 
+import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.BBox
 import dev.sovereign.nodesengine.wad.Linedef
 import dev.sovereign.nodesengine.wad.MapData
@@ -77,7 +78,13 @@ import dev.sovereign.nodesengine.wad.Vertex
  * leads to the same next map, firing on any segment); like a
  * multi-segment assembly it airlocks at best and never
  * true-grafts, with every gate applied to every segment and
- * front/back sector of every assembly, fail-closed.
+ * front/back sector of every assembly, fail-closed. A
+ * sector-special-11 damaging-exit sector (R35, the
+ * RUST:MAP07>MAP08 shape: no exit linedef at all) is a
+ * trigger sector, not a line: it likewise airlocks at best,
+ * gated on the recorded sector still being the source
+ * origin's special-11 sector, and fires only at the authored
+ * gating -- health below 11 inside the sector.
  * The gates are the point:
  * a real authored exit is often a switch line, a non-vertical
  * wall, a wall not on the shelf edge, or a line the node builder
@@ -121,8 +128,21 @@ data class SeamCorridorOptions(
     val minGap: Int = 256,
     /** Maximum walkable floor step between portal sectors. */
     val maxFloorStep: Int = 24,
-    /** Minimum corridor headroom (ceiling - floor). */
-    val minClearance: Int = 64,
+    /**
+     * Minimum corridor/airlock headroom (ceiling - floor).
+     * Default is exactly [Simulator.PLAYER_HEIGHT] (56), the
+     * playsim passability threshold: movement rejects headroom
+     * strictly below player height (tryMove / lineBlocks /
+     * bbox opening), so 56 fits and 55 does not. The camera
+     * (view height 41 + max bob 8 = 49) stays below a 56
+     * ceiling. The pre-R35 default 64 was player height + 8
+     * with no geometry or physics consumer of the margin; it
+     * held otherwise-proven seams (front headroom 56..63) RED.
+     * Values below player height are invalid options (see
+     * [SeamCorridor.graft]): a synthesized sector the player
+     * cannot move in is an airlock soft-lock, never a choice.
+     */
+    val minClearance: Int = Simulator.PLAYER_HEIGHT,
 )
 
 /** Per-seam crossing outcome (R29), in degradation order. Only
@@ -162,6 +182,11 @@ data class SeamCorridorInfo(
     val crossing: SeamCrossing = SeamCrossing.GRAFTED,
     /** Authored trigger assembly lines (airlock entry proof). */
     val triggerLines: List<Int> = emptyList(),
+    /** Authored sector-special-11 trigger sectors (R35 airlock
+     *  entry proof): the host fires this airlock when health
+     *  drops below 11 inside one, exactly the authored gating.
+     *  Non-empty means the seam could never true-graft. */
+    val triggerSectors: List<Int> = emptyList(),
 )
 
 class GraftedStitch(
@@ -207,7 +232,11 @@ class GraftedStitch(
                                     .getOrNull(line.side0)?.sector
                                     ?: return@mapNotNull null
                                 sector to outcome.seamId
-                            }
+                            } +
+                            baked.seamSectorExitTriggers[outcome.seamId]
+                                .orEmpty().map { sector ->
+                                    sector to outcome.seamId
+                                }
                     }
                 ).groupBy({ it.first }, { it.second })
                 .mapValues { it.value.toSet() },
@@ -225,6 +254,8 @@ object SeamCorridor {
     private const val FLAG_SOUNDBLOCK = 0x0040
     private const val FLAG_BLOCK_PLAYERS = 8192
     private const val SECRET_SPECIAL = 9
+    /** Sector special 11: damaging exit sector (R35). */
+    private const val SECTOR_SPECIAL_EXIT = 11
 
     private class Plan(
         val crossing: SeamCrossing,
@@ -244,6 +275,9 @@ object SeamCorridor {
          *  choice -1); [assembly] is the first, for inheritance. */
         val assemblies: List<TriggerAssembly> =
             listOfNotNull(assembly),
+        /** Sector-special-11 trigger sectors (R35); airlock-only,
+         *  [assembly] is null on a sector-only seam. */
+        val triggerSectors: List<Int> = emptyList(),
     )
 
     fun graft(
@@ -257,7 +291,8 @@ object SeamCorridor {
                 "outside even 64..256"
         }
         if (options.minStub !in 8..256 || options.minGap < 1 ||
-            options.maxFloorStep < 0 || options.minClearance < 1
+            options.maxFloorStep < 0 ||
+            options.minClearance < Simulator.PLAYER_HEIGHT
         ) {
             errs += "CORRIDOR: invalid options $options"
         }
@@ -346,6 +381,8 @@ object SeamCorridor {
         val assemblies: List<TriggerAssembly>,
         val unified: Boolean,
         val error: String?,
+        /** Sector-special-11 trigger sectors (R35), ascending. */
+        val triggerSectors: List<Int> = emptyList(),
     )
 
     /**
@@ -358,6 +395,17 @@ object SeamCorridor {
      * count denies even on a single-assembly seam -- a spec
      * error is never silently ignored. Deterministic: assembly
      * order is the bake order (lowest line index first).
+     *
+     * Sector-special-11 trigger sectors (R35) join the trigger
+     * set as their own authored exit: a sector-only seam (no
+     * exit linedef at all) resolves with zero assemblies, and
+     * assemblies plus sector triggers resolve together. An
+     * explicit index choice does NOT cover sector triggers --
+     * it names one line assembly and leaves the sector exit
+     * unchosen -- so index choice plus sector triggers denies;
+     * the unified choice -1 (every normal exit leads to the
+     * same next map) covers both. Sector triggers are
+     * airlock-at-best in every case (see [planSeam]).
      */
     private fun resolveAssemblies(
         baked: BakedStitch,
@@ -367,7 +415,31 @@ object SeamCorridor {
         val triggers = baked.seamTriggerLines[seam.id].orEmpty()
         val assemblies =
             baked.seamTriggerAssemblies[seam.id].orEmpty()
+        val sectors = baked.seamSectorExitTriggers[seam.id]
+            .orEmpty().sorted()
+        val choice = baked.spec.triggerAssemblyChoices[seam.id]
         if (assemblies.isEmpty()) {
+            if (sectors.isNotEmpty() && triggers.isEmpty()) {
+                // Sector-only exit (R35): no choice needed; -1
+                // is accepted as the trivial unification, any
+                // index names an assembly that does not exist.
+                return if (choice == null ||
+                    choice == StitchClusterSpec.ALL_ASSEMBLIES
+                ) {
+                    Resolution(
+                        emptyList(), unified = false, error = null,
+                        triggerSectors = sectors,
+                    )
+                } else {
+                    Resolution(
+                        emptyList(), unified = false,
+                        error = "$tag: spec trigger assembly " +
+                            "choice $choice out of range for " +
+                            "0 assemblies (sector-special-11 " +
+                            "trigger sectors $sectors) fail closed",
+                    )
+                }
+            }
             return Resolution(
                 emptyList(), unified = false,
                 error = if (triggers.isEmpty()) {
@@ -382,9 +454,11 @@ object SeamCorridor {
                 },
             )
         }
-        val choice = baked.spec.triggerAssemblyChoices[seam.id]
         if (choice == StitchClusterSpec.ALL_ASSEMBLIES) {
-            return Resolution(assemblies, unified = true, error = null)
+            return Resolution(
+                assemblies, unified = true, error = null,
+                triggerSectors = sectors,
+            )
         }
         if (choice != null && choice !in assemblies.indices) {
             return Resolution(
@@ -394,8 +468,11 @@ object SeamCorridor {
                     "${assemblies.size} assemblies fail closed",
             )
         }
-        if (assemblies.size == 1) {
-            return Resolution(assemblies, unified = false, error = null)
+        if (assemblies.size == 1 && choice == null) {
+            return Resolution(
+                assemblies, unified = false, error = null,
+                triggerSectors = sectors,
+            )
         }
         if (choice == null) {
             return Resolution(
@@ -405,6 +482,15 @@ object SeamCorridor {
                     "${assemblies.size} assemblies " +
                     "${triggers.size} lines explicit spec " +
                     "choice required never nearest or longest",
+            )
+        }
+        if (sectors.isNotEmpty()) {
+            return Resolution(
+                emptyList(), unified = false,
+                error = "$tag: spec trigger assembly choice " +
+                    "$choice does not cover sector-special-11 " +
+                    "trigger sectors $sectors; unify all exits " +
+                    "with choice -1 or fail closed",
             )
         }
         return Resolution(
@@ -428,7 +514,8 @@ object SeamCorridor {
         } else {
             planSeam(
                 baked, seam, src, dst, options,
-                resolution.assemblies, resolution.unified, graftErrs,
+                resolution.assemblies, resolution.unified,
+                resolution.triggerSectors, graftErrs,
             )
                 ?.let {
                     return it to SeamOutcome(
@@ -443,7 +530,8 @@ object SeamCorridor {
         } else {
             planAirlock(
                 baked, seam, src, dst, options,
-                resolution.assemblies, airlockErrs,
+                resolution.assemblies, resolution.triggerSectors,
+                airlockErrs,
             )?.let {
                 return it to SeamOutcome(
                     seam.id, SeamCrossing.VOID_AIRLOCK, graftErrs,
@@ -473,6 +561,7 @@ object SeamCorridor {
         dst: OriginPlacement,
         options: SeamCorridorOptions,
         assemblies: List<TriggerAssembly>,
+        triggerSectors: List<Int>,
         errs: MutableList<String>,
     ): Plan? {
         val map = baked.map
@@ -519,7 +608,55 @@ object SeamCorridor {
                 }
             }
         }
-        val srcSector = assemblies.first().frontSector
+        // Sector-special-11 trigger sectors (R35) are gated
+        // like assembly front sectors, plus proof the recorded
+        // sector is still the authored damaging-exit sector of
+        // the source origin: special 11 in the lump (the host
+        // suppresses its level-complete firing; a sector whose
+        // special was changed is not the recorded trigger),
+        // owned by the source origin, headroom for the player
+        // to stand in it, and a front sidedef to inherit
+        // airlock wall textures from. Any failure denies the
+        // whole airlock, fail closed.
+        for (sector in triggerSectors) {
+            if (sector !in map.sectors.indices) {
+                fail("sector trigger sector $sector unresolvable")
+                continue
+            }
+            val sec = map.sectors[sector]
+            if (sec.special != SECTOR_SPECIAL_EXIT) {
+                fail(
+                    "sector trigger sector $sector special " +
+                        "${sec.special} is not 11; recorded " +
+                        "damaging-exit trigger not intact",
+                )
+            }
+            if (baked.sectorOrigins[sector] != src.origin) {
+                fail(
+                    "sector trigger sector $sector origin " +
+                        "${baked.sectorOrigins[sector]} is not " +
+                        "source origin ${src.origin}",
+                )
+            }
+            if (sec.ceilingHeight - sec.floorHeight <
+                options.minClearance
+            ) {
+                fail(
+                    "airlock headroom sector trigger sector " +
+                        "$sector " +
+                        "${sec.ceilingHeight - sec.floorHeight} " +
+                        "< minClearance ${options.minClearance}",
+                )
+            }
+            if (map.sidedefs.none { it.sector == sector }) {
+                fail(
+                    "sector trigger sector $sector has no " +
+                        "sidedef to inherit airlock walls from",
+                )
+            }
+        }
+        val srcSector = assemblies.firstOrNull()?.frontSector
+            ?: triggerSectors.firstOrNull() ?: -1
         if (srcSector !in map.sectors.indices) {
             fail("assembly front sector $srcSector unresolvable")
             return null
@@ -595,9 +732,10 @@ object SeamCorridor {
         }
         if (!ok) return null
         return Plan(
-            SeamCrossing.VOID_AIRLOCK, assemblies.first(),
+            SeamCrossing.VOID_AIRLOCK, assemblies.firstOrNull(),
             seam, src, dst,
             assemblies = assemblies,
+            triggerSectors = triggerSectors,
             srcLine = -1, dstLine = -1,
             srcSector = srcSector, dstSector = entrySector,
             xs = xs, xd = xd, y0 = y0, y1 = y1,
@@ -615,9 +753,9 @@ object SeamCorridor {
         options: SeamCorridorOptions,
         assemblies: List<TriggerAssembly>,
         unified: Boolean,
+        triggerSectors: List<Int>,
         errs: MutableList<String>,
     ): Plan? {
-        val assembly = assemblies.first()
         val map = baked.map
         val tag = "CORRIDOR ${seam.id}"
         var ok = true
@@ -640,6 +778,29 @@ object SeamCorridor {
                 "seam kind ${seam.kind} physical=${seam.physical} " +
                     "is hard-virtual; never grafted",
             )
+            return null
+        }
+        // Sector-special-11 trigger sectors (R35) have no
+        // authored portal line to cut -- the exit is standing
+        // in the damaging sector until health drops below 11.
+        // A seam carrying one (sector-only, or beside a line
+        // assembly) airlocks at best; grafting the line portal
+        // while stranding the sector exit would invent a
+        // crossing the authored gating does not prove, and
+        // GREEN/GRAFTED stays true-graft-only.
+        if (triggerSectors.isNotEmpty()) {
+            fail(
+                "sector-special-11 trigger sectors " +
+                    "$triggerSectors: damaging-exit sector has " +
+                    "no authored portal line to cut; true graft " +
+                    "cuts a single authored portal line only, " +
+                    "sector triggers airlock at best",
+            )
+            return null
+        }
+        val assembly = assemblies.firstOrNull()
+        if (assembly == null) {
+            fail("no trigger assembly and no sector trigger")
             return null
         }
         // Assembly proof cleared the count gate; a true graft
@@ -933,8 +1094,19 @@ object SeamCorridor {
             val triggerLine = plan.assembly?.lineIndices?.firstOrNull()
                 ?.let { map.linedefs.getOrNull(it) }
             val srcFront = sidedefs[
-                if (airlock) triggerLine!!.side0
-                else map.linedefs[plan.srcLine].side0
+                if (!airlock) {
+                    map.linedefs[plan.srcLine].side0
+                } else if (triggerLine != null) {
+                    triggerLine.side0
+                } else {
+                    // Sector-only airlock (R35): inherit from
+                    // the lowest-index sidedef fronting the
+                    // trigger sector; planAirlock proved one
+                    // exists.
+                    sidedefs.indexOfFirst {
+                        it.sector == plan.triggerSectors.first()
+                    }
+                }
             ]
             val nw0 = addVertex(plan.xs, plan.y1)
             val nw1 = addVertex(plan.xd, plan.y1)
@@ -995,6 +1167,7 @@ object SeamCorridor {
                 // fire the one airlock (R34), ascending.
                 triggerLines = plan.assemblies
                     .flatMap { it.lineIndices }.sorted(),
+                triggerSectors = plan.triggerSectors,
             )
         }
 
@@ -1107,7 +1280,16 @@ object SeamCorridor {
                     } +
                     "; host teleports in at the " +
                     "authored exit and out at destination entry; " +
-                    "one-way, REJECT-isolated"
+                    "one-way, REJECT-isolated" +
+                    if (it.triggerSectors.isNotEmpty()) {
+                        "; sector-special-11 trigger sectors " +
+                            "${it.triggerSectors} fire at health " +
+                            "below 11 inside the sector " +
+                            "(authored gating, host-suppressed " +
+                            "playsim exit)"
+                    } else {
+                        ""
+                    }
             } else {
                 "seam corridor grafted ${it.seamId}: sector " +
                     "${it.sectorIndex} rect ${it.rect} portals " +
@@ -1148,6 +1330,7 @@ object SeamCorridor {
                 spanY = baked.spanY,
                 notes = notes,
                 seamTriggerAssemblies = baked.seamTriggerAssemblies,
+                seamSectorExitTriggers = baked.seamSectorExitTriggers,
             ),
             corridors = corridors,
             outcomes = outcomes,

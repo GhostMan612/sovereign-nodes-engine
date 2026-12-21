@@ -582,6 +582,8 @@ class EngineHost(
                 save.config.copy(demo = shell.config.demo),
                 save.position,
                 prepared.carryover,
+                sectorExitSuppressed =
+                    clusterSession.sectorExitSuppressed,
             )
         } else {
             buildSimulator(
@@ -707,6 +709,7 @@ class EngineHost(
         position: CampaignPosition,
         carryover: PlayerCarryover,
         directorCarryIn: Int = 0,
+        sectorExitSuppressed: Set<Int> = emptySet(),
     ): BuiltMap? {
         val currentWad = wad ?: run { status = "No WAD loaded"; return null }
         return run {
@@ -739,6 +742,10 @@ class EngineHost(
                     // Carry consumption (lane07): recorded previous-
                     // map exit carry; inert unless director-active.
                     directorCarryIn = directorCarryIn,
+                    // R35: sector-special-11 seam triggers are
+                    // host-owned in a stitched lump; empty for
+                    // single maps (authored exit fires).
+                    sectorExitSuppressed = sectorExitSuppressed,
                 )
                 simulator.applyCarryover(
                     carryover.health, carryover.armor, carryover.armorType,
@@ -862,6 +869,7 @@ class EngineHost(
             session.baked.map, session.baked.spec.origins.first(), seed,
             shell.config, shell.position, shell.carryover,
             directorCarryIn = shell.directorCarryIn,
+            sectorExitSuppressed = session.sectorExitSuppressed,
         ) ?: return false
         commitSimulator(built)
         seam = null
@@ -882,7 +890,9 @@ class EngineHost(
         applySeamHostEvents(
             built.simulator,
             session.onPlayerAt(
-                built.simulator.xUnits.toInt(), built.simulator.yUnits.toInt()),
+                built.simulator.xUnits.toInt(),
+                built.simulator.yUnits.toInt(),
+                built.simulator.health),
         )
         status = when (session.mode) {
             SeamHostMode.GRAFTED ->
@@ -920,7 +930,8 @@ class EngineHost(
                     simulator.momXRaw = 0
                     simulator.momYRaw = 0
                     applySeamHostEvents(
-                        simulator, session.onPlayerAt(lx, ly))
+                        simulator,
+                        session.onPlayerAt(lx, ly, simulator.health))
                 }
                 SeamHostEvent.Kind.ORIGIN_ENTERED -> {
                     if (event.keyReset) {
@@ -1108,6 +1119,7 @@ class EngineHost(
                 it.baked.map, it.baked.spec.origins.first(),
                 cp.seed.toInt(), shell.config, shell.position,
                 cp.carryover, directorCarryIn = cp.directorCarryIn,
+                sectorExitSuppressed = it.sectorExitSuppressed,
             )
         }
         val built = clusterBuilt ?: buildSimulator(
@@ -1133,7 +1145,8 @@ class EngineHost(
                 built.simulator,
                 session.onPlayerAt(
                     built.simulator.xUnits.toInt(),
-                    built.simulator.yUnits.toInt()),
+                    built.simulator.yUnits.toInt(),
+                    built.simulator.health),
             )
             status = "Playing ${session.baked.spec.name} " +
                 when (session.mode) {
@@ -1197,6 +1210,7 @@ class EngineHost(
                             session.onPlayerAt(
                                 simulator.xUnits.toInt(),
                                 simulator.yUnits.toInt(),
+                                simulator.health,
                             ),
                         )
                     }

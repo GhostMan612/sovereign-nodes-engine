@@ -95,7 +95,10 @@ PORTAL_WIDTH = 128
 MIN_STUB = 32
 MIN_GAP = 256
 MAX_FLOOR_STEP = 24
-MIN_CLEARANCE = 64
+# = Simulator.PLAYER_HEIGHT: playsim rejects headroom strictly
+# below 56, so 56 fits / 55 does not (R35 headroom lane;
+# pre-R35 64 was +8 margin no consumer needed).
+MIN_CLEARANCE = 56
 
 # Campaign.kt chapters, in locked story order: (id, title, mapCount).
 CHAPTERS = [

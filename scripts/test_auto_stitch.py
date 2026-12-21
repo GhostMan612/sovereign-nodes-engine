@@ -168,6 +168,18 @@ class CensusAuditTest(unittest.TestCase):
                        "geometry": geom or good_geometry()}],
         }
 
+    def test_clearance_gate_is_player_height_56(self):
+        # R35: MIN_CLEARANCE == PLAYER_HEIGHT (56). The 56..63
+        # band the old >=64 gate held RED is GREEN-eligible;
+        # 55 fails G-CLEARANCE (covered in the table below).
+        self.assertEqual(az.MIN_CLEARANCE, 56)
+        for clearance in (56, 63):
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(
+                    good_geometry(clearance=clearance)))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "GREEN", clearance)
+
     def test_full_geometry_proof_is_green(self):
         _m, _o, _oo, seams, _c = self.compile_with(self.green_census())
         seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
@@ -184,7 +196,7 @@ class CensusAuditTest(unittest.TestCase):
             ({"dst_west_entry_wall": False}, "G-ENTRY-WALL"),
             ({"y_overlap": 191}, "G-Y-OVERLAP"),
             ({"floor_step": 25}, "G-FLOOR-STEP"),
-            ({"clearance": 63}, "G-CLEARANCE"),
+            ({"clearance": 55}, "G-CLEARANCE"),
             ({"portal_secret": True}, "G-PORTAL-SECRET"),
             ({"seg_unsplit": False}, "G-SEG-SPLIT"),
             ({"void_gap": 255}, "G-VOID-GAP"),
