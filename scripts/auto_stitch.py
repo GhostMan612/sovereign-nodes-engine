@@ -455,11 +455,39 @@ def load_census(path, maps):
             if f == "sector_exit_triggers" and v < 0:
                 raise Fail("census seam %s>%s %s must be >= 0"
                            % (src, dst, f))
+            # R40 lane E4: the census mirror must never be
+            # weaker than SeamCorridor. Counts are counts
+            # (negative/zero-assembly claims smuggled GREEN),
+            # and portal_width/min_stub carry the engine
+            # option ranges (even 64..256 / 8..256) -- a
+            # negative value shrank the y-overlap need
+            # below any real portal.
+            if f in ("trigger_count", "trigger_assemblies",
+                     "trigger_assembly_segments") and v < 0:
+                raise Fail("census seam %s>%s %s must be >= 0"
+                           % (src, dst, f))
+            if f == "portal_width" and not (
+                    64 <= v <= 256 and v % 2 == 0):
+                raise Fail("census seam %s>%s portal_width "
+                           "must be even 64..256 (engine "
+                           "option range, fail closed)"
+                           % (src, dst))
+            if f == "min_stub" and not 8 <= v <= 256:
+                raise Fail("census seam %s>%s min_stub must "
+                           "be 8..256 (engine option range, "
+                           "fail closed)" % (src, dst))
         # R38: pool min / unit min-of-max consistent pair.
         hmin = geom.get("airlock_front_min_headroom")
         hmax = geom.get("airlock_trigger_min_unit_max_headroom")
+        if (hmin is not None and hmin < -1) or (
+                hmax is not None and hmax < -1):
+            raise Fail("census seam %s>%s airlock headroom "
+                       "below the -1 no-sector sentinel "
+                       "(%s/%s, fail closed)"
+                       % (src, dst, hmin, hmax))
         if hmin is not None and hmax is not None and (
-                hmax < hmin or (hmin == -1 and hmax != -1)):
+                hmax < hmin or (hmin == -1) != (hmax == -1)
+                or hmin < -1 or hmax < -1):
             raise Fail("census seam %s>%s airlock front "
                        "headroom min/unit-max inconsistent "
                        "(%s/%s, fail closed)"
@@ -663,7 +691,13 @@ def audit_geometry(seam, geom):
     seam.assembly_grouping = grouping
     seam.assembly_segments = segments
     grouping_ok = (
-        (grouping is None or assemblies is not None
+        # R40 lane E4: assembly count must be physically
+        # possible -- zero assemblies beside recorded
+        # trigger lines, or more assemblies than lines,
+        # is an inconsistent claim, never GREEN/airlock.
+        (assemblies is None or sector_only
+         or 1 <= assemblies <= geom["trigger_count"])
+        and (grouping is None or assemblies is not None
          or geom["trigger_count"] == 1 or sector_only)
         and (segments is None
              or (segments == 0 and grouping == "sector-exit")
@@ -712,7 +746,11 @@ def audit_geometry(seam, geom):
           "portal y-overlap %d < need %d for a straight corridor"
           % (geom["y_overlap"], need),
           {"y_overlap": geom["y_overlap"], "need": need})
-    check("G-FLOOR-STEP", geom["floor_step"] <= MAX_FLOOR_STEP,
+    # R40 lane E4: engine gates abs(srcFloor - dstFloor);
+    # a signed census step must not pass by being very
+    # negative (floor_step=-1000 was GREEN).
+    check("G-FLOOR-STEP",
+          abs(geom["floor_step"]) <= MAX_FLOOR_STEP,
           "floor step %d exceeds maxFloorStep %d"
           % (geom["floor_step"], MAX_FLOOR_STEP),
           {"floor_step": geom["floor_step"]})
@@ -1241,6 +1279,18 @@ def cmd_check(args):
                            "headroom %s < pool min %s; "
                            "inconsistent, fail closed"
                            % (seam["id"], hmax, hmin))
+            # R40 lane E4: -1/-1 is the only negative
+            # headroom pair (no sector resolves); any
+            # other negative, or a half-sentinel pair,
+            # is inconsistent however bucketed.
+            if (hmin is not None and hmin < -1) or \
+                    (hmax is not None and hmax < -1) or \
+                    (hmin is not None and hmax is not None
+                     and (hmin == -1) != (hmax == -1)):
+                raise Fail("%s airlock headroom min/unit-max "
+                           "%s/%s outside the -1/-1 sentinel "
+                           "pair; inconsistent, fail closed"
+                           % (seam["id"], hmin, hmax))
             # GREEN is true-graft-only: strict pool minimum.
             if seam["bucket"] == "GREEN" and (
                     hmin is None or hmin < MIN_CLEARANCE):

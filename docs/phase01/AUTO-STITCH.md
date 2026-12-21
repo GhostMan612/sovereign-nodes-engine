@@ -257,3 +257,24 @@ partitions them exactly.
 Partial census is allowed; unsupplied facts stay YELLOW. Unknown
 maps/seams/fields, duplicates, and wrong types fail closed.
 CI runs synthetic fixtures only (`scripts/test_auto_stitch.py`).
+
+**Census mirror never weaker than the engine (R40 lane E4,
+guards only, schema stays /8, no conversion).** The mirror
+previously accepted shapes `SeamCorridor` denies, smuggling
+GREEN/YELLOW-AIRLOCK: signed `floor_step` now gates by
+magnitude (engine `abs(srcFloor - dstFloor)`; -1000 was
+GREEN, -24 still passes), `portal_width`/`min_stub` carry
+the engine option ranges (even 64..256 / 8..256; negative
+values shrank the y-overlap need), trigger/assembly/segment
+counts must be non-negative with a physically possible
+assembly count (zero assemblies beside recorded lines, or
+more assemblies than lines, denies `G-TRIGGER-ASSEMBLY`
+RED/host however `airlock_proven` claims), and headroom
+negatives are only the -1/-1 no-sector sentinel pair (any
+other negative or half-sentinel fails census load and
+manifest `check`). No census field added, no bucket rule
+changed for in-range facts: the R38 census (GREEN 0 /
+YELLOW-AIRLOCK 111 / RED 117, denials 767, final-4
+RED/host, NOT GRAFTED) stands without re-measurement
+unless the outside-git producer emitted out-of-range
+values, which would now fail closed instead of bucketing.

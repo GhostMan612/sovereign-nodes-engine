@@ -713,6 +713,58 @@ class CensusAuditTest(unittest.TestCase):
         self.assertIn("C-SHELF-SPAN",
                       [d["rule"] for d in seam.denials])
 
+    def test_census_mirror_never_weaker_than_engine(self):
+        # R40 lane E4: shapes that smuggled GREEN/YELLOW-
+        # AIRLOCK past the census mirror while SeamCorridor
+        # denies them. Signed floor step gates by magnitude
+        # (engine abs); option/count/headroom claims outside
+        # their physical ranges fail closed at load.
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(good_geometry(floor_step=-1000)))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertIn("G-FLOOR-STEP",
+                      [d["rule"] for d in seam.denials])
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(good_geometry(floor_step=-24)))
+        self.assertEqual(
+            seam_between(seams, "E1:E1M1", "E1:E1M2").bucket,
+            "GREEN")
+        for over in ({"portal_width": -10000, "y_overlap": 8},
+                     {"portal_width": 63},
+                     {"portal_width": 65},
+                     {"portal_width": 258},
+                     {"min_stub": -10000, "y_overlap": 8},
+                     {"min_stub": 7},
+                     {"min_stub": 257},
+                     {"trigger_count": -1},
+                     {"trigger_assemblies": -5},
+                     {"trigger_assembly_segments": -1},
+                     {"airlock_front_min_headroom": -5,
+                      "airlock_proven": True, "clearance": 40},
+                     {"airlock_front_min_headroom": -1},
+                     {"airlock_trigger_min_unit_max_headroom":
+                      -1}):
+            with self.assertRaises(az.Fail, msg=over):
+                self.compile_with(
+                    self.green_census(good_geometry(**over)))
+        # Zero assemblies beside a recorded trigger line, or
+        # more assemblies than lines: inconsistent, RED/host,
+        # never GREEN and never airlock however claimed.
+        for over in ({"trigger_assemblies": 0},
+                     {"trigger_assemblies": 2},
+                     {"trigger_assemblies": 0,
+                      "airlock_proven": True,
+                      "trigger_east_edge_vertical_one_sided":
+                      False}):
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(good_geometry(**over)))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
+            self.assertIn("G-TRIGGER-ASSEMBLY",
+                          [d["rule"] for d in seam.denials])
+
     def test_unknown_map_or_seam_fails_closed(self):
         with self.assertRaises(az.Fail):
             self.compile_with({"maps": [{"id": "E9:E9M1",
@@ -812,6 +864,21 @@ class ManifestEmitTest(unittest.TestCase):
             index_path = os.path.join(out, "index.json")
             with open(index_path) as fh:
                 index = json.load(fh)
+            index["files"]["op-01.json"] = \
+                hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 1)
+            # R40 lane E4: nonsense negative pool minimum
+            # (only -1/-1 is the no-sector sentinel) also
+            # fails check however the bucket reads.
+            seam["airlock_trigger_min_unit_max_headroom"] = 128
+            seam["airlock_front_min_headroom"] = -5
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(op_path, "wb") as fh:
+                fh.write(data)
             index["files"]["op-01.json"] = \
                 hashlib.sha256(data).hexdigest()
             with open(index_path, "w") as fh:
