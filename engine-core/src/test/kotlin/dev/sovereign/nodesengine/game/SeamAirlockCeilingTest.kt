@@ -25,9 +25,13 @@ import org.junit.jupiter.api.Test
  * reachability is proven per trigger unit: one standable
  * segment front per chosen assembly, and every sector-11
  * trigger sector standable (R34/R35 gates preserved).
- * A unit with every sector below 56 (the final-4 shape,
- * 48..55) denies to host-driven fallback -- never
- * GREEN/GRAFTED, airlock NOT GRAFTED when it synthesizes.
+ * A unit with every sector below 56 (the final-4 shape:
+ * pool minima below 56, not a 48..55 band) denies to
+ * host-driven fallback -- never GREEN/GRAFTED, airlock
+ * NOT GRAFTED when it synthesizes. Dynamic-sector motion
+ * (door/lift/locked-door shapes below) is unproven and
+ * denies the same way: no mover claim manufactures
+ * trigger reachability (R39 spec, AUTO-STITCH.md).
  */
 class SeamAirlockCeilingTest {
 
@@ -50,6 +54,11 @@ class SeamAirlockCeilingTest {
     private fun segmentedRoom(
         name: String,
         fronts: List<Int>,
+        // Optional dynamic-mover claim: an extra line
+        // fronting [tall], backing onto [low48], carrying
+        // this (special, tag); tagged claims also tag the
+        // low sectors so the mover would target them.
+        mover: Pair<Int, Int>? = null,
     ): MapData {
         val w = 1024
         val h = 768
@@ -60,8 +69,10 @@ class SeamAirlockCeilingTest {
         val sectors = listOf(
             Sector(0, 128, "FLOOR", "CEIL", 192, 0, 7),
             Sector(0, 128, "FLOOR", "CEIL", 160, 9, 0),
-            Sector(0, 48, "LOWFLOOR", "LOWCEIL", 144, 0, 0),
-            Sector(0, 55, "FLOOR", "CEIL", 144, 0, 0),
+            Sector(0, 48, "LOWFLOOR", "LOWCEIL", 144, 0,
+                mover?.second ?: 0),
+            Sector(0, 55, "FLOOR", "CEIL", 144, 0,
+                mover?.second ?: 0),
             Sector(0, 128, "FLOOR", "CEIL", 128, 0, 0),
             Sector(0, 56, "FLOOR", "CEIL", 144, 0, 0),
             Sector(32_712, 32_760, "FLOOR", "CEIL", 144, 0, 0),
@@ -75,6 +86,13 @@ class SeamAirlockCeilingTest {
                 Sidedef(0, 0, "-", "-", "WALL", front),
                 Sidedef(0, 0, "-", "-", "WALL", back),
             )
+        } + if (mover == null) {
+            emptyList()
+        } else {
+            listOf(
+                Sidedef(0, 0, "-", "-", "WALL", tall),
+                Sidedef(0, 0, "-", "-", "WALL", low48),
+            )
         }
         val linedefs = listOf(
             Linedef(0, 1, 1, 0, 5, 0, -1),
@@ -84,7 +102,18 @@ class SeamAirlockCeilingTest {
             Linedef(5, 4, 5, 11, 0, 5, 6),
             Linedef(4, 3, 5, 11, 0, 7, 8),
             Linedef(3, 0, 1, 0, 0, 2, -1),
-        )
+        ) + if (mover == null) {
+            emptyList()
+        } else {
+            // Mover line across the room interior: front
+            // tall, back the low48 trigger-front sector.
+            listOf(
+                Linedef(
+                    0, 4, 5, mover.first, mover.second,
+                    sidedefs.size - 2, sidedefs.size - 1,
+                ),
+            )
+        }
         val segs = linedefs.indices.map { i ->
             Seg(linedefs[i].v1, linedefs[i].v2, 0, i, 0, 0)
         }
@@ -432,5 +461,53 @@ class SeamAirlockCeilingTest {
             128,
             plain.baked.map.sectors[corridor.sectorIndex].ceilingHeight,
         )
+    }
+
+    @Test
+    fun `dynamic mover shapes deny host fallback unproven`() {
+        // R39: a low trigger unit fronting a sector a mover
+        // could raise/lower to standable at trigger time is
+        // NOT proof. Manual door (special 1, back sector
+        // low48, tall neighbours would open it past 56),
+        // locked door (special 26, key gating unproven),
+        // and tagged SR lift (special 62, tag 77 on both
+        // low sectors) all deny whole: activation
+        // reachability, competing movers, neighbour
+        // dynamics, and latch/timing are not lump-proven
+        // here, so the seam stays host-driven fallback,
+        // never GREEN/GRAFTED, no airlock synthesized.
+        for (mover in listOf(1 to 0, 26 to 0, 62 to 77)) {
+            val s = session(
+                maps(
+                    segmentedRoom(
+                        "E1M1", listOf(low48, low55, low48),
+                        mover = mover,
+                    ),
+                    segmentedRoom(
+                        "E1M2", listOf(low55, low48, low55),
+                        mover = mover,
+                    ),
+                ),
+            )
+            assertEquals(
+                SeamCrossing.HOST_DRIVEN_FALLBACK,
+                s.outcome("SEAM:E1M1>E1M2"),
+                "mover $mover: ${s.denialReasons}",
+            )
+            assertTrue(
+                s.corridors.none {
+                    it.seamId == "SEAM:E1M1>E1M2"
+                },
+                "mover $mover synthesized a corridor",
+            )
+            assertTrue(
+                s.denialReasons.any {
+                    it.contains("airlock headroom") &&
+                        it.contains("never trigger reachability") &&
+                        it.contains("never GREEN/GRAFTED")
+                },
+                "mover $mover: ${s.denialReasons}",
+            )
+        }
     }
 }

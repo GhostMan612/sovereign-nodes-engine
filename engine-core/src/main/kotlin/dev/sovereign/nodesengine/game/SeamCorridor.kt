@@ -110,8 +110,14 @@ import dev.sovereign.nodesengine.wad.Vertex
  * still unproven), no standable trigger point is proven
  * for that exit: a synthesized
  * ceiling cannot manufacture reachability, dynamic-sector
- * motion is not lump-proven here, and the seam stays
- * HOST_DRIVEN_FALLBACK, never GREEN/GRAFTED.
+ * motion is not lump-proven here (R39 proof bound in
+ * docs/phase01/AUTO-STITCH.md: mover inventory, no
+ * competing mover, activation reachability, standable
+ * window, entry path -- none discharged by current lump
+ * facts, so door/lift shapes deny like any all-low
+ * unit), and the seam stays HOST_DRIVEN_FALLBACK, never
+ * GREEN/GRAFTED; a proven conversion would airlock at
+ * best, labelled NOT GRAFTED.
  * The gates are the point:
  * a real authored exit is often a switch line, a non-vertical
  * wall, a wall not on the shelf edge, or a line the node builder

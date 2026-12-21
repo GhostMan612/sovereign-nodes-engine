@@ -507,8 +507,9 @@ class CensusAuditTest(unittest.TestCase):
         # synthesized void ceiling covers a low inheritance
         # sector); graft stays strict (pool min >= 56,
         # G-FRONT-HEADROOM). A unit with every sector
-        # 48..55 (final-4 shape) is RED/host however
-        # airlock_proven claims; absent evidence is missing
+        # below 56 (final-4 shape; minima below 56, not a
+        # 48..55 band) is RED/host however airlock_proven
+        # claims; absent evidence is missing
         # geometry, never assumed.
         cases = [
             # (min, max, bucket)
@@ -595,9 +596,18 @@ class CensusAuditTest(unittest.TestCase):
             airlock_front_min_headroom=48,
             airlock_trigger_min_unit_max_headroom=55,
             airlock_proven=True)
-        geom["dynamic_sector_reachability_proven"] = True
-        with self.assertRaises(az.Fail):
-            self.compile_with(self.green_census(geom))
+        # Any spelling/value of a dynamic claim is an
+        # unknown field: boolean, height, or string never
+        # converts a sub-56 unit (R39 spec-only bound).
+        for field, value in (
+                ("dynamic_sector_reachability_proven", True),
+                ("dynamic_sector_reachability_proven", 56),
+                ("dynamic_headroom_at_trigger", 128),
+                ("mover_proven", "door")):
+            claimed = dict(geom)
+            claimed[field] = value
+            with self.assertRaises(az.Fail, msg=(field, value)):
+                self.compile_with(self.green_census(claimed))
 
     def test_red_decomposition_partitions_structural_mainline(self):
         # R37: default census RED is exactly the 113

@@ -139,25 +139,62 @@ transcription of any external Ops document.
   only) fails closed to YELLOW/host on the missing unit
   value — do not re-census with the old producer.
   **Dynamic-sector reachability: spec only, not
-  implemented, no boolean accepted.** The final-4 unit
-  min-of-max measured < 56 on all four (R38 census
-  above), so conversion would need
-  lump-proven
-  evidence that at trigger time some pool sector reaches
-  headroom ≥ 56 and the player can stand there: per pool
-  sector, its tag and every mover special targeting it
-  (door/lift/crusher/floor/ceiling), the mover's own
-  trigger reachability and gating (keys/switches), the
-  resulting floor/ceiling at the trigger state, whether
-  that state latches or times out, kind-specific stand
-  point (switch press / walk-over crossing / gun LOS /
-  sector-11 occupancy at health < 11), and a sector-graph
-  path from source entry that does not over-approximate
-  locked/one-way/damaging sectors. A census boolean
-  claiming this is an unknown field in schema /8 and
-  fails closed; authored-map completability alone is an
-  assumption, not proof, and converting would also drop
-  the explicit host-driven shortcut for that seam.
+  implemented, no boolean accepted (R39 bound).** The
+  final-4 unit min-of-max measured < 56 on all four
+  (R38 census above; minima below 56, not a 48–55 band),
+  so conversion would need lump-proven evidence that at
+  trigger time some sector in every trigger unit reaches
+  headroom ≥ 56 standable, with authored sectors never
+  mutated by the proof, the result at best
+  YELLOW-AIRLOCK / VOID_AIRLOCK labelled NOT GRAFTED
+  (GREEN stays true-graft-only), and any gap denying to
+  RED/host. The proof bound — every obligation, fail
+  closed on any unknown — is:
+  (1) mover inventory: per pool sector, its tag and
+  every linedef special that can move its floor or
+  ceiling (manual/tagged door, lift, crusher, floor/
+  ceiling mover, generalized Boom forms, close-stay /
+  close-delay-open door kinds), resolved against the
+  engine registry, unknown specials denying;
+  (2) no competing mover: no other inventoried mover
+  can lower that headroom below 56 before or while the
+  trigger fires, and neighbour sectors the target
+  height derives from (door lowest-neighbour ceiling
+  − 4, lift neighbour floors) are themselves static or
+  proven under the same bound, acyclically;
+  (3) activation reachability: the player can reach and
+  fire the mover from a standable sector before the
+  exit trigger, with key/switch/one-way/repeatability
+  gating proven, not assumed from authored-map
+  completability;
+  (4) standable window: resulting floor/ceiling give
+  headroom ≥ 56 with a walkable step in, the state
+  latches or its wait/return timing provably covers
+  reaching the kind-specific trigger point (switch
+  press / walk-over crossing / gun LOS / sector-11
+  occupancy at health < 11) inside the host proximity
+  radius, and closing/crushing cannot trap or kill the
+  player in the pool sector;
+  (5) entry path: a sector-graph path from source entry
+  to the activation and trigger points that does not
+  over-approximate locked, one-way, or damaging
+  sectors.
+  Not implemented because none of (1)–(5) is discharged
+  by the lump facts the bake/census currently carry:
+  the final-4 geometry is aggregate-only in git (no
+  per-sector mover inventory), activation and entry
+  reachability are not modelled, and a Kotlin-only
+  conversion would diverge from the census mirror — a
+  future implementation must land engine proof,
+  outside-git producer facts, and a schema bump
+  together, then re-census before any k > 0 claim.
+  Until then a census field claiming dynamic
+  reachability (any spelling/value) is unknown in
+  schema /8 and fails closed, and synthetic door /
+  locked-door / tagged-lift shapes deny host fallback
+  in `SeamAirlockCeilingTest`; converting would also
+  drop the explicit host-driven shortcut for that seam,
+  which is Glenn's design call, not a proof consequence.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`) without a
