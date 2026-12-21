@@ -271,14 +271,20 @@ class SeamStatusSurfaceTest {
             }
         }
         assertTrue(drawn > 0, "strip drew nothing")
-        // A fourth line is dropped whole, never wrapped upward.
+        // Lines past the cap are outside the bounded window,
+        // never wrapped upward (R37 lane02: they are reached
+        // by scrolling, not dropped -- see
+        // SeamReadoutScrollTest). Window text is identical;
+        // only the scrollbar thumb size differs by total.
         val three = FrameBuffer().also {
             Screens.drawSeamStatus(it, lines + lines)
         }
         val four = FrameBuffer().also {
             Screens.drawSeamStatus(it, lines + lines + lines)
         }
-        assertEquals(three.sha256(), four.sha256())
+        for (y in 0 until 200) for (x in 0 until 313) {
+            assertEquals(three[x, y], four[x, y], "pixel at $x,$y")
+        }
         // Empty draws nothing (caller passes the single-map line).
         val empty = FrameBuffer().also { Screens.drawSeamStatus(it, emptyList()) }
         assertEquals(FrameBuffer().sha256(), empty.sha256())
@@ -374,8 +380,10 @@ class SeamStatusSurfaceTest {
         // (actual denial reasons), not counts only (R27 lane B).
         assertTrue("val seamDetailLines" in host)
         assertTrue("SeamHost.detailLines(seamHosts.values)" in host)
-        assertTrue("Screens.drawSeamStatus(it, seamDetailLines)" in host)
-        assertTrue("overlay, seamDetailLines" in host)
+        // R37 lane02: strips render the shared scroll offset.
+        assertTrue("it, seamLines" in host)
+        assertTrue("overlay, seamLines" in host)
+        assertTrue("scrollOffset = seamReadout.clamp(" in host)
         assertTrue("host.seamDetailLines" in main)
     }
 

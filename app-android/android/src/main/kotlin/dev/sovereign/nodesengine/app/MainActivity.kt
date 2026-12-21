@@ -17,6 +17,7 @@ import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,11 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -51,6 +56,8 @@ import dev.sovereign.nodesengine.game.DemoSettings
 import dev.sovereign.nodesengine.game.FrontDoorConfig
 import dev.sovereign.nodesengine.game.GamePhase
 import dev.sovereign.nodesengine.game.MenuAction
+import dev.sovereign.nodesengine.game.SeamReadoutDrag
+import dev.sovereign.nodesengine.game.SeamReadoutScroll
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CoroutineScope
@@ -394,6 +401,14 @@ class InputState {
                     host.onMenuAction(MenuAction.CONFIRM)
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B ->
                     host.onMenuAction(MenuAction.BACK)
+                // R37 lane02: page the scrollable seam readout.
+                // PgUp/PgDn (keyboard) and L1/R1 (gamepad) were
+                // unmapped (fell through to ANY_KEY); DPAD stays
+                // menu cursor, R2 stays fire.
+                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_BUTTON_L1 ->
+                    host.pageSeamReadout(-1)
+                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_BUTTON_R1 ->
+                    host.pageSeamReadout(1)
                 KeyEvent.KEYCODE_F5 -> host.quickSave()
                 KeyEvent.KEYCODE_F9 -> host.quickLoad()
                 else -> host.onMenuAction(MenuAction.ANY_KEY)
@@ -446,17 +461,39 @@ fun DemoScreen(host: EngineHost, input: InputState) {
     var mode by remember { mutableStateOf(host.displaySettings.mode) }
     // R22 lane02: seam GRAFTED/fallback readout, polled like
     // tier/mode (plain host state, not snapshot state).
-    var seamStatus by remember {
-        mutableStateOf(host.seamDetailLines.joinToString("\n"))
+    // R37 lane02: scrollable bounded window over the full
+    // detail lines (Glenn, 21 Dec 2026: the unbounded readout
+    // covered title/pause -- "fine as it is, just needs to be
+    // scrollable"; no line shortened or removed). seamOffset
+    // mirrors the host's shared SeamReadoutScroll offset so
+    // touch drag here, PgUp/PgDn / L1/R1 paging, and the
+    // menu/pause framebuffer strips stay in step.
+    var seamLines by remember { mutableStateOf(host.seamDetailLines) }
+    var seamOffset by remember {
+        mutableIntStateOf(host.seamReadout.offset)
     }
     LaunchedEffect(host) {
         while (true) {
             phase = host.shell.phase
             mode = host.displaySettings.mode
-            seamStatus = host.seamDetailLines.joinToString("\n")
+            seamLines = host.seamDetailLines
+            seamOffset = host.seamReadout.clamp(seamLines.size)
             delay(250)
         }
     }
+    val density = LocalDensity.current
+    val seamDrag = remember(density) {
+        SeamReadoutDrag(with(density) { 14.dp.toPx() })
+    }
+    val seamWindow = seamLines.drop(
+        seamOffset.coerceIn(
+            0,
+            maxOf(0, seamLines.size - SeamReadoutScroll.VIEWPORT_LINES),
+        ),
+    ).take(SeamReadoutScroll.VIEWPORT_LINES)
+    val seamIndicator = SeamReadoutScroll.indicatorText(
+        seamOffset, seamLines.size,
+    )
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { ctx -> EngineSurfaceView(ctx, host, input) },
@@ -481,13 +518,56 @@ fun DemoScreen(host: EngineHost, input: InputState) {
         // R22 lane02 debug HUD: per-cluster seam mode readable
         // on device (GRAFTED vs host-driven fallback), same
         // translucent overlay treatment as tier/mode.
-        Text(
-            seamStatus,
-            color = Color.White.copy(alpha = 0.55f),
-            modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+        // R37 lane02: bounded viewport (at most VIEWPORT_LINES
+        // lines + indicator row, width-capped) instead of the
+        // full readout covering title/pause; vertical drag
+        // scrolls it (menu phases only, so the gameplay pads
+        // keep the whole screen while playing). Every detail
+        // line stays reachable verbatim by scrolling.
+        Column(
+            Modifier.align(Alignment.TopStart).padding(6.dp)
+                .widthIn(max = 680.dp)
                 .background(Color.Black.copy(alpha = 0.35f))
+                .pointerInput(host, phase) {
+                    if (phase != GamePhase.PLAYING &&
+                        phase != GamePhase.AUTOMAP) {
+                        detectVerticalDragGestures(
+                            onDragEnd = { seamDrag.reset() },
+                            onDragCancel = { seamDrag.reset() },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            val delta = seamDrag.onDrag(dragAmount)
+                            if (delta != 0) {
+                                seamOffset =
+                                    host.scrollSeamReadout(delta)
+                            }
+                        }
+                    }
+                }
                 .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+        ) {
+            for (line in seamWindow) {
+                Text(
+                    line,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            if (seamIndicator != null) {
+                Text(
+                    "\u25B2\u25BC $seamIndicator" +
+                        "  DRAG / PGUP PGDN / L1 R1",
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
         Text(
             "tier=${host.deviceTier} mode=$mode",
             color = Color.White.copy(alpha = 0.55f),

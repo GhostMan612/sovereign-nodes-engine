@@ -49,6 +49,7 @@ import dev.sovereign.nodesengine.game.SeamHostMode
 import dev.sovereign.nodesengine.game.SeamHostPrepareResult
 import dev.sovereign.nodesengine.game.SeamHostSession
 import dev.sovereign.nodesengine.game.SeamPhase
+import dev.sovereign.nodesengine.game.SeamReadoutScroll
 import dev.sovereign.nodesengine.game.StitchBake
 import dev.sovereign.nodesengine.game.StitchClusterSpec
 import dev.sovereign.nodesengine.game.VirtualSeamTransit
@@ -152,6 +153,28 @@ class EngineHost(
      *  render -- counts alone (REASONS=2) are not actionable. */
     val seamDetailLines: List<String>
         get() = SeamHost.detailLines(seamHosts.values)
+
+    /** R37 lane02: shared scroll offset over [seamDetailLines]
+     *  (Glenn, 21 Dec 2026: readout covered title/pause --
+     *  "fine as it is, just needs to be scrollable"; every
+     *  line is preserved verbatim, surfaces render bounded
+     *  windows). Touch drag on the overlay, keyboard
+     *  PgUp/PgDn, and gamepad L1/R1 all move this one offset,
+     *  so the overlay and the menu/pause strips stay in step.
+     *  Cosmetic only: no playsim/save state. */
+    val seamReadout = SeamReadoutScroll()
+
+    /** Scroll the readout by [deltaLines] (touch drag),
+     *  clamped to the current detail lines; returns the new
+     *  offset for immediate overlay feedback. */
+    fun scrollSeamReadout(deltaLines: Int): Int =
+        seamReadout.scrollBy(deltaLines, seamDetailLines.size)
+
+    /** Page the readout by whole viewports (keyboard
+     *  PgUp/PgDn, gamepad L1/R1), clamped like
+     *  [scrollSeamReadout]. */
+    fun pageSeamReadout(pages: Int): Int =
+        seamReadout.pageBy(pages, seamDetailLines.size)
 
     /** Log every prepared cluster's mode + evidence (corridor
      *  seam ids / graft denial reasons verbatim). Logging must
@@ -1325,7 +1348,10 @@ class EngineHost(
             }
             GamePhase.MAIN_MENU -> screen {
                 Screens.drawMenu(it, if (isDemo) "ULTRADOOM" else "SOVEREIGN NODES", shell.mainMenuItems, shell.menuCursor)
-                Screens.drawSeamStatus(it, seamDetailLines)
+                val seamLines = seamDetailLines
+                Screens.drawSeamStatus(
+                    it, seamLines,
+                    scrollOffset = seamReadout.clamp(seamLines.size))
             }
             GamePhase.LOAD_MENU -> screen {
                 Screens.drawMenu(it, "LOAD GAME", shell.slotLabels, shell.menuCursor)
@@ -1423,9 +1449,12 @@ class EngineHost(
                                 // Pause menu is 4 rows (ends
                                 // y=112): taller strip, actual
                                 // denial reasons, not counts.
+                                val seamLines = seamDetailLines
                                 Screens.drawSeamStatus(
-                                    overlay, seamDetailLines,
-                                    maxLines = 9, topY = 134)
+                                    overlay, seamLines,
+                                    maxLines = 9, topY = 134,
+                                    scrollOffset = seamReadout.clamp(
+                                        seamLines.size))
                                 val rect = Presentation.layout(
                                     frame.width, frame.height, 320, 200,
                                     displaySettings.copy(

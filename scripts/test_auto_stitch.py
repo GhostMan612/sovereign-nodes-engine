@@ -27,6 +27,7 @@ def good_geometry(**over):
         "void_gap": 512,
         "entry_sector_resolved": True,
         "sector_exit_triggers": 0,
+        "airlock_front_min_headroom": 128,
     }
     geom.update(over)
     return geom
@@ -498,6 +499,92 @@ class CensusAuditTest(unittest.TestCase):
         self.assertEqual(denial["evidence"]["missing_fields"],
                          ["sector_exit_triggers"])
 
+    def test_airlock_front_headroom_evidence_fails_closed(self):
+        # R37 schema /7: the remaining official mainline RED
+        # group is front headroom 48..55 (< player height
+        # 56). The evidenced minimum binds however
+        # airlock_proven claims; 56 exactly airlocks; absent
+        # evidence is missing geometry, never assumed.
+        for headroom, bucket in ((48, "RED"), (55, "RED"),
+                                 (-1, "RED"),
+                                 (56, "YELLOW-AIRLOCK")):
+            geom = good_geometry(
+                trigger_east_edge_vertical_one_sided=False,
+                airlock_proven=True,
+                airlock_front_min_headroom=headroom)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, bucket, headroom)
+            self.assertEqual(seam.airlock_front_min_headroom,
+                             headroom)
+            rules = [d["rule"] for d in seam.denials]
+            if headroom < 56:
+                self.assertEqual(seam.fallback_mode, "host")
+                self.assertIn("A-AIRLOCK-HEADROOM", rules)
+                denial = next(
+                    d for d in seam.denials
+                    if d["rule"] == "A-AIRLOCK-HEADROOM")
+                self.assertEqual(
+                    denial["evidence"]
+                    ["airlock_front_min_headroom"], headroom)
+            else:
+                self.assertEqual(seam.fallback_mode, "airlock")
+                self.assertNotIn("A-AIRLOCK-HEADROOM", rules)
+        # Sub-56 headroom also denies an otherwise GREEN
+        # graft claim (never GREEN/GRAFTED at this headroom).
+        geom = good_geometry(airlock_front_min_headroom=55)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        # Absent evidence: YELLOW/host even if airlock claimed.
+        geom = good_geometry(airlock_proven=True)
+        del geom["airlock_front_min_headroom"]
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW")
+        self.assertEqual(seam.fallback_mode, "host")
+        denial = next(d for d in seam.denials
+                      if d["rule"] == "A-GEOMETRY-UNVERIFIED")
+        self.assertEqual(denial["evidence"]["missing_fields"],
+                         ["airlock_front_min_headroom"])
+
+    def test_red_decomposition_partitions_structural_mainline(self):
+        # R37: default census RED is exactly the 113
+        # structural seams; a synthetic sub-56 mainline seam
+        # lands in mainline under its exact rule, and the
+        # classes partition RED (113 + 1, disjoint).
+        docs, denial_doc = az.manifests()
+        decomp = denial_doc["red_decomposition"]
+        self.assertEqual(decomp["structural"]["seams"], 113)
+        self.assertEqual(decomp["mainline"]["seams"], 0)
+        self.assertEqual(decomp["mainline"]["rules"], [])
+        path = census_file(self, self.green_census(
+            good_geometry(
+                trigger_east_edge_vertical_one_sided=False,
+                airlock_proven=True,
+                airlock_front_min_headroom=52)))
+        docs, denial_doc = az.manifests(path)
+        decomp = denial_doc["red_decomposition"]
+        self.assertEqual(decomp["structural"]["seams"], 113)
+        self.assertEqual(decomp["mainline"]["seams"], 1)
+        self.assertEqual(
+            decomp["structural"]["seams"]
+            + decomp["mainline"]["seams"],
+            denial_doc["totals"]["seam_buckets"]["RED"])
+        mainline_rules = {g["rule"]: g
+                          for g in decomp["mainline"]["rules"]}
+        self.assertEqual(
+            mainline_rules["A-AIRLOCK-HEADROOM"]["seams"],
+            ["SEAM:E1:E1M1>E1:E1M2"])
+        structural_ids = set()
+        for g in decomp["structural"]["rules"]:
+            structural_ids.update(g["seams"])
+        self.assertNotIn("SEAM:E1:E1M1>E1:E1M2", structural_ids)
+        self.assertEqual(len(structural_ids), 113)
+
     def test_unknown_grouping_value_fails_closed(self):
         geom = good_geometry(trigger_assembly_grouping="nearest")
         with self.assertRaises(az.Fail):
@@ -617,6 +704,9 @@ class ManifestEmitTest(unittest.TestCase):
             for g in report["red_groups"]:
                 red_ids.update(g["seams"])
             self.assertEqual(len(red_ids), 113)
+            decomp = report["red_decomposition"]
+            self.assertEqual(decomp["structural"]["seams"], 113)
+            self.assertEqual(decomp["mainline"]["seams"], 0)
 
     def test_check_rejects_tampered_manifest(self):
         with tempfile.TemporaryDirectory() as td:

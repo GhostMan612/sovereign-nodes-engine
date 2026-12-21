@@ -3,8 +3,9 @@
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
 into 30 Operation manifests with GREEN / YELLOW /
-YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/6, R36:
-sector-special-11 triggers; /5 R34 unified-all grouping)
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/7, R37: airlock front-headroom
+evidence + RED decomposition; /6 R36 sector-special-11
+triggers; /5 R34 unified-all grouping)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
 nothing, and claims no graft acceptance. Demo-sync stays parked
@@ -90,6 +91,30 @@ transcription of any external Ops document.
   64) in its airlock proof and gates sector-trigger sectors
   like assembly fronts (headroom ≥ 56, sidedef present,
   non-secret entry).
+- **Airlock front-headroom evidence (R37)** —
+  `geometry.airlock_front_min_headroom` (required; absent
+  is missing geometry, never assumed) is the minimum
+  ceiling-floor over every chosen-assembly front sector
+  and every sector-special-11 trigger sector (-1 when no
+  such sector resolves). The synthesized airlock sector
+  inherits the trigger front floor/ceiling exactly and
+  `SeamCorridor.planAirlock` gates every front/trigger
+  sector at `minClearance` 56 (= player height), so a
+  minimum below 56 denies the airlock with the exact rule
+  `A-AIRLOCK-HEADROOM` however `airlock_proven` claims --
+  RED/host, GREEN stays true-graft-only. Seam records echo
+  the minimum; `check` rejects a GREEN/YELLOW-AIRLOCK seam
+  carrying a sub-56 (or missing) minimum. Official census
+  R36 (schema /6): RED 117 = 113 structural + 4 mainline,
+  all four front-headroom 48-55; schema /7 forecast is
+  unchanged (GREEN 0/YELLOW-AIRLOCK 111/RED 117) once the
+  outside-git producer emits the minimum -- the 111 proven
+  airlocks pass >=56 by the producer's own gate, the 4
+  stay RED under the named rule instead of an unlabelled
+  boolean. No conversion is claimed: converting the 4
+  would need a synthesized airlock ceiling or a
+  dynamic-sector reachability proof, neither of which the
+  census evidences.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`) without a
@@ -116,13 +141,19 @@ python3 scripts/auto_stitch.py check --out <dir>
 Output is deterministic (no timestamps): `op-01.json` …
 `op-30.json`, `index.json` (totals + sha256 of every other file),
 `denial-report.json` and `denial-report.md` (denials grouped by
-rule, plus R31 `red_groups`: RED seams by denial rule with
-sole-rule counts, overlap explicit). `check` re-verifies hashes,
+rule, R31 `red_groups`: RED seams by denial rule with
+sole-rule counts, overlap explicit, and R37
+`red_decomposition`: RED partitioned into structural
+(hard break / Operation boundary -- never converts) vs
+mainline (the only convertible pool), each grouped by
+denial rule with sole-rule counts; the classes sum to the
+RED total). `check` re-verifies hashes,
 196 unique maps, 30 Operations, that every
 YELLOW/YELLOW-AIRLOCK/RED seam has a rule + reason (GREEN
 requires `fallback_mode: graft`, YELLOW-AIRLOCK requires
-`fallback_mode: airlock`), and that `red_groups` matches the
-manifests' RED seams.
+`fallback_mode: airlock`), that `red_groups` matches the
+manifests' RED seams, and that `red_decomposition`
+partitions them exactly.
 
 ## Census input (real-pack opt-in, outside git)
 
@@ -137,7 +168,8 @@ manifests' RED seams.
                "floor_step": 8, "clearance": 128,
                "portal_secret": false, "seg_unsplit": true,
                "void_gap": 512, "entry_sector_resolved": true,
-               "sector_exit_triggers": 0}}]
+               "sector_exit_triggers": 0,
+               "airlock_front_min_headroom": 128}}]
 }
 ```
 

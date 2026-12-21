@@ -677,9 +677,22 @@ object Screens {
      * graft denial reasons -- in the bottom margin of a 320x200
      * menu frame, so GRAFTED vs host-driven fallback and WHY
      * are readable on device instead of inferred from behaviour
-     * or a bare reason count. Cosmetic only; lines beyond
-     * [maxLines] are dropped whole, never wrapped over menu
-     * rows, and drawing stops at the frame bottom regardless.
+     * or a bare reason count. Cosmetic only; drawing stops at
+     * the frame bottom regardless.
+     *
+     * Scrollable since R37 lane02 (Glenn, 21 Dec 2026: the
+     * readout covered title/pause; "fine as it is, just needs
+     * to be scrollable" -- no line shortened or removed):
+     * the strip is a bounded window of [maxLines] lines
+     * starting at [scrollOffset] (the shared
+     * [SeamReadoutScroll] offset), clamped so the window never
+     * runs past the last line and never wraps over menu rows.
+     * Lines outside the window are one scroll step away, not
+     * dropped. When the readout overflows the strip, a
+     * scrollbar track/thumb at the right edge (x=315, clear of
+     * the 76-char text ending at x=312) shows window position;
+     * no indicator is drawn when everything fits.
+     *
      * Defaults fit the 7-row main menu (last row y=160): three
      * lines from y=178. The 4-row pause menu passes a taller
      * strip (more lines, higher top) from the host.
@@ -689,11 +702,32 @@ object Screens {
         lines: List<String>,
         maxLines: Int = 3,
         topY: Int = 178,
+        scrollOffset: Int = 0,
     ) {
-        lines.take(maxLines.coerceAtLeast(0)).forEachIndexed { i, line ->
+        val cap = maxLines.coerceAtLeast(0)
+        if (cap == 0 || lines.isEmpty()) return
+        val start = scrollOffset.coerceIn(
+            0, maxOf(0, lines.size - cap),
+        )
+        lines.drop(start).take(cap).forEachIndexed { i, line ->
             val y = topY + i * 7
             if (y + 5 <= 200) {
                 Hud.drawText(fb, 8, y, line.take(76), Hud.DIM)
+            }
+        }
+        if (lines.size > cap) {
+            // Scrollbar: DIM track, YELLOW thumb sized/placed
+            // by the visible fraction, inside the strip band.
+            val trackH = cap * 7 - 2
+            if (trackH > 0 && topY + trackH <= 200) {
+                Hud.fillRect(fb, 315, topY, 2, trackH, Hud.DIM)
+                val thumbH = maxOf(
+                    4, trackH * cap / lines.size,
+                ).coerceAtMost(trackH)
+                val range = lines.size - cap
+                val thumbY = topY +
+                    (trackH - thumbH) * start / range
+                Hud.fillRect(fb, 315, thumbY, 2, thumbH, Hud.YELLOW)
             }
         }
     }

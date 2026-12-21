@@ -62,6 +62,16 @@ SeamCorridor.planSeam gates):
   the graft, so GREEN stays true-graft-only (exactly one chosen
   segment). Distinct assemblies without an explicit choice can
   neither graft nor airlock, whatever airlock_proven claims.
+  Airlock front headroom evidence (R37 schema /7):
+  geometry.airlock_front_min_headroom (required) is the
+  minimum ceiling-floor over every chosen-assembly front
+  sector and every sector-special-11 trigger sector (-1
+  when no such sector resolves). The airlock sector
+  inherits the trigger front floor/ceiling exactly, so a
+  minimum below MIN_CLEARANCE (56 = player height) can
+  never airlock however airlock_proven claims: exact rule
+  A-AIRLOCK-HEADROOM, RED/host, GREEN true-graft-only.
+  Absent evidence is missing geometry, never assumed.
   Sector-special-11 triggers (R36 schema /6, mirroring R35):
   geometry.sector_exit_triggers (required) counts authored
   damaging-exit sectors (special 11) in the source map. Any
@@ -98,7 +108,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/6"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/7"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 65_535      # ClusterPlan measured cap (R36:
                                    # u16 linedef-index ceiling, bake
@@ -208,6 +218,10 @@ GEOMETRY_FIELDS = {
     # GEOMETRY_REQUIRED): count of authored damaging-exit
     # sectors in the source map.
     "sector_exit_triggers",
+    # R37 airlock headroom evidence (required, see
+    # GEOMETRY_REQUIRED): minimum front/trigger-sector
+    # ceiling-floor; -1 = no such sector resolves.
+    "airlock_front_min_headroom",
 }
 ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
                       "closed-perimeter", "contiguous-chain",
@@ -217,6 +231,7 @@ GEOMETRY_REQUIRED = [
     "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
     "portal_secret", "seg_unsplit", "void_gap",
     "entry_sector_resolved", "sector_exit_triggers",
+    "airlock_front_min_headroom",
 ]
 
 
@@ -440,6 +455,7 @@ class Seam:
         self.assembly_grouping = None
         self.assembly_segments = None
         self.sector_exit_triggers = None
+        self.airlock_front_min_headroom = None
 
     @property
     def id(self):
@@ -677,6 +693,26 @@ def audit_geometry(seam, geom):
           "corridor headroom %d < minClearance %d"
           % (geom["clearance"], MIN_CLEARANCE),
           {"clearance": geom["clearance"]})
+    # R37: exact airlock denial rule for the remaining
+    # mainline RED group. planAirlock gates every assembly
+    # front / sector-trigger sector at minClearance and the
+    # synthesized airlock sector inherits the front
+    # floor/ceiling, so a sub-56 minimum traps the player:
+    # the boolean airlock_proven claim cannot override the
+    # evidenced minimum, and the denial is named, not
+    # inferred from graft G-* rules.
+    front_headroom = geom["airlock_front_min_headroom"]
+    seam.airlock_front_min_headroom = front_headroom
+    headroom_ok = front_headroom >= MIN_CLEARANCE
+    check("A-AIRLOCK-HEADROOM", headroom_ok,
+          "minimum trigger front/trigger-sector headroom %d "
+          "< minClearance %d (player height); the void "
+          "airlock inherits the front floor/ceiling, so no "
+          "airlock can be proven at this headroom -- "
+          "host-driven fallback, never GREEN/GRAFTED"
+          % (front_headroom, MIN_CLEARANCE),
+          {"airlock_front_min_headroom": front_headroom,
+           "min_clearance": MIN_CLEARANCE})
     check("G-PORTAL-SECRET", not geom["portal_secret"],
           "portal sector is secret (special 9); never cut", {})
     check("G-SEG-SPLIT", geom["seg_unsplit"],
@@ -688,7 +724,7 @@ def audit_geometry(seam, geom):
     check("G-ENTRY-SECTOR", geom["entry_sector_resolved"],
           "destination entry point resolves to no sector", {})
     return ("fail" if failed else "pass"), \
-        count_ok and grouping_ok
+        count_ok and grouping_ok and headroom_ok
 
 
 def compile_all(census_path=None):
@@ -761,6 +797,8 @@ def compile_all(census_path=None):
         # Airlock needs the chosen-assembly proof too: distinct
         # assemblies with no choice (or no trigger line at all)
         # fall back host-driven however the census labels them.
+        # R37: count_ok also carries the evidenced front
+        # headroom minimum >= 56 (A-AIRLOCK-HEADROOM).
         airlock = bool(geom.get("airlock_proven")) and count_ok
         if geom_result == "pass" and not unverified \
                 and not score_fail:
@@ -845,6 +883,8 @@ def seam_record(seam, op_of):
         "trigger_assembly_grouping": seam.assembly_grouping,
         "trigger_assembly_segments": seam.assembly_segments,
         "sector_exit_triggers": seam.sector_exit_triggers,
+        "airlock_front_min_headroom":
+            seam.airlock_front_min_headroom,
         "denials": seam.denials,
     }
 
@@ -942,10 +982,46 @@ def manifests(census_path=None):
                 g["seams"].append(seam.id)
             if len(rules) == 1:
                 g["sole_rule_seams"] += 1
+    # R37: exact RED decomposition. Structural RED (hard
+    # break and/or Operation boundary) can never convert:
+    # never co-resident, never airlocked. Mainline RED is
+    # the only convertible pool, grouped by every denial
+    # rule it carries with sole-rule counts, so the exact
+    # remaining group (e.g. A-AIRLOCK-HEADROOM) is read off
+    # the report instead of inferred from bucket totals.
+    # The two classes partition RED: counts sum to the RED
+    # total and no seam appears in both.
+    def red_class(seam):
+        if seam.boundary or any(k in HARD_KIND_RULES
+                                for k in seam.kinds):
+            return "structural"
+        return "mainline"
+
+    decomposition = {}
+    for cls in ("structural", "mainline"):
+        members = [seam for seam in seam_list
+                   if seam.bucket == "RED"
+                   and red_class(seam) == cls]
+        rules = {}
+        for seam in members:
+            seam_rules = [d["rule"] for d in seam.denials]
+            for rule in seam_rules:
+                g = rules.setdefault(rule, {
+                    "rule": rule, "seams": [],
+                    "sole_rule_seams": 0})
+                if seam.id not in g["seams"]:
+                    g["seams"].append(seam.id)
+                if len(seam_rules) == 1:
+                    g["sole_rule_seams"] += 1
+        decomposition[cls] = {
+            "seams": len(members),
+            "rules": [rules[r] for r in sorted(rules)],
+        }
     denial_doc = {
         "schema": SCHEMA, "totals": totals,
         "groups": [groups[r] for r in sorted(groups)],
         "red_groups": [red_groups[r] for r in sorted(red_groups)],
+        "red_decomposition": decomposition,
     }
     docs["denial-report.json"] = denial_doc
     index = {
@@ -994,6 +1070,28 @@ def denial_markdown(denial_doc):
     for g in denial_doc.get("red_groups", []):
         lines.append("| %s | %d | %d |" % (
             g["rule"], len(g["seams"]), g["sole_rule_seams"]))
+    decomp = denial_doc.get("red_decomposition", {})
+    if decomp:
+        lines.extend([
+            "", "## RED decomposition (structural vs mainline)",
+            "",
+            "Structural RED (hard break / Operation boundary) "
+            "never converts; mainline RED is the only "
+            "convertible pool. Classes partition RED.", "",
+            "| Class | RED seams |", "|---|---:|",
+            "| structural | %d |" % decomp["structural"]["seams"],
+            "| mainline | %d |" % decomp["mainline"]["seams"],
+        ])
+        for cls in ("structural", "mainline"):
+            lines.extend([
+                "", "### %s RED by denial rule" % cls, "",
+                "| Rule | RED seams | Sole-rule RED |",
+                "|---|---:|---:|",
+            ])
+            for g in decomp[cls]["rules"]:
+                lines.append("| %s | %d | %d |" % (
+                    g["rule"], len(g["seams"]),
+                    g["sole_rule_seams"]))
     lines.append("")
     for g in denial_doc["groups"]:
         lines.append("## %s (%d)" % (g["rule"], g["count"]))
@@ -1055,6 +1153,8 @@ def cmd_check(args):
                 raise Fail("%s hash mismatch" % name)
     seen_maps, seam_count = [], 0
     red_by_rule = {}
+    red_classes = {"structural": {}, "mainline": {}}
+    red_class_counts = {"structural": 0, "mainline": 0}
     for summary in index["operations"]:
         with open(os.path.join(out, summary["file"]),
                   encoding="utf-8") as fh:
@@ -1081,6 +1181,17 @@ def cmd_check(args):
                 raise Fail("%s GREEN with a multi-segment trigger "
                            "assembly; GREEN is true-graft-only"
                            % seam["id"])
+            if seam["bucket"] in ("GREEN", "YELLOW-AIRLOCK") and (
+                    seam.get("airlock_front_min_headroom") is None
+                    or seam["airlock_front_min_headroom"]
+                    < MIN_CLEARANCE):
+                raise Fail("%s %s with airlock front headroom "
+                           "%s < %d; airlock inherits the front "
+                           "floor/ceiling, fail closed"
+                           % (seam["id"], seam["bucket"],
+                              seam.get(
+                                  "airlock_front_min_headroom"),
+                              MIN_CLEARANCE))
             if seam["bucket"] == "YELLOW-AIRLOCK" and \
                     seam.get("fallback_mode") != "airlock":
                 raise Fail("%s YELLOW-AIRLOCK without airlock "
@@ -1094,9 +1205,17 @@ def cmd_check(args):
                     raise Fail("%s denial missing rule/reason"
                                % seam["id"])
             if seam["bucket"] == "RED":
+                cls = ("structural"
+                       if seam.get("operation_boundary") or any(
+                           k in HARD_KIND_RULES
+                           for k in seam.get("kinds", []))
+                       else "mainline")
+                red_class_counts[cls] += 1
                 for rule in [d["rule"] for d in seam["denials"]]:
                     red_by_rule.setdefault(rule, set()).add(
                         seam["id"])
+                    red_classes[cls].setdefault(
+                        rule, set()).add(seam["id"])
     if len(seen_maps) != 196 or len(set(seen_maps)) != 196:
         raise Fail("manifests cover %d maps (%d unique), want 196"
                    % (len(seen_maps), len(set(seen_maps))))
@@ -1115,6 +1234,25 @@ def cmd_check(args):
     if reported != red_by_rule:
         raise Fail("denial-report red_groups do not match the "
                    "RED seams in the manifests")
+    # R37: red_decomposition must partition the manifests'
+    # RED seams exactly (structural + mainline, per rule).
+    decomp = denial_doc.get("red_decomposition")
+    if not isinstance(decomp, dict) or \
+            set(decomp) != {"structural", "mainline"}:
+        raise Fail("denial-report red_decomposition missing "
+                   "structural/mainline classes")
+    for cls in ("structural", "mainline"):
+        if decomp[cls].get("seams") != red_class_counts[cls]:
+            raise Fail("red_decomposition %s count %s != "
+                       "manifests %d"
+                       % (cls, decomp[cls].get("seams"),
+                          red_class_counts[cls]))
+        reported_cls = {g["rule"]: set(g["seams"])
+                        for g in decomp[cls].get("rules", [])}
+        if reported_cls != red_classes[cls]:
+            raise Fail("red_decomposition %s rules do not "
+                       "match the RED seams in the manifests"
+                       % cls)
     print(json.dumps({"check": "PASS", "maps": 196, "operations": 30,
                       "seams": seam_count}, sort_keys=True))
     return 0
