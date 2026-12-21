@@ -1,6 +1,8 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R30, base `c0002ab`, feat `d954d4b`, draft PR #11):** Glenn A unified contiguous/perimeter assemblies; Freedoom grafted 0/9 airlock **9/9** fallback 0/9; suite **761/761**, Python **142/142**, corpus 0/8 parked; official census GREEN 0/YELLOW-AIRLOCK 48/RED 180, smoke 174/1/21. Device UNTESTED R30 head.
+**Current state (R31 partial, base `451460e`, feat `d523405`, draft PR #11):** lane03 RED classifier only (lane01/02 flag-excluded untouched); CONTIGUOUS_CHAIN + common-front assemblies, auto-stitch/4 `red_groups`; suite **762/762** CI, Python **144/144**, corpus 0/8 parked; RED 180 = 113 structural + 67 mainline, official conversion UNVERIFIED. Device UNTESTED R31 head.
+
+**R30 (base `c0002ab`, feat `d954d4b`):** Glenn A unified contiguous/perimeter assemblies; Freedoom grafted 0/9 airlock **9/9** fallback 0/9; suite **761/761**, Python **142/142**; official census GREEN 0/YELLOW-AIRLOCK 48/RED 180, smoke 174/1/21.
 
 **R29 (base `9f27276`):**
 Lane01 geometry integrated under Glenn go-ahead despite

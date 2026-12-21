@@ -142,8 +142,8 @@ M12 Lane A (VM) verdict: PASS WITH CARRIED PARTIALS. Lane B
 acceptance) are not decided or claimed; no v1.0 tag. Verification:
 `docs/phase01/M12-VERIFICATION.md`.
 
-## Swarm rounds R1–R30 (18–20 Dec 2026) — current state
-Thirty swarm rounds on draft PR #11. R30 (base `c0002ab`, feat `d954d4b`, Glenn A grouping): unified contiguous/perimeter VOID_AIRLOCK assemblies, Freedoom grafted 0/9 airlock **9/9** fallback 0/9, suite **761/761**, Python **142/142**; official re-census 228 seams GREEN 0/YELLOW-AIRLOCK 48/RED 180 (Glenn-A forecast 96/132), official smoke 174/1/21 (RUST MAP13 XNOD fail, E2M2 tag-block bake-denied). R29 base `9f27276`
+## Swarm rounds R1–R31 (18–20 Dec 2026) — current state
+Thirty-one swarm rounds on draft PR #11. R31 partial (base `451460e`, feat `d523405`, lane03 only; lane01/02 flag-excluded untouched, flags `call_01a29612a67e7170819a070a5137891f`/`call_01a296127d3a746599866049cbc56cf2`): RED classifier CONTIGUOUS_CHAIN + common-front perimeter/collinear airlock assemblies, auto-stitch/4 `red_groups`, S-SCORE no longer pre-empts census-proven airlock; suite **762/762** CI, Python **144/144**; RED 180 = 113 structural + 67 mainline, official conversion UNVERIFIED until re-census. R30 (base `c0002ab`, feat `d954d4b`, Glenn A grouping): unified contiguous/perimeter VOID_AIRLOCK assemblies, Freedoom grafted 0/9 airlock **9/9** fallback 0/9, suite **761/761**, Python **142/142**; official re-census 228 seams GREEN 0/YELLOW-AIRLOCK 48/RED 180 (Glenn-A forecast 96/132), official smoke 174/1/21 (RUST MAP13 XNOD fail, E2M2 tag-block bake-denied). R29 base `9f27276`
 (R28 head, feat `d23d63b`, Glenn go-ahead despite flag
 `call_01a295955df876bb856f3983cafe9afc`) integrates lane01
 geometry: trigger assemblies (proof same special/kind +
