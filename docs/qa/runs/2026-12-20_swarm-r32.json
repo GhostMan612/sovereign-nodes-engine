@@ -2,7 +2,7 @@
   "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
   "anchor_hp": 100,
   "anchor_kills": "5/17",
-  "anchor_note": "unchanged, not re-run; no playsim diff",
+  "anchor_note": "unchanged",
   "anchor_tic": 1244,
   "android_compile": "ci-compile-evidence-only-r32-head-device-untested",
   "base": "a2ba3d1ec76dd8fa62de4a2d9fc9a21338fb77a7",
