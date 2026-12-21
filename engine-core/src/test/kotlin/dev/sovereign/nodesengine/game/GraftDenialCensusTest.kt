@@ -93,7 +93,9 @@ class GraftDenialCensusTest {
                 assemblies.joinToString(" ") {
                     "[${it.lineIndices} kind=${it.kind} " +
                         "special=${it.special} " +
-                        "front=${it.frontSector} back=${it.backSector}]"
+                        "grouping=${it.grouping} " +
+                        "front=${it.allFrontSectors} " +
+                        "back=${it.allBackSectors}]"
                 })
             for (idx in triggers) {
                 val line = map.linedefs.getOrNull(idx) ?: continue

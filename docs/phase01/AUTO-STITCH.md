@@ -3,7 +3,7 @@
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
 into 30 Operation manifests with GREEN / YELLOW /
-YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/2, R29)
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/3, R30)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
 nothing, and claims no graft acceptance. Demo-sync stays parked
@@ -25,7 +25,8 @@ transcription of any external Ops document.
 ## Buckets
 
 - **GREEN** — mainline seam whose supplied census geometry passes
-  every `SeamCorridor.planSeam` gate (exactly one inert trigger,
+  every `SeamCorridor.planSeam` gate (exactly one chosen trigger
+  segment — a multi-segment assembly can never be GREEN,
   one-sided vertical on the source east edge, aligned destination
   west-edge entry wall, floor step ≤ 24, clearance ≥ 64,
   non-secret portal, unsplit seg, void gap ≥ 256, entry sector
@@ -44,7 +45,25 @@ transcription of any external Ops document.
   `fallback_mode`: `graft` | `airlock` | `host`. Trigger count
   clears on assembly proof (`trigger_assemblies: 1`) or an
   explicit reviewed choice (`trigger_assembly_choice: true`
-  with several assemblies) — never nearest/longest.
+  with several assemblies) — never nearest/longest. Distinct
+  assemblies without a choice can neither graft nor airlock,
+  whatever `airlock_proven` claims.
+- **Unified assemblies (R30, Glenn choice A)** — the census uses
+  the engine's grouping rule for official-pack re-census:
+  `trigger_assembly_grouping` is `single`,
+  `collinear-contiguous` (contiguous segments, same
+  special/kind, same back sector, front sectors may differ —
+  the E2M3→E2M4 five-segment shape), or `closed-perimeter`
+  (one closed simple perimeter, same special/kind, same
+  front/back pair — the E3M1→E3M2 four-side shape), with
+  `trigger_assembly_segments` the chosen assembly's segment
+  count. Multi-segment (or unproven segment count) denies the
+  graft with `G-TRIGGER-ASSEMBLY`: airlock-at-best, GREEN stays
+  true-graft-only. Inconsistent grouping claims (perimeter
+  under 3 segments, segments over `trigger_count`, grouping
+  without an assembly count) fail closed to host fallback.
+  Seam records echo grouping/segments; `check` rejects a GREEN
+  seam carrying a multi-segment assembly.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`), seam score

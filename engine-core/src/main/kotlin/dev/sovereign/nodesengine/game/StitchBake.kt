@@ -112,15 +112,42 @@ import dev.sovereign.nodesengine.wad.Vertex
  *  52, gun 197. UNKNOWN never groups with anything. */
 enum class TriggerKind { SWITCH, WALK_OVER, GUN, UNKNOWN }
 
+/** How a [TriggerAssembly]'s segments were proven to be one
+ *  authored exit (R30). A multi-segment assembly of either
+ *  grouped kind may void-airlock; it can never true-graft --
+ *  a graft cuts exactly one authored portal line. */
+enum class AssemblyGrouping {
+    /** One recorded trigger line; no grouping proof needed. */
+    SINGLE,
+
+    /** Collinear contiguous segments, same special/kind and
+     *  same back sector; front sectors may differ along the
+     *  wall (R30 rule a, the E2M3>E2M4 shape: five segments,
+     *  five front sectors, one shared back sector). */
+    COLLINEAR_CONTIGUOUS,
+
+    /** Segments forming one closed simple perimeter, same
+     *  special/kind and same front/back sector pair (R30
+     *  rule b, the E3M1>E3M2 shape: four perimeter sides). */
+    CLOSED_PERIMETER,
+}
+
 /**
- * One proven authored exit assembly (R29): recorded trigger lines
- * that are the same authored exit wall authored as segments --
- * same original special/kind, same front and back sector,
- * collinear and contiguous (shared vertex or zero gap). Anything
- * else is a distinct assembly; choosing between distinct
- * assemblies is explicit spec data
+ * One proven authored exit assembly (R29, grouping generalised
+ * R30 on Glenn's choice A): recorded trigger lines that are the
+ * same authored exit authored as segments, proven one of two
+ * ways -- (a) collinear and contiguous (shared vertex or zero
+ * gap), same original special/kind, same back sector, front
+ * sectors allowed to differ along the wall; or (b) one closed
+ * simple perimeter, same special/kind, same front/back sector
+ * pair. Anything else is a distinct assembly; choosing between
+ * distinct assemblies is explicit spec data
  * ([StitchClusterSpec.triggerAssemblyChoices]), never an
  * algorithm's guess (nearest/longest/lowest-index is not proof).
+ * Grouping never bypasses exit gating: the assembly lines are
+ * inert at bake, only the chosen assembly can fire an airlock,
+ * secret front/back sectors deny it, and hard-virtual seams
+ * never graft or airlock.
  */
 data class TriggerAssembly(
     val seamId: String,
@@ -129,11 +156,29 @@ data class TriggerAssembly(
     /** Original authored special, before bake inerting. */
     val special: Int,
     val kind: TriggerKind,
-    /** Merged front (side0) sector index; -1 if unresolvable. */
+    /** Front (side0) sector of the lowest-index segment; -1 if
+     *  unresolvable. Airlock inheritance keys on this sector;
+     *  gating checks every sector in [allFrontSectors]. */
     val frontSector: Int,
-    /** Merged back (side1) sector index; -1 if one-sided. */
+    /** Back (side1) sector of the lowest-index segment; -1 if
+     *  one-sided. Grouped assemblies share one back sector. */
     val backSector: Int,
-)
+    /** Distinct front sectors over all segments, in segment
+     *  order. Empty only on hand-built assemblies. */
+    val frontSectors: List<Int> = emptyList(),
+    /** Distinct back sectors over all segments, in segment
+     *  order. Empty only on hand-built assemblies. */
+    val backSectors: List<Int> = emptyList(),
+    val grouping: AssemblyGrouping = AssemblyGrouping.SINGLE,
+) {
+    /** Every front sector the gating checks must cover. */
+    val allFrontSectors: List<Int>
+        get() = frontSectors.ifEmpty { listOf(frontSector) }
+
+    /** Every back sector the gating checks must cover. */
+    val allBackSectors: List<Int>
+        get() = backSectors.ifEmpty { listOf(backSector) }
+}
 
 /** Deterministic, fail-closed trigger-assembly grouping (R29). */
 object TriggerAssemblies {
@@ -156,17 +201,93 @@ object TriggerAssemblies {
 
     /**
      * Group [candidates] into assemblies, ordered by lowest line
-     * index (the order spec choices index into). Two candidates
-     * join only on the full proof: same special, same front and
-     * back sector, both non-degenerate, collinear, and contiguous
-     * along that line (projection intervals overlap or touch).
-     * Chains merge transitively; every other pair stays distinct.
+     * index (the order spec choices index into). Two proofs, both
+     * fail-closed; anything unproven stays a distinct assembly:
+     *
+     *  (a) Collinear-contiguous (R29, generalised R30): same
+     *      special/kind, both non-degenerate, collinear, and
+     *      contiguous along that line (projection intervals
+     *      overlap or touch), same back sector -- front sectors
+     *      may differ along the wall only when that shared back
+     *      sector is a real sector (>= 0). One-sided segments
+     *      (back -1) still join only on the same front sector,
+     *      exactly as R29. Chains merge transitively; every
+     *      member of a chain shares the one back sector.
+     *  (b) Closed perimeter (R30): a whole endpoint-connected
+     *      component of same-special, same front/back-pair
+     *      segments that is one closed simple polygon -- at
+     *      least 3 segments, every vertex degree exactly 2,
+     *      distinct edges, non-zero area, no segment crossing
+     *      or touching a non-adjacent segment, adjacent segments
+     *      meeting only at their shared vertex (a split side,
+     *      collinear continuing straight, is allowed). An open
+     *      chain, a spur, a shared corner between two loops, a
+     *      bowtie, or a backtracked edge proves nothing: the
+     *      component falls through to rule (a) / distinct
+     *      assemblies, never a partial perimeter guess.
+     *
+     * Perimeter components are claimed first; the remaining
+     * candidates group by rule (a). A perimeter plus a disjoint
+     * extra exit stays two assemblies and needs a spec choice.
      */
     fun group(
         seamId: String,
         candidates: List<Candidate>,
     ): List<TriggerAssembly> {
         val sorted = candidates.sortedBy { it.lineIndex }
+        val claimed = BooleanArray(sorted.size)
+        val assemblies = mutableListOf<TriggerAssembly>()
+
+        fun assembly(
+            members: List<Int>,
+            grouping: AssemblyGrouping,
+        ): TriggerAssembly {
+            val lines = members.map { sorted[it] }
+            val first = lines.first()
+            return TriggerAssembly(
+                seamId = seamId,
+                lineIndices = lines.map { it.lineIndex },
+                special = first.special,
+                kind = kindOf(first.special),
+                frontSector = first.frontSector,
+                backSector = first.backSector,
+                frontSectors = lines.map { it.frontSector }
+                    .distinct(),
+                backSectors = lines.map { it.backSector }
+                    .distinct(),
+                grouping = grouping,
+            )
+        }
+
+        // Rule (b): closed perimeters, per (special, front, back)
+        // partition. Components are endpoint-connected sets; only
+        // a whole component can prove a perimeter.
+        val partitions = sorted.indices.groupBy {
+            val c = sorted[it]
+            Triple(c.special, c.frontSector, c.backSector)
+        }
+        for ((key, members) in partitions) {
+            val (special, front, _) = key
+            if (kindOf(special) == TriggerKind.UNKNOWN ||
+                front < 0 || members.size < 3
+            ) {
+                continue
+            }
+            for (component in endpointComponents(sorted, members)) {
+                if (component.size >= 3 &&
+                    isClosedPerimeter(sorted, component)
+                ) {
+                    component.forEach { claimed[it] = true }
+                    assemblies += assembly(
+                        component.sortedBy { sorted[it].lineIndex },
+                        AssemblyGrouping.CLOSED_PERIMETER,
+                    )
+                }
+            }
+        }
+
+        // Rule (a): collinear-contiguous union-find over the rest.
+        val rest = sorted.indices.filter { !claimed[it] }
         val parent = IntArray(sorted.size) { it }
         fun find(i: Int): Int {
             var r = i
@@ -177,34 +298,191 @@ object TriggerAssemblies {
             }
             return r
         }
-        for (i in sorted.indices) {
-            for (j in i + 1 until sorted.size) {
+        for (x in rest.indices) {
+            for (y in x + 1 until rest.size) {
+                val i = rest[x]; val j = rest[y]
                 if (joins(sorted[i], sorted[j])) {
                     val ri = find(i); val rj = find(j)
-                    if (ri != rj) parent[maxOf(ri, rj)] = minOf(ri, rj)
+                    if (ri != rj) {
+                        parent[maxOf(ri, rj)] = minOf(ri, rj)
+                    }
                 }
             }
         }
-        return sorted.indices.groupBy { find(it) }
-            .values.map { members ->
-                val first = sorted[members.first()]
-                TriggerAssembly(
-                    seamId = seamId,
-                    lineIndices = members.map { sorted[it].lineIndex },
-                    special = first.special,
-                    kind = kindOf(first.special),
-                    frontSector = first.frontSector,
-                    backSector = first.backSector,
-                )
-            }.sortedBy { it.lineIndices.first() }
+        for (members in rest.groupBy { find(it) }.values) {
+            val ordered = members.sortedBy { sorted[it].lineIndex }
+            assemblies += assembly(
+                ordered,
+                if (ordered.size == 1) {
+                    AssemblyGrouping.SINGLE
+                } else {
+                    AssemblyGrouping.COLLINEAR_CONTIGUOUS
+                },
+            )
+        }
+        return assemblies.sortedBy { it.lineIndices.first() }
+    }
+
+    /** Endpoint-connected components of [members] (shared exact
+     *  vertex coordinates connect; near misses do not). */
+    private fun endpointComponents(
+        sorted: List<Candidate>,
+        members: List<Int>,
+    ): List<List<Int>> {
+        val byVertex = mutableMapOf<Pair<Int, Int>, MutableList<Int>>()
+        for (i in members) {
+            val c = sorted[i]
+            byVertex.getOrPut(c.ax to c.ay) { mutableListOf() } += i
+            byVertex.getOrPut(c.bx to c.by) { mutableListOf() } += i
+        }
+        val seen = mutableSetOf<Int>()
+        val components = mutableListOf<List<Int>>()
+        for (start in members) {
+            if (start in seen) continue
+            val component = mutableListOf<Int>()
+            val stack = mutableListOf(start)
+            seen += start
+            while (stack.isNotEmpty()) {
+                val i = stack.removeAt(stack.size - 1)
+                component += i
+                val c = sorted[i]
+                for (vertex in listOf(c.ax to c.ay, c.bx to c.by)) {
+                    for (next in byVertex[vertex].orEmpty()) {
+                        if (seen.add(next)) stack += next
+                    }
+                }
+            }
+            components += component
+        }
+        return components
+    }
+
+    /**
+     * Closed simple-perimeter proof for one endpoint-connected
+     * component: a single cycle (every vertex degree 2, as many
+     * vertices as segments, distinct non-degenerate edges) with
+     * non-zero signed area and no improper segment contact.
+     * Exact integer arithmetic throughout; coordinates are map
+     * units, cross products fit comfortably in Long.
+     */
+    private fun isClosedPerimeter(
+        sorted: List<Candidate>,
+        component: List<Int>,
+    ): Boolean {
+        val lines = component.map { sorted[it] }
+        val degree = mutableMapOf<Pair<Int, Int>, Int>()
+        val edges = mutableSetOf<Set<Pair<Int, Int>>>()
+        for (c in lines) {
+            val a = c.ax to c.ay
+            val b = c.bx to c.by
+            if (a == b) return false // degenerate segment
+            if (!edges.add(setOf(a, b))) return false // duplicate
+            degree[a] = (degree[a] ?: 0) + 1
+            degree[b] = (degree[b] ?: 0) + 1
+        }
+        if (degree.size != lines.size) return false
+        if (degree.values.any { it != 2 }) return false
+        // Walk the cycle for the signed area; degree 2 everywhere
+        // plus one component means the walk closes over all edges.
+        val adjacency = mutableMapOf<
+            Pair<Int, Int>, MutableList<Pair<Int, Int>>>()
+        for (c in lines) {
+            val a = c.ax to c.ay
+            val b = c.bx to c.by
+            adjacency.getOrPut(a) { mutableListOf() } += b
+            adjacency.getOrPut(b) { mutableListOf() } += a
+        }
+        val start = adjacency.keys.first()
+        var prev: Pair<Int, Int>? = null
+        var at = start
+        var area2 = 0L
+        repeat(lines.size) {
+            val next = adjacency.getValue(at)
+                .firstOrNull { it != prev } ?: return false
+            area2 += at.first.toLong() * next.second -
+                next.first.toLong() * at.second
+            prev = at
+            at = next
+        }
+        if (at != start || area2 == 0L) return false
+        // Simple polygon: non-adjacent segments must not touch at
+        // all; adjacent segments only at their shared vertex (a
+        // collinear split side continuing straight passes, a
+        // backtrack overlapping its neighbour fails).
+        for (i in lines.indices) {
+            for (j in i + 1 until lines.size) {
+                val a = lines[i]; val b = lines[j]
+                val shared = listOf(a.ax to a.ay, a.bx to a.by)
+                    .intersect(listOf(b.ax to b.ay, b.bx to b.by))
+                if (shared.isEmpty()) {
+                    if (segmentsTouch(a, b)) return false
+                } else if (shared.size == 1) {
+                    val v = shared.single()
+                    val aOther = if (v == (a.ax to a.ay)) {
+                        a.bx to a.by
+                    } else {
+                        a.ax to a.ay
+                    }
+                    val bOther = if (v == (b.ax to b.ay)) {
+                        b.bx to b.by
+                    } else {
+                        b.ax to b.ay
+                    }
+                    // Overlap past the shared vertex: the other
+                    // endpoints collinear with v on the same side.
+                    val adx = (aOther.first - v.first).toLong()
+                    val ady = (aOther.second - v.second).toLong()
+                    val bdx = (bOther.first - v.first).toLong()
+                    val bdy = (bOther.second - v.second).toLong()
+                    if (adx * bdy - ady * bdx == 0L &&
+                        adx * bdx + ady * bdy > 0L
+                    ) {
+                        return false
+                    }
+                } else {
+                    return false // duplicate edge, already excluded
+                }
+            }
+        }
+        return true
+    }
+
+    /** Exact segment intersection/touch test (inclusive). */
+    private fun segmentsTouch(a: Candidate, b: Candidate): Boolean {
+        fun cross(
+            ox: Int, oy: Int, px: Int, py: Int, qx: Int, qy: Int,
+        ): Long = (px - ox).toLong() * (qy - oy) -
+            (py - oy).toLong() * (qx - ox)
+        fun onSegment(
+            px: Int, py: Int, qx: Int, qy: Int, rx: Int, ry: Int,
+        ): Boolean = qx in minOf(px, rx)..maxOf(px, rx) &&
+            qy in minOf(py, ry)..maxOf(py, ry)
+        val d1 = cross(b.ax, b.ay, b.bx, b.by, a.ax, a.ay)
+        val d2 = cross(b.ax, b.ay, b.bx, b.by, a.bx, a.by)
+        val d3 = cross(a.ax, a.ay, a.bx, a.by, b.ax, b.ay)
+        val d4 = cross(a.ax, a.ay, a.bx, a.by, b.bx, b.by)
+        if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+            ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+        ) {
+            return true
+        }
+        return (d1 == 0L && onSegment(b.ax, b.ay, a.ax, a.ay, b.bx, b.by)) ||
+            (d2 == 0L && onSegment(b.ax, b.ay, a.bx, a.by, b.bx, b.by)) ||
+            (d3 == 0L && onSegment(a.ax, a.ay, b.ax, b.ay, a.bx, a.by)) ||
+            (d4 == 0L && onSegment(a.ax, a.ay, b.bx, b.by, a.bx, a.by))
     }
 
     private fun joins(a: Candidate, b: Candidate): Boolean {
         if (a.special != b.special || kindOf(a.special) ==
             TriggerKind.UNKNOWN
         ) return false
-        if (a.frontSector < 0 || a.frontSector != b.frontSector ||
-            a.backSector != b.backSector
+        // Same back sector always; front sectors may differ only
+        // across a real shared back sector (R30 rule a). A shared
+        // one-sided void (back -1) proves nothing about two
+        // different front sectors being one exit.
+        if (a.frontSector < 0 || b.frontSector < 0 ||
+            a.backSector != b.backSector ||
+            (a.frontSector != b.frontSector && a.backSector < 0)
         ) return false
         val adx = (a.bx - a.ax).toLong(); val ady = (a.by - a.ay).toLong()
         val bdx = (b.bx - b.ax).toLong(); val bdy = (b.by - b.ay).toLong()
@@ -782,21 +1060,37 @@ object StitchBake {
             }
         }
 
-        // R29: proven trigger assemblies per seam. Several
+        // R29/R30: proven trigger assemblies per seam. Several
         // distinct assemblies with no explicit spec choice is a
         // noted fact, not a bake denial: graft/airlock fail
-        // closed on that seam, host-driven fallback remains.
+        // closed on that seam, host-driven fallback remains. A
+        // unified multi-segment assembly is noted too, so the
+        // grouping proof is visible on every bake that uses it.
         val seamAssemblies = seamCandidates.mapValues { (seamId, cands) ->
             TriggerAssemblies.group(seamId, cands)
         }
         for ((seamId, assemblies) in seamAssemblies) {
+            for (assembly in assemblies) {
+                if (assembly.lineIndices.size > 1) {
+                    notes += "$seamId unified trigger assembly " +
+                        "lines=${assembly.lineIndices} " +
+                        "grouping=${assembly.grouping} " +
+                        "kind=${assembly.kind} " +
+                        "frontSectors=${assembly.allFrontSectors} " +
+                        "backSectors=${assembly.allBackSectors}; " +
+                        "multi-segment assemblies airlock at " +
+                        "best, never true-graft"
+                }
+            }
             if (assemblies.size > 1) {
                 val choice = spec.triggerAssemblyChoices[seamId]
                 notes += "$seamId has ${assemblies.size} distinct " +
                     "proven trigger assemblies " +
                     assemblies.joinToString(" ") {
                         "[${it.lineIndices.joinToString(",")}" +
-                            " kind=${it.kind} sector=${it.frontSector}]"
+                            " kind=${it.kind}" +
+                            " grouping=${it.grouping}" +
+                            " sectors=${it.allFrontSectors}]"
                     } + if (choice != null) {
                     "; spec chooses assembly $choice, unchosen " +
                         "assemblies stay inert"

@@ -247,6 +247,91 @@ class CensusAuditTest(unittest.TestCase):
                          [d["rule"] for d in seam.denials])
         self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
 
+    def test_unified_assemblies_airlock_never_green(self):
+        # R30 Glenn choice A shapes, census form: E2M3>E2M4
+        # (5 collinear segments, differing fronts, shared back)
+        # and E3M1>E3M2 (4 closed-perimeter sides). Even with
+        # every other graft gate green, a multi-segment chosen
+        # assembly is YELLOW-AIRLOCK, never GREEN.
+        for grouping, count in (("collinear-contiguous", 5),
+                                ("closed-perimeter", 4)):
+            geom = good_geometry(
+                trigger_count=count, trigger_assemblies=1,
+                trigger_assembly_grouping=grouping,
+                trigger_assembly_segments=count,
+                airlock_proven=True)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "YELLOW-AIRLOCK", grouping)
+            self.assertEqual(seam.fallback_mode, "airlock")
+            self.assertEqual(seam.assembly_grouping, grouping)
+            self.assertEqual(seam.assembly_segments, count)
+            rules = [d["rule"] for d in seam.denials]
+            self.assertIn("G-TRIGGER-ASSEMBLY", rules)
+            self.assertNotIn("G-TRIGGER-COUNT", rules)
+            # Without airlock proof the same census is host/RED,
+            # still never GREEN.
+            geom["airlock_proven"] = False
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", grouping)
+            self.assertEqual(seam.fallback_mode, "host")
+
+    def test_unproven_segment_count_cannot_go_green(self):
+        # Assembly proof without a segment count: the chosen
+        # assembly might be multi-segment, so GREEN fails
+        # closed even when every geometry gate passes.
+        geom = good_geometry(trigger_count=5, trigger_assemblies=1,
+                             airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        self.assertIn("G-TRIGGER-ASSEMBLY",
+                      [d["rule"] for d in seam.denials])
+        # A chosen single segment among distinct assemblies can
+        # still prove GREEN (true graft cuts that one line).
+        geom = good_geometry(
+            trigger_count=5, trigger_assemblies=5,
+            trigger_assembly_choice=True,
+            trigger_assembly_grouping="single",
+            trigger_assembly_segments=1)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "GREEN")
+        self.assertEqual(seam.denials, [])
+
+    def test_airlock_claim_without_chosen_assembly_falls_back(self):
+        # airlock_proven cannot override distinct assemblies with
+        # no choice, a missing trigger, or an inconsistent
+        # grouping claim (perimeter of 2, segments over count).
+        for over in (
+                {"trigger_count": 5, "trigger_assemblies": 2},
+                {"trigger_count": 0},
+                {"trigger_count": 2, "trigger_assemblies": 1,
+                 "trigger_assembly_grouping": "closed-perimeter",
+                 "trigger_assembly_segments": 2},
+                {"trigger_count": 4, "trigger_assemblies": 1,
+                 "trigger_assembly_grouping": "closed-perimeter",
+                 "trigger_assembly_segments": 5},
+                {"trigger_count": 4,
+                 "trigger_assembly_grouping": "closed-perimeter",
+                 "trigger_assembly_segments": 4}):
+            geom = good_geometry(airlock_proven=True, **over)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
+
+    def test_unknown_grouping_value_fails_closed(self):
+        geom = good_geometry(trigger_assembly_grouping="nearest")
+        with self.assertRaises(az.Fail):
+            self.compile_with(self.green_census(geom))
+
     def test_partial_geometry_is_yellow_not_red(self):
         geom = good_geometry()
         del geom["y_overlap"]

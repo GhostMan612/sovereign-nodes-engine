@@ -39,6 +39,17 @@ SeamCorridor.planSeam gates):
          GREEN and never a graft claim; denials[] keeps the exact
          graft denial rules. Every seam also carries
          fallback_mode graft|airlock|host.
+  Trigger assemblies (R30, same grouping rule as the engine for
+  official-pack re-census): trigger_assembly_grouping is
+  "single" | "collinear-contiguous" (contiguous segments, same
+  special/kind, same back sector, front sectors may differ) |
+  "closed-perimeter" (one closed simple perimeter, same
+  special/kind, same front/back pair). A multi-segment chosen
+  assembly (trigger_assembly_segments > 1, or grouping other
+  than "single") is airlock-at-best: G-TRIGGER-ASSEMBLY denies
+  the graft, so GREEN stays true-graft-only (exactly one chosen
+  segment). Distinct assemblies without an explicit choice can
+  neither graft nor airlock, whatever airlock_proven claims.
 Every YELLOW/RED seam carries denials[] with a stable rule id, a
 human reason, and the evidence values the rule saw. GREEN seams
 carry an empty denials list. Nothing here claims a graft happened:
@@ -61,7 +72,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/2"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/3"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 10_000      # ClusterPlan assumed cap
 COORD_SPAN_LIMIT = 65_536          # int16 coordinate span
@@ -157,7 +168,14 @@ GEOMETRY_FIELDS = {
     # pre-R29 count rule and host fallback, fail closed).
     "trigger_assemblies", "trigger_assembly_choice",
     "airlock_proven",
+    # R30 unified-assembly census facts: grouping proof kind and
+    # the chosen assembly's segment count. Absent segment count
+    # with trigger_count > 1 cannot prove a single-segment
+    # graft, so GREEN fails closed to airlock/host.
+    "trigger_assembly_grouping", "trigger_assembly_segments",
 }
+ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
+                      "closed-perimeter"}
 GEOMETRY_REQUIRED = [
     "trigger_count", "trigger_east_edge_vertical_one_sided",
     "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
@@ -351,7 +369,12 @@ def load_census(path, maps):
             raise Fail("census seam %s>%s geometry has unknown fields"
                        % (src, dst))
         for f, v in geom.items():
-            if f in ("trigger_east_edge_vertical_one_sided",
+            if f == "trigger_assembly_grouping":
+                if v not in ASSEMBLY_GROUPINGS:
+                    raise Fail("census seam %s>%s %s must be one "
+                               "of %s" % (src, dst, f,
+                                          sorted(ASSEMBLY_GROUPINGS)))
+            elif f in ("trigger_east_edge_vertical_one_sided",
                      "dst_west_entry_wall", "portal_secret",
                      "seg_unsplit", "entry_sector_resolved",
                      "trigger_assembly_choice", "airlock_proven"):
@@ -375,6 +398,8 @@ class Seam:
         self.bucket = None
         self.cluster_join = False
         self.fallback_mode = "host"  # graft | airlock | host
+        self.assembly_grouping = None
+        self.assembly_segments = None
 
     @property
     def id(self):
@@ -474,7 +499,11 @@ def build_seams(maps, chapter_route, ops, op_of):
 
 
 def audit_geometry(seam, geom):
-    """Append geometry denials; returns 'fail'|'missing'|'pass'."""
+    """Append geometry denials; returns (result, count_ok) with
+    result 'fail'|'missing'|'pass'. count_ok is the chosen-
+    assembly proof an airlock also needs: exactly one assembly,
+    or several with an explicit choice, at least one recorded
+    trigger line, and a self-consistent grouping claim."""
     missing = [f for f in GEOMETRY_REQUIRED if f not in geom]
     if missing:
         seam.deny("A-GEOMETRY-UNVERIFIED",
@@ -483,7 +512,7 @@ def audit_geometry(seam, geom):
                   + "; host-driven fallback until a real-pack audit "
                     "supplies them",
                   {"missing_fields": missing})
-        return "missing"
+        return "missing", False
     failed = False
 
     def check(rule, ok, reason, evidence):
@@ -496,9 +525,10 @@ def audit_geometry(seam, geom):
         + 2 * geom.get("min_stub", MIN_STUB)
     assemblies = geom.get("trigger_assemblies")
     choice = geom.get("trigger_assembly_choice", False)
-    count_ok = (geom["trigger_count"] == 1 or assemblies == 1
-                or (assemblies is not None and assemblies > 1
-                    and choice))
+    count_ok = (geom["trigger_count"] >= 1
+                and (geom["trigger_count"] == 1 or assemblies == 1
+                     or (assemblies is not None and assemblies > 1
+                         and choice)))
     check("G-TRIGGER-COUNT", count_ok,
           "want exactly 1 recorded trigger line assembly, have "
           "%d lines / %s assemblies (choice=%s); explicit spec "
@@ -507,6 +537,37 @@ def audit_geometry(seam, geom):
           {"trigger_count": geom["trigger_count"],
            "trigger_assemblies": assemblies,
            "trigger_assembly_choice": choice})
+    # R30: a multi-segment chosen assembly never true-grafts.
+    # The chosen segment count is census-supplied, or 1 when a
+    # single trigger line is the whole exit; anything else is
+    # unproven and GREEN fails closed (airlock/host only).
+    grouping = geom.get("trigger_assembly_grouping")
+    segments = geom.get("trigger_assembly_segments")
+    if segments is None and geom["trigger_count"] == 1:
+        segments = 1
+    if grouping is None and segments == 1:
+        grouping = "single"
+    seam.assembly_grouping = grouping
+    seam.assembly_segments = segments
+    grouping_ok = (
+        (grouping is None or assemblies is not None
+         or geom["trigger_count"] == 1)
+        and (segments is None
+             or 1 <= segments <= geom["trigger_count"])
+        and (grouping != "single" or segments == 1)
+        and (grouping != "collinear-contiguous"
+             or (segments is not None and segments >= 2))
+        and (grouping != "closed-perimeter"
+             or (segments is not None and segments >= 3)))
+    check("G-TRIGGER-ASSEMBLY", grouping_ok and segments == 1,
+          "chosen trigger assembly has %s segments "
+          "(grouping=%s, consistent=%s); a multi-segment unified "
+          "assembly airlocks at best, true graft cuts a single "
+          "authored portal line only"
+          % (segments, grouping, grouping_ok),
+          {"trigger_count": geom["trigger_count"],
+           "trigger_assembly_grouping": grouping,
+           "trigger_assembly_segments": segments})
     check("G-TRIGGER-EDGE",
           geom["trigger_east_edge_vertical_one_sided"],
           "trigger line is not a one-sided vertical wall on the "
@@ -536,7 +597,8 @@ def audit_geometry(seam, geom):
           {"void_gap": geom["void_gap"]})
     check("G-ENTRY-SECTOR", geom["entry_sector_resolved"],
           "destination entry point resolves to no sector", {})
-    return "fail" if failed else "pass"
+    return ("fail" if failed else "pass"), \
+        count_ok and grouping_ok
 
 
 def compile_all(census_path=None):
@@ -589,7 +651,8 @@ def compile_all(census_path=None):
                       {"seam_score": score})
             seam.bucket = "RED"
             continue
-        geom_result = audit_geometry(seam, fields.get("geometry") or {})
+        geom_result, count_ok = audit_geometry(
+            seam, fields.get("geometry") or {})
         unverified = geom_result == "missing"
         for mid in (seam.src, seam.dst):
             if maps[mid]["linedefs"] is None:
@@ -604,7 +667,10 @@ def compile_all(census_path=None):
                           % mid, {"map": mid})
                 unverified = True
         geom = fields.get("geometry") or {}
-        airlock = bool(geom.get("airlock_proven"))
+        # Airlock needs the chosen-assembly proof too: distinct
+        # assemblies with no choice (or no trigger line at all)
+        # fall back host-driven however the census labels them.
+        airlock = bool(geom.get("airlock_proven")) and count_ok
         if geom_result == "pass" and not unverified:
             seam.bucket = "GREEN"
             seam.fallback_mode = "graft"
@@ -682,6 +748,8 @@ def seam_record(seam, op_of):
         "dst_operation": "OP%02d" % (op_of[seam.dst] + 1),
         "operation_boundary": seam.boundary,
         "cluster_join": seam.cluster_join,
+        "trigger_assembly_grouping": seam.assembly_grouping,
+        "trigger_assembly_segments": seam.assembly_segments,
         "denials": seam.denials,
     }
 
@@ -874,6 +942,14 @@ def cmd_check(args):
             if seam["bucket"] == "GREEN" and \
                     seam.get("fallback_mode") != "graft":
                 raise Fail("%s GREEN without graft fallback_mode"
+                           % seam["id"])
+            if seam["bucket"] == "GREEN" and (
+                    seam.get("trigger_assembly_segments") not in
+                    (None, 1)
+                    or seam.get("trigger_assembly_grouping") not in
+                    (None, "single")):
+                raise Fail("%s GREEN with a multi-segment trigger "
+                           "assembly; GREEN is true-graft-only"
                            % seam["id"])
             if seam["bucket"] == "YELLOW-AIRLOCK" and \
                     seam.get("fallback_mode") != "airlock":

@@ -67,9 +67,12 @@ import dev.sovereign.nodesengine.wad.Vertex
  * HOST_DRIVEN_FALLBACK. If no seam synthesizes, the result is
  * [SeamCorridorResult.Denied] with all reasons and the untouched
  * bake, exactly as before R29. Trigger lines are resolved as
- * proven assemblies (same special/kind, same sectors, collinear
- * and contiguous; see [TriggerAssemblies]) or by explicit spec
- * choice -- never nearest/longest. The gates are the point:
+ * proven assemblies (R30: collinear-contiguous segments with a
+ * shared back sector, front sectors may differ, or one closed
+ * perimeter with a shared front/back pair; see
+ * [TriggerAssemblies]) or by explicit spec choice -- never
+ * nearest/longest. A multi-segment assembly airlocks at best;
+ * it never true-grafts. The gates are the point:
  * a real authored exit is often a switch line, a non-vertical
  * wall, a wall not on the shelf edge, or a line the node builder
  * split into several segs; each of those denies rather than
@@ -451,23 +454,53 @@ object SeamCorridor {
                 )
             }
         }
+        // Gating covers every sector the unified assembly
+        // touches (R30): a collinear wall may front several
+        // sectors and a perimeter backs onto its pad sector.
+        // Any secret or unresolvable front/back sector, or any
+        // front sector without headroom, denies the airlock --
+        // grouping must not smuggle a gated sector past the
+        // single-sector checks. Inheritance still keys on the
+        // lowest-index segment's front sector.
         val srcSector = assembly.frontSector
         if (srcSector !in map.sectors.indices) {
             fail("assembly front sector $srcSector unresolvable")
             return null
         }
-        val srcSec = map.sectors[srcSector]
-        if (srcSec.special == SECRET_SPECIAL) {
-            fail("assembly front sector is secret (special 9)")
+        for (sector in assembly.allFrontSectors) {
+            if (sector !in map.sectors.indices) {
+                fail("assembly front sector $sector unresolvable")
+                continue
+            }
+            val sec = map.sectors[sector]
+            if (sec.special == SECRET_SPECIAL) {
+                fail(
+                    "assembly front sector $sector is secret " +
+                        "(special 9)",
+                )
+            }
+            if (sec.ceilingHeight - sec.floorHeight <
+                options.minClearance
+            ) {
+                fail(
+                    "airlock headroom sector $sector " +
+                        "${sec.ceilingHeight - sec.floorHeight} " +
+                        "< minClearance ${options.minClearance}",
+                )
+            }
         }
-        if (srcSec.ceilingHeight - srcSec.floorHeight <
-            options.minClearance
-        ) {
-            fail(
-                "airlock headroom " +
-                    "${srcSec.ceilingHeight - srcSec.floorHeight} " +
-                    "< minClearance ${options.minClearance}",
-            )
+        for (sector in assembly.allBackSectors) {
+            if (sector < 0) continue // one-sided: no back sector
+            if (sector !in map.sectors.indices) {
+                fail("assembly back sector $sector unresolvable")
+            } else if (map.sectors[sector].special ==
+                SECRET_SPECIAL
+            ) {
+                fail(
+                    "assembly back sector $sector is secret " +
+                        "(special 9)",
+                )
+            }
         }
         val entry = dst.entryPoint
         if (entry == null) {
@@ -550,12 +583,15 @@ object SeamCorridor {
         }
         // Assembly proof cleared the count gate; a true graft
         // still cuts exactly one authored portal line. A
-        // segmented exit wall is an airlock candidate, not a
-        // graft -- never silently pick one segment to cut.
+        // segmented exit wall or closed perimeter (R30 unified
+        // assemblies included) is an airlock candidate, never a
+        // graft -- never silently pick one segment to cut, and
+        // GREEN/GRAFTED stays true-graft-only.
         if (assembly.lineIndices.size != 1) {
             fail(
                 "trigger assembly has ${assembly.lineIndices.size} " +
-                    "segments ${assembly.lineIndices}; true graft " +
+                    "segments ${assembly.lineIndices} " +
+                    "grouping=${assembly.grouping}; true graft " +
                     "cuts a single authored portal line only",
             )
             return null

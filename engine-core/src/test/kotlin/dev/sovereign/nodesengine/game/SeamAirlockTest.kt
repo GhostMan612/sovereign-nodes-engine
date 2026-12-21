@@ -517,6 +517,412 @@ class SeamAirlockTest {
         )
     }
 
+    // ---- R30 unified assemblies (Glenn choice A) ----
+
+    private fun cand(
+        i: Int, special: Int = 52, front: Int, back: Int,
+        ax: Int, ay: Int, bx: Int, by: Int,
+    ) = TriggerAssemblies.Candidate(
+        i, special, front, back, ax, ay, bx, by,
+    )
+
+    @Test
+    fun `collinear segments differing fronts shared back unify`() {
+        // E2M3>E2M4 shape: 5 contiguous segments, 5 front
+        // sectors, one shared back sector, one walk-over exit.
+        val segments = (0 until 5).map { i ->
+            cand(
+                i, front = 10 + i, back = 99,
+                ax = i * 100, ay = 0, bx = (i + 1) * 100, by = 0,
+            )
+        }
+        val grouped = TriggerAssemblies.group("SEAM:A>B", segments)
+        assertEquals(1, grouped.size)
+        assertEquals(
+            AssemblyGrouping.COLLINEAR_CONTIGUOUS,
+            grouped[0].grouping,
+        )
+        assertEquals((0 until 5).toList(), grouped[0].lineIndices)
+        assertEquals(
+            listOf(10, 11, 12, 13, 14), grouped[0].allFrontSectors,
+        )
+        assertEquals(listOf(99), grouped[0].allBackSectors)
+        assertEquals(TriggerKind.WALK_OVER, grouped[0].kind)
+        // Rejections stay distinct assemblies (fail closed):
+        // different back, one-sided differing fronts, gap, angle,
+        // different special, unknown special.
+        val base = cand(0, front = 10, back = 99, ax = 0, ay = 0, bx = 100, by = 0)
+        for (other in listOf(
+            cand(1, front = 11, back = 98, ax = 100, ay = 0, bx = 200, by = 0),
+            cand(1, front = 11, back = -1, ax = 100, ay = 0, bx = 200, by = 0),
+            cand(1, front = 11, back = 99, ax = 101, ay = 0, bx = 200, by = 0),
+            cand(1, front = 11, back = 99, ax = 100, ay = 0, bx = 100, by = 100),
+            cand(1, special = 11, front = 11, back = 99, ax = 100, ay = 0, bx = 200, by = 0),
+            cand(1, special = 51, front = 11, back = 99, ax = 100, ay = 0, bx = 200, by = 0),
+        )) {
+            assertEquals(
+                2,
+                TriggerAssemblies.group(
+                    "SEAM:A>B", listOf(base, other),
+                ).size,
+                "should not join: $other",
+            )
+        }
+        // One-sided differing fronts prove nothing even in a
+        // contiguous chain; same-front one-sided still joins
+        // exactly as R29.
+        assertEquals(
+            2,
+            TriggerAssemblies.group(
+                "SEAM:A>B",
+                listOf(
+                    cand(0, front = 10, back = -1, ax = 0, ay = 0, bx = 100, by = 0),
+                    cand(1, front = 11, back = -1, ax = 100, ay = 0, bx = 200, by = 0),
+                ),
+            ).size,
+        )
+        assertEquals(
+            1,
+            TriggerAssemblies.group(
+                "SEAM:A>B",
+                listOf(
+                    cand(0, front = 10, back = -1, ax = 0, ay = 0, bx = 100, by = 0),
+                    cand(1, front = 10, back = -1, ax = 100, ay = 0, bx = 200, by = 0),
+                ),
+            ).size,
+        )
+    }
+
+    @Test
+    fun `closed perimeter same sector pair unifies`() {
+        // E3M1>E3M2 shape: 4 perimeter sides, same special and
+        // same front/back pair, not collinear-contiguous.
+        fun rect(
+            base: Int, x0: Int, y0: Int, front: Int = 7, back: Int = 8,
+            special: Int = 52,
+        ) = listOf(
+            cand(base, special, front, back, x0, y0, x0 + 256, y0),
+            cand(base + 1, special, front, back, x0 + 256, y0, x0 + 256, y0 + 256),
+            cand(base + 2, special, front, back, x0 + 256, y0 + 256, x0, y0 + 256),
+            cand(base + 3, special, front, back, x0, y0 + 256, x0, y0),
+        )
+        val grouped = TriggerAssemblies.group("SEAM:A>B", rect(0, 0, 0))
+        assertEquals(1, grouped.size)
+        assertEquals(
+            AssemblyGrouping.CLOSED_PERIMETER, grouped[0].grouping,
+        )
+        assertEquals(listOf(0, 1, 2, 3), grouped[0].lineIndices)
+        assertEquals(listOf(7), grouped[0].allFrontSectors)
+        assertEquals(listOf(8), grouped[0].allBackSectors)
+        // A split side (5 segments) is still one perimeter.
+        val split = rect(0, 0, 0).drop(1) + listOf(
+            cand(4, front = 7, back = 8, ax = 0, ay = 0, bx = 128, by = 0),
+            cand(5, front = 7, back = 8, ax = 128, ay = 0, bx = 256, by = 0),
+        )
+        val splitGrouped = TriggerAssemblies.group("SEAM:A>B", split)
+        assertEquals(1, splitGrouped.size)
+        assertEquals(
+            AssemblyGrouping.CLOSED_PERIMETER,
+            splitGrouped[0].grouping,
+        )
+        assertEquals(5, splitGrouped[0].lineIndices.size)
+        // Two disjoint perimeters are two assemblies: choosing
+        // between them is explicit spec data, never a guess.
+        val two = TriggerAssemblies.group(
+            "SEAM:A>B", rect(0, 0, 0) + rect(4, 512, 0),
+        )
+        assertEquals(2, two.size)
+        assertTrue(
+            two.all { it.grouping == AssemblyGrouping.CLOSED_PERIMETER },
+        )
+        // Fail-closed shapes: open chain, perimeter plus spur,
+        // bowtie, one side with a different front sector, one
+        // side with a different special, duplicated side.
+        val open = rect(0, 0, 0).drop(1)
+        assertTrue(
+            TriggerAssemblies.group("SEAM:A>B", open).size > 1,
+        )
+        val spur = rect(0, 0, 0) + cand(
+            4, front = 7, back = 8, ax = 256, ay = 0, bx = 384, by = 0,
+        )
+        assertTrue(
+            TriggerAssemblies.group("SEAM:A>B", spur).none {
+                it.grouping == AssemblyGrouping.CLOSED_PERIMETER
+            },
+        )
+        val bowtie = listOf(
+            cand(0, front = 7, back = 8, ax = 0, ay = 0, bx = 256, by = 256),
+            cand(1, front = 7, back = 8, ax = 256, ay = 256, bx = 256, by = 0),
+            cand(2, front = 7, back = 8, ax = 256, ay = 0, bx = 0, by = 256),
+            cand(3, front = 7, back = 8, ax = 0, ay = 256, bx = 0, by = 0),
+        )
+        assertTrue(
+            TriggerAssemblies.group("SEAM:A>B", bowtie).none {
+                it.grouping == AssemblyGrouping.CLOSED_PERIMETER
+            },
+        )
+        val wrongFront = rect(0, 0, 0).toMutableList()
+        wrongFront[2] = wrongFront[2].copy(frontSector = 9)
+        assertTrue(
+            TriggerAssemblies.group("SEAM:A>B", wrongFront).size > 1,
+        )
+        val wrongSpecial = rect(0, 0, 0).toMutableList()
+        wrongSpecial[1] = wrongSpecial[1].copy(special = 11)
+        assertTrue(
+            TriggerAssemblies.group("SEAM:A>B", wrongSpecial).size > 1,
+        )
+        val duplicated = rect(0, 0, 0) + rect(4, 0, 0).take(1)
+        assertTrue(
+            TriggerAssemblies.group("SEAM:A>B", duplicated).none {
+                it.grouping == AssemblyGrouping.CLOSED_PERIMETER &&
+                    it.lineIndices.size == 5
+            },
+        )
+    }
+
+    /** Room whose exit is a unified multi-segment assembly:
+     *  MULTI_FRONT = north wall in 3 collinear segments fronting
+     *  sectors 0/2/3 over shared back sector 4; PERIMETER = an
+     *  inner rectangle of 4 walk-over sides, front sector 0,
+     *  back sector 4. [secretSector] marks one sector special 9. */
+    private fun unifiedRoom(
+        name: String,
+        perimeter: Boolean,
+        secretSector: Int = -1,
+    ): MapData {
+        val w = 1024
+        val h = 768
+        val vertexes = listOf(
+            Vertex(0, 0), Vertex(w, 0), Vertex(w, h), Vertex(0, h),
+            Vertex(341, h), Vertex(682, h),
+            Vertex(384, 256), Vertex(640, 256),
+            Vertex(640, 512), Vertex(384, 512),
+        )
+        val sectors = (0..4).map { i ->
+            Sector(
+                0, 128, "FLOOR", "CEIL", 192,
+                if (i == secretSector) 9 else 0, 7,
+            )
+        }
+        // Sidedefs: 0=front sector 0, 1=front 2, 2=front 3,
+        // 3=back sector 4.
+        val sidedefs = listOf(0, 2, 3, 4).map {
+            Sidedef(0, 0, "-", "-", "WALL", it)
+        }
+        val walls = listOf(
+            Linedef(0, 1, 1, 0, 5, 0, -1),
+            Linedef(1, 2, 1, 0, 0, 0, -1),
+            Linedef(3, 0, 1, 0, 0, 0, -1),
+        )
+        val exitLines = if (perimeter) {
+            listOf(Linedef(2, 3, 1, 0, 0, 0, -1)) + listOf(
+                Linedef(6, 7, 4, 52, 0, 0, 3),
+                Linedef(7, 8, 4, 52, 0, 0, 3),
+                Linedef(8, 9, 4, 52, 0, 0, 3),
+                Linedef(9, 6, 4, 52, 0, 0, 3),
+            )
+        } else {
+            listOf(
+                Linedef(2, 5, 4, 52, 0, 0, 3),
+                Linedef(5, 4, 4, 52, 0, 1, 3),
+                Linedef(4, 3, 4, 52, 0, 2, 3),
+            )
+        }
+        val linedefs = walls + exitLines
+        val segs = linedefs.indices.map { i ->
+            Seg(linedefs[i].v1, linedefs[i].v2, 0, i, 0, 0)
+        }
+        return MapData(
+            name = name,
+            things = listOf(Thing(64, 64, 0, 1, 7)),
+            linedefs = linedefs,
+            sidedefs = sidedefs,
+            vertexes = vertexes,
+            segs = segs,
+            subsectors = listOf(Subsector(segs.size, 0)),
+            nodes = emptyList(),
+            sectors = sectors,
+            rejectSize = 4,
+            blockmap = null,
+            reject = ByteArray(4),
+        )
+    }
+
+    @Test
+    fun `unified assemblies airlock never graft and fire chosen only`() {
+        for (perimeter in listOf(false, true)) {
+            val session = ready(
+                SeamHost.prepareBaked(
+                    StitchBake.op1OpeningSpec(),
+                    maps(
+                        e1m1 = unifiedRoom("E1M1", perimeter),
+                        e1m2 = unifiedRoom("E1M2", perimeter),
+                    ),
+                ),
+            )
+            assertEquals(
+                SeamHostMode.VOID_AIRLOCK, session.mode,
+                session.denialReasons.toString(),
+            )
+            assertEquals(
+                listOf(
+                    SeamCrossing.VOID_AIRLOCK,
+                    SeamCrossing.VOID_AIRLOCK,
+                ),
+                session.seamOutcomes.map { it.crossing },
+            )
+            assertTrue(session.statusLine().contains("NOT GRAFTED"))
+            val assembly = session.baked.seamTriggerAssemblies
+                .getValue("SEAM:E1M1>E1M2").single()
+            assertEquals(
+                if (perimeter) {
+                    AssemblyGrouping.CLOSED_PERIMETER
+                } else {
+                    AssemblyGrouping.COLLINEAR_CONTIGUOUS
+                },
+                assembly.grouping,
+            )
+            assertEquals(
+                if (perimeter) 4 else 3, assembly.lineIndices.size,
+            )
+            if (!perimeter) {
+                assertEquals(
+                    3, assembly.allFrontSectors.size,
+                    assembly.allFrontSectors.toString(),
+                )
+            }
+            // Multi-segment graft denial retained, audit-classified;
+            // no COUNT denial (one unified assembly).
+            assertTrue(
+                session.denialReasons.any {
+                    MapSmoke.auditRule(it) ==
+                        "CORRIDOR-TRIGGER-ASSEMBLY"
+                },
+                session.denialReasons.toString(),
+            )
+            assertFalse(
+                session.denialReasons.any {
+                    MapSmoke.auditRule(it) ==
+                        "CORRIDOR-TRIGGER-COUNT"
+                },
+                session.denialReasons.toString(),
+            )
+            assertTrue(
+                session.baked.notes.any {
+                    it.contains("unified trigger assembly") &&
+                        it.contains("never true-graft")
+                },
+                session.baked.notes.toString(),
+            )
+            // No gating bypass: explicit shortcut refuses; the
+            // authored assembly proximity is the only entry.
+            assertNull(session.crossHostDriven("SEAM:E1M1>E1M2"))
+            val bounds = session.baked.placement("E1M1")!!.bounds
+            val spawn = session.baked.placement("E1M1")!!.entryPoint!!
+            session.onPlayerAt(spawn.x, spawn.y)
+            val near = if (perimeter) {
+                // Just south of the perimeter's south side.
+                session.onPlayerAt(
+                    bounds.x1 + 512, bounds.y1 + 240,
+                )
+            } else {
+                // Just south of the middle north-wall segment
+                // (a non-first front sector of the assembly).
+                session.onPlayerAt(
+                    bounds.x1 + 512, bounds.y2 - 16,
+                )
+            }
+            assertTrue(
+                near.any {
+                    it.kind == SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED
+                },
+                near.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `secret sector in unified assembly denies airlock closed`() {
+        // Secret on a non-first front sector (multi-front) and
+        // secret on the shared back sector (perimeter): grouping
+        // must not smuggle either past the airlock gates.
+        for ((perimeter, secret) in listOf(
+            false to 3, true to 4, false to 4,
+        )) {
+            val session = ready(
+                SeamHost.prepareBaked(
+                    StitchBake.op1OpeningSpec(),
+                    maps(
+                        e1m1 = unifiedRoom("E1M1", perimeter, secret),
+                        e1m2 = unifiedRoom("E1M2", perimeter, secret),
+                    ),
+                ),
+            )
+            assertEquals(
+                SeamHostMode.HOST_DRIVEN_FALLBACK, session.mode,
+                session.denialReasons.toString(),
+            )
+            assertTrue(session.corridors.isEmpty())
+            assertTrue(
+                session.denialReasons.any {
+                    it.contains("is secret (special 9)") &&
+                        MapSmoke.auditRule(it) == "AIRLOCK-DENIED"
+                },
+                session.denialReasons.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `hard virtual seam never grafts or airlocks`() {
+        // Same unified assembly, but the seam kind is bridge:
+        // hard-virtual seams stay host-driven however clean the
+        // assembly proof is.
+        val maps = maps(
+            e1m1 = unifiedRoom("E1M1", perimeter = true),
+            e1m2 = unifiedRoom("E1M2", perimeter = true),
+        )
+        val baked = baked(maps)
+        val bridgeSpec = baked.spec.copy(
+            seams = baked.spec.seams.map {
+                if (it.id == "SEAM:E1M1>E1M2") {
+                    it.copy(kind = "bridge")
+                } else {
+                    it
+                }
+            },
+        )
+        val relabelled = BakedStitch(
+            spec = bridgeSpec,
+            map = baked.map,
+            placements = baked.placements,
+            taggedLines = baked.taggedLines,
+            sectorOrigins = baked.sectorOrigins,
+            secretSectors = baked.secretSectors,
+            seamTriggerLines = baked.seamTriggerLines,
+            spanX = baked.spanX,
+            spanY = baked.spanY,
+            notes = baked.notes,
+            seamTriggerAssemblies = baked.seamTriggerAssemblies,
+        )
+        val session = SeamHost.prepare(relabelled)
+        assertEquals(
+            SeamCrossing.HOST_DRIVEN_FALLBACK,
+            session.outcome("SEAM:E1M1>E1M2"),
+        )
+        assertTrue(
+            session.corridors.none {
+                it.seamId == "SEAM:E1M1>E1M2"
+            },
+        )
+        assertTrue(
+            session.denialReasons.any {
+                MapSmoke.auditRule(it) == "CORRIDOR-HARD-VIRTUAL"
+            },
+            session.denialReasons.toString(),
+        )
+    }
+
     @Test
     fun `audit rules classify airlock and assembly denials`() {
         assertEquals(
