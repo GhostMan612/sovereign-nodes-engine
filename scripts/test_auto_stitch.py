@@ -327,6 +327,53 @@ class CensusAuditTest(unittest.TestCase):
             self.assertEqual(seam.bucket, "RED", over)
             self.assertEqual(seam.fallback_mode, "host", over)
 
+    def test_contiguous_chain_airlock_never_green(self):
+        # R31 chain shape, census form: 3 segments turning a
+        # corner of one front sector. Airlock at best.
+        geom = good_geometry(
+            trigger_count=3, trigger_assemblies=1,
+            trigger_assembly_grouping="contiguous-chain",
+            trigger_assembly_segments=3,
+            airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        self.assertEqual(seam.fallback_mode, "airlock")
+        self.assertEqual(seam.assembly_grouping, "contiguous-chain")
+        rules = [d["rule"] for d in seam.denials]
+        self.assertIn("G-TRIGGER-ASSEMBLY", rules)
+        self.assertNotIn("G-TRIGGER-COUNT", rules)
+        # Inconsistent chain claim (1 segment) fails closed to
+        # host/RED even with airlock_proven.
+        geom["trigger_assembly_segments"] = 1
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertEqual(seam.fallback_mode, "host")
+
+    def test_low_score_airlock_proven_converts_red(self):
+        # R31: S-SCORE gates the graft, not a census-proven
+        # host-assisted airlock.
+        geom = good_geometry(
+            trigger_east_edge_vertical_one_sided=False,
+            airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom, score=69))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        self.assertEqual(seam.fallback_mode, "airlock")
+        rules = [d["rule"] for d in seam.denials]
+        self.assertIn("S-SCORE", rules)
+        # Low score with perfect graft geometry and no airlock
+        # proof is still RED, never GREEN.
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(score=69))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertEqual(seam.fallback_mode, "host")
+
     def test_unknown_grouping_value_fails_closed(self):
         geom = good_geometry(trigger_assembly_grouping="nearest")
         with self.assertRaises(az.Fail):
@@ -414,6 +461,19 @@ class ManifestEmitTest(unittest.TestCase):
                 report = json.load(fh)
             grouped = sum(g["count"] for g in report["groups"])
             self.assertEqual(grouped, index["totals"]["denials"])
+            # R31 RED-by-rule grouping, default census: 113
+            # structural RED, overlap explicit (29 boundary
+            # seams, 21 sole-rule; 8 also carry a hard break).
+            red = {g["rule"]: g for g in report["red_groups"]}
+            self.assertEqual(len(red["H-MASTER"]["seams"]), 21)
+            self.assertEqual(red["H-MASTER"]["sole_rule_seams"], 21)
+            self.assertEqual(len(red["O-BOUNDARY"]["seams"]), 29)
+            self.assertEqual(
+                red["O-BOUNDARY"]["sole_rule_seams"], 21)
+            red_ids = set()
+            for g in report["red_groups"]:
+                red_ids.update(g["seams"])
+            self.assertEqual(len(red_ids), 113)
 
     def test_check_rejects_tampered_manifest(self):
         with tempfile.TemporaryDirectory() as td:

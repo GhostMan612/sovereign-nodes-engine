@@ -36,7 +36,7 @@ class SeamStatusSurfaceTest {
         val h = 768
         val vertexes = listOf(
             Vertex(0, 0), Vertex(w, 0), Vertex(w, h), Vertex(0, h),
-            Vertex(128, 128), Vertex(256, 128),
+            Vertex(128, 128), Vertex(256, 128), Vertex(w, 384),
         )
         val sectors = listOf(
             Sector(0, 128, "FLOOR", "CEIL", 192, 0, 7),
@@ -49,12 +49,22 @@ class SeamStatusSurfaceTest {
             )
         val linedefs = listOf(
             Linedef(0, 1, 1, 0, 5, 0, -1),
-            if (exitOnEastWall || distinctExits) {
+            if (distinctExits) {
+                // East exit stops at mid-wall; authored wall
+                // separates it from the north exit (sharing the
+                // corner would be one R31 chain).
+                Linedef(1, 6, 1, 11, 0, 1, -1)
+            } else if (exitOnEastWall) {
                 Linedef(1, 2, 1, 11, 0, 1, -1)
             } else Linedef(2, 3, 1, 11, 0, 1, -1),
-            // Distinct-exits fixture: a second, non-collinear
-            // exit assembly on the north wall (R29: no proof
-            // joins them, so graft+airlock fail closed).
+        ) + (if (distinctExits) {
+            listOf(Linedef(6, 2, 1, 0, 0, 1, -1))
+        } else {
+            emptyList()
+        }) + listOf(
+            // Distinct-exits fixture: a second exit assembly
+            // on the north wall (no proof joins them, so
+            // graft+airlock fail closed).
             if (distinctExits) Linedef(2, 3, 1, 11, 0, 1, -1)
             else Linedef(2, 3, 1, 0, 0, 2, -1),
             Linedef(3, 0, 1, 0, 0, 3, -1),

@@ -41,6 +41,7 @@ class SeamAirlockTest {
             Vertex(128, 128), Vertex(256, 128),
             Vertex(341, h), Vertex(682, h),
             Vertex(300, h), Vertex(400, h),
+            Vertex(w, 384),
         )
         val sectors = listOf(
             Sector(0, ceiling, "FLOOR", "CEIL", 192, 0, 7),
@@ -81,9 +82,12 @@ class SeamAirlockTest {
             Exit.DISTINCT -> listOf(
                 Linedef(0, 1, 1, 0, 5, 0, -1),
                 // North assembly first (lowest line index), then
-                // a distinct east assembly: no proof joins them.
+                // a distinct east assembly separated by authored
+                // wall: no proof joins them. (North+east sharing
+                // the corner vertex would be one R31 chain.)
                 Linedef(2, 3, 1, exitSpecial, 0, exitSide, -1),
-                Linedef(1, 2, 1, exitSpecial, 0, exitSide, -1),
+                Linedef(1, 10, 1, exitSpecial, 0, exitSide, -1),
+                Linedef(10, 2, 1, 0, 0, 1, -1),
                 Linedef(3, 0, 1, 0, 0, 3, -1),
             )
             Exit.GAP -> listOf(
@@ -160,15 +164,36 @@ class SeamAirlockTest {
                 ),
             ).size,
         )
-        // Gap, angle, kind, sector, back sector, degenerate:
-        // each keeps assemblies distinct (fail closed).
+        // R31 joins: an angle at a shared vertex (same front)
+        // is one contiguous chain; a differing back behind a
+        // common front is one collinear wall.
+        assertEquals(
+            AssemblyGrouping.CONTIGUOUS_CHAIN,
+            TriggerAssemblies.group(
+                seam,
+                listOf(
+                    cand(0, ax = 0, ay = 0, bx = 100, by = 0),
+                    cand(1, ax = 100, ay = 0, bx = 100, by = 100),
+                ),
+            ).single().grouping,
+        )
+        assertEquals(
+            1,
+            TriggerAssemblies.group(
+                seam,
+                listOf(
+                    cand(0, ax = 0, ay = 0, bx = 100, by = 0),
+                    cand(1, back = 5, ax = 100, ay = 0, bx = 200, by = 0),
+                ),
+            ).size,
+        )
+        // Gap, kind, sector, degenerate, offset: each keeps
+        // assemblies distinct (fail closed).
         val base = cand(0, ax = 0, ay = 0, bx = 100, by = 0)
         for (other in listOf(
             cand(1, ax = 101, ay = 0, bx = 200, by = 0),
-            cand(1, ax = 100, ay = 0, bx = 100, by = 100),
             cand(1, special = 52, ax = 100, ay = 0, bx = 200, by = 0),
             cand(1, front = 4, ax = 100, ay = 0, bx = 200, by = 0),
-            cand(1, back = 5, ax = 100, ay = 0, bx = 200, by = 0),
             cand(1, ax = 100, ay = 0, bx = 100, by = 0),
             cand(1, ax = 100, ay = 8, bx = 200, by = 8),
         )) {
@@ -635,12 +660,16 @@ class SeamAirlockTest {
         assertTrue(
             two.all { it.grouping == AssemblyGrouping.CLOSED_PERIMETER },
         )
-        // Fail-closed shapes: open chain, perimeter plus spur,
-        // bowtie, one side with a different front sector, one
-        // side with a different special, duplicated side.
+        // Fail-closed shapes: perimeter plus spur, bowtie, one
+        // side with a different front sector, one side with a
+        // different special, duplicated side. (The open chain
+        // rect-minus-one-side is R31 CONTIGUOUS_CHAIN, tested
+        // below -- never a perimeter.)
         val open = rect(0, 0, 0).drop(1)
         assertTrue(
-            TriggerAssemblies.group("SEAM:A>B", open).size > 1,
+            TriggerAssemblies.group("SEAM:A>B", open).none {
+                it.grouping == AssemblyGrouping.CLOSED_PERIMETER
+            },
         )
         val spur = rect(0, 0, 0) + cand(
             4, front = 7, back = 8, ax = 256, ay = 0, bx = 384, by = 0,
@@ -677,6 +706,125 @@ class SeamAirlockTest {
                 it.grouping == AssemblyGrouping.CLOSED_PERIMETER &&
                     it.lineIndices.size == 5
             },
+        )
+    }
+
+    @Test
+    fun `r31 common-front chain perimeter and collinear unify`() {
+        // Open chain: exit wall turning two corners of front
+        // sector 7, backs differing per segment (one one-sided).
+        val chain = listOf(
+            cand(0, front = 7, back = 8, ax = 0, ay = 0, bx = 256, by = 0),
+            cand(1, front = 7, back = 9, ax = 256, ay = 0, bx = 256, by = 256),
+            cand(2, front = 7, back = -1, ax = 256, ay = 256, bx = 0, by = 256),
+        )
+        val grouped = TriggerAssemblies.group("SEAM:A>B", chain)
+        assertEquals(1, grouped.size)
+        assertEquals(
+            AssemblyGrouping.CONTIGUOUS_CHAIN, grouped[0].grouping,
+        )
+        assertEquals(listOf(0, 1, 2), grouped[0].lineIndices)
+        assertEquals(listOf(7), grouped[0].allFrontSectors)
+        assertEquals(listOf(8, 9, -1), grouped[0].allBackSectors)
+        // Chain plus a disjoint exit: two assemblies, explicit
+        // spec choice required, never a guess.
+        val plus = TriggerAssemblies.group(
+            "SEAM:A>B",
+            chain + cand(
+                3, front = 7, back = 8,
+                ax = 512, ay = 0, bx = 768, by = 0,
+            ),
+        )
+        assertEquals(2, plus.size)
+        // Fail-closed chain shapes stay distinct (>1 assembly,
+        // none labelled chain): branch/spur at a corner,
+        // differing front past the corner, differing special,
+        // gap at the corner, backtrack overlap, crossing legs.
+        val spur = chain + cand(
+            3, front = 7, back = 8, ax = 256, ay = 0, bx = 384, by = 0,
+        )
+        val wrongFront = chain.toMutableList()
+        wrongFront[2] = wrongFront[2].copy(frontSector = 10)
+        val wrongSpecial = chain.toMutableList()
+        wrongSpecial[1] = wrongSpecial[1].copy(special = 11)
+        val gap = chain.toMutableList()
+        gap[1] = cand(
+            1, front = 7, back = 9, ax = 257, ay = 0, bx = 257, by = 256,
+        )
+        val backtrack = listOf(
+            cand(0, front = 7, back = 8, ax = 0, ay = 0, bx = 256, by = 0),
+            cand(1, front = 7, back = 8, ax = 256, ay = 0, bx = 128, by = 0),
+            cand(2, front = 7, back = 8, ax = 128, ay = 0, bx = 128, by = 128),
+        )
+        val crossing = listOf(
+            cand(0, front = 7, back = 8, ax = 0, ay = 0, bx = 256, by = 256),
+            cand(1, front = 7, back = 8, ax = 256, ay = 256, bx = 256, by = 0),
+            cand(2, front = 7, back = 8, ax = 256, ay = 0, bx = 0, by = 256),
+        )
+        // Differing front past the corner: the common-front
+        // legs still prove a chain, but the odd segment is a
+        // second assembly -- no airlock without spec choice.
+        assertEquals(
+            2,
+            TriggerAssemblies.group("SEAM:A>B", wrongFront).size,
+        )
+        for (shape in listOf(
+            spur, wrongSpecial, gap, backtrack, crossing,
+        )) {
+            val result = TriggerAssemblies.group("SEAM:A>B", shape)
+            assertTrue(result.size > 1, "should split: $shape")
+            assertTrue(
+                result.none {
+                    it.grouping == AssemblyGrouping.CONTIGUOUS_CHAIN
+                },
+                "no chain label: $shape",
+            )
+        }
+        // Closed perimeter, common front, backs differing per
+        // side: one perimeter (R31), all backs gated.
+        val perimeter = listOf(
+            cand(0, front = 7, back = 8, ax = 0, ay = 0, bx = 256, by = 0),
+            cand(1, front = 7, back = 9, ax = 256, ay = 0, bx = 256, by = 256),
+            cand(2, front = 7, back = 10, ax = 256, ay = 256, bx = 0, by = 256),
+            cand(3, front = 7, back = -1, ax = 0, ay = 256, bx = 0, by = 0),
+        )
+        val perimGrouped =
+            TriggerAssemblies.group("SEAM:A>B", perimeter)
+        assertEquals(1, perimGrouped.size)
+        assertEquals(
+            AssemblyGrouping.CLOSED_PERIMETER,
+            perimGrouped[0].grouping,
+        )
+        assertEquals(
+            listOf(8, 9, 10, -1), perimGrouped[0].allBackSectors,
+        )
+        // Collinear, common front, backs differing: one wall.
+        val wall = (0 until 3).map { i ->
+            cand(
+                i, front = 7, back = 20 + i,
+                ax = i * 100, ay = 0, bx = (i + 1) * 100, by = 0,
+            )
+        }
+        val wallGrouped = TriggerAssemblies.group("SEAM:A>B", wall)
+        assertEquals(1, wallGrouped.size)
+        assertEquals(
+            AssemblyGrouping.COLLINEAR_CONTIGUOUS,
+            wallGrouped[0].grouping,
+        )
+        assertEquals(
+            listOf(20, 21, 22), wallGrouped[0].allBackSectors,
+        )
+        // Neither sector common to the whole collinear chain
+        // (fronts and backs both change): fail closed to
+        // distinct assemblies, no guessed split point.
+        val neither = listOf(
+            cand(0, front = 10, back = 99, ax = 0, ay = 0, bx = 100, by = 0),
+            cand(1, front = 11, back = 99, ax = 100, ay = 0, bx = 200, by = 0),
+            cand(2, front = 11, back = 98, ax = 200, ay = 0, bx = 300, by = 0),
+        )
+        assertEquals(
+            3,
+            TriggerAssemblies.group("SEAM:A>B", neither).size,
         )
     }
 

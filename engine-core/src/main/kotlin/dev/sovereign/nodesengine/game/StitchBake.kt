@@ -113,34 +113,54 @@ import dev.sovereign.nodesengine.wad.Vertex
 enum class TriggerKind { SWITCH, WALK_OVER, GUN, UNKNOWN }
 
 /** How a [TriggerAssembly]'s segments were proven to be one
- *  authored exit (R30). A multi-segment assembly of either
- *  grouped kind may void-airlock; it can never true-graft --
- *  a graft cuts exactly one authored portal line. */
+ *  authored exit (R30, extended R31). A multi-segment assembly
+ *  of any grouped kind may void-airlock; it can never
+ *  true-graft -- a graft cuts exactly one authored portal
+ *  line, so GREEN/grafted stays true-graft-only. */
 enum class AssemblyGrouping {
     /** One recorded trigger line; no grouping proof needed. */
     SINGLE,
 
-    /** Collinear contiguous segments, same special/kind and
-     *  same back sector; front sectors may differ along the
-     *  wall (R30 rule a, the E2M3>E2M4 shape: five segments,
-     *  five front sectors, one shared back sector). */
+    /** Collinear contiguous segments, same special/kind, with
+     *  one sector common to the whole wall: same back sector
+     *  and front sectors may differ along it (R30 rule a, the
+     *  E2M3>E2M4 shape), or (R31) same front sector and back
+     *  sectors may differ behind it. A chain with neither a
+     *  common front nor a common real back sector proves
+     *  nothing and stays distinct assemblies. */
     COLLINEAR_CONTIGUOUS,
 
     /** Segments forming one closed simple perimeter, same
-     *  special/kind and same front/back sector pair (R30
-     *  rule b, the E3M1>E3M2 shape: four perimeter sides). */
+     *  special/kind and same front sector; back sectors may
+     *  differ per side (R30 rule b same front/back pair, the
+     *  E3M1>E3M2 shape; R31 common-front generalisation). The
+     *  front is the player side, so common-front keeps one
+     *  reachability; differing fronts around a shared back
+     *  stay unproven for this shape. */
     CLOSED_PERIMETER,
+
+    /** Segments forming one open contiguous chain (R31): a
+     *  simple endpoint-connected path that turns at least one
+     *  corner, same special/kind and same front sector, back
+     *  sectors may differ. An exit wall authored around a
+     *  corner of one sector is one exit surface; a branch, a
+     *  spur, a crossing, a gap, or a differing front sector
+     *  proves nothing. */
+    CONTIGUOUS_CHAIN,
 }
 
 /**
  * One proven authored exit assembly (R29, grouping generalised
- * R30 on Glenn's choice A): recorded trigger lines that are the
- * same authored exit authored as segments, proven one of two
- * ways -- (a) collinear and contiguous (shared vertex or zero
- * gap), same original special/kind, same back sector, front
- * sectors allowed to differ along the wall; or (b) one closed
- * simple perimeter, same special/kind, same front/back sector
- * pair. Anything else is a distinct assembly; choosing between
+ * R30 on Glenn's choice A, extended R31): recorded trigger
+ * lines that are the same authored exit authored as segments,
+ * proven one of three ways -- (a) collinear and contiguous
+ * (shared vertex or zero gap), same original special/kind,
+ * one sector common to the whole wall (shared back with
+ * fronts differing, or shared front with backs differing);
+ * (b) one closed simple perimeter, same special/kind, same
+ * front sector; or (c) one open contiguous chain turning a
+ * corner, same special/kind, same front sector. Anything
+ * else is a distinct assembly; choosing between
  * distinct assemblies is explicit spec data
  * ([StitchClusterSpec.triggerAssemblyChoices]), never an
  * algorithm's guess (nearest/longest/lowest-index is not proof).
@@ -161,7 +181,9 @@ data class TriggerAssembly(
      *  gating checks every sector in [allFrontSectors]. */
     val frontSector: Int,
     /** Back (side1) sector of the lowest-index segment; -1 if
-     *  one-sided. Grouped assemblies share one back sector. */
+     *  one-sided. Grouped assemblies may carry several back
+     *  sectors when the front is the common sector (R31);
+     *  gating checks every sector in [allBackSectors]. */
     val backSector: Int,
     /** Distinct front sectors over all segments, in segment
      *  order. Empty only on hand-built assemblies. */
@@ -201,34 +223,51 @@ object TriggerAssemblies {
 
     /**
      * Group [candidates] into assemblies, ordered by lowest line
-     * index (the order spec choices index into). Two proofs, both
-     * fail-closed; anything unproven stays a distinct assembly:
+     * index (the order spec choices index into). Three proofs,
+     * all fail-closed; anything unproven stays a distinct
+     * assembly:
      *
-     *  (a) Collinear-contiguous (R29, generalised R30): same
-     *      special/kind, both non-degenerate, collinear, and
-     *      contiguous along that line (projection intervals
-     *      overlap or touch), same back sector -- front sectors
-     *      may differ along the wall only when that shared back
-     *      sector is a real sector (>= 0). One-sided segments
-     *      (back -1) still join only on the same front sector,
-     *      exactly as R29. Chains merge transitively; every
-     *      member of a chain shares the one back sector.
-     *  (b) Closed perimeter (R30): a whole endpoint-connected
-     *      component of same-special, same front/back-pair
-     *      segments that is one closed simple polygon -- at
-     *      least 3 segments, every vertex degree exactly 2,
-     *      distinct edges, non-zero area, no segment crossing
-     *      or touching a non-adjacent segment, adjacent segments
-     *      meeting only at their shared vertex (a split side,
-     *      collinear continuing straight, is allowed). An open
-     *      chain, a spur, a shared corner between two loops, a
-     *      bowtie, or a backtracked edge proves nothing: the
-     *      component falls through to rule (a) / distinct
-     *      assemblies, never a partial perimeter guess.
+     *  (a) Collinear-contiguous (R29, generalised R30/R31):
+     *      same special/kind, both non-degenerate, collinear,
+     *      and contiguous along that line (projection intervals
+     *      overlap or touch), with one sector common to the
+     *      whole chain -- same back sector (real, >= 0) with
+     *      front sectors differing along the wall, or same
+     *      front sector with back sectors differing behind it
+     *      (one-sided backs included). Pairwise joins merge
+     *      transitively, but a merged chain with neither a
+     *      common front nor a common real back sector is not
+     *      one proven exit: it falls back to distinct
+     *      assemblies, never a partial guess.
+     *  (b) Closed perimeter (R30, common-front R31): a whole
+     *      endpoint-connected component of same-special,
+     *      same-front-sector segments (backs may differ) that
+     *      is one closed simple polygon -- at least 3 segments,
+     *      every vertex degree exactly 2, distinct edges,
+     *      non-zero area, no segment crossing or touching a
+     *      non-adjacent segment, adjacent segments meeting
+     *      only at their shared vertex (a split side, collinear
+     *      continuing straight, is allowed). A spur, a shared
+     *      corner between two loops, a bowtie, or a backtracked
+     *      edge proves nothing: the component falls through to
+     *      rules (c)/(a) / distinct assemblies, never a partial
+     *      perimeter guess.
+     *  (c) Contiguous chain (R31): a whole endpoint-connected
+     *      component of same-special, same-front-sector
+     *      segments (backs may differ) that is one simple open
+     *      path turning at least one corner -- at least 2
+     *      segments, exactly two degree-1 vertices and the rest
+     *      degree 2, distinct edges, no non-adjacent touch,
+     *      adjacent segments meeting only at their shared
+     *      vertex. All-collinear components belong to rule (a),
+     *      not here. A branch/spur (a degree-3 vertex), a
+     *      crossing, a gap, or a differing front sector proves
+     *      nothing.
      *
-     * Perimeter components are claimed first; the remaining
-     * candidates group by rule (a). A perimeter plus a disjoint
-     * extra exit stays two assemblies and needs a spec choice.
+     * Perimeter components are claimed first, then chains; the
+     * remaining candidates group by rule (a). A perimeter or
+     * chain plus a disjoint extra exit stays two assemblies
+     * and needs a spec choice.
      */
     fun group(
         seamId: String,
@@ -259,17 +298,20 @@ object TriggerAssemblies {
             )
         }
 
-        // Rule (b): closed perimeters, per (special, front, back)
-        // partition. Components are endpoint-connected sets; only
-        // a whole component can prove a perimeter.
+        // Rules (b)/(c): closed perimeters, then open chains,
+        // per (special, front) partition -- the front is the
+        // player side, so a common front keeps one
+        // reachability while backs may differ per segment
+        // (R31). Components are endpoint-connected sets; only
+        // a whole component can prove either shape.
         val partitions = sorted.indices.groupBy {
             val c = sorted[it]
-            Triple(c.special, c.frontSector, c.backSector)
+            c.special to c.frontSector
         }
         for ((key, members) in partitions) {
-            val (special, front, _) = key
+            val (special, front) = key
             if (kindOf(special) == TriggerKind.UNKNOWN ||
-                front < 0 || members.size < 3
+                front < 0 || members.size < 2
             ) {
                 continue
             }
@@ -281,6 +323,26 @@ object TriggerAssemblies {
                     assemblies += assembly(
                         component.sortedBy { sorted[it].lineIndex },
                         AssemblyGrouping.CLOSED_PERIMETER,
+                    )
+                }
+            }
+        }
+        for ((key, members) in partitions) {
+            val (special, front) = key
+            if (kindOf(special) == TriggerKind.UNKNOWN ||
+                front < 0 || members.size < 2
+            ) {
+                continue
+            }
+            val rest = members.filter { !claimed[it] }
+            for (component in endpointComponents(sorted, rest)) {
+                if (component.size >= 2 &&
+                    isContiguousChain(sorted, component)
+                ) {
+                    component.forEach { claimed[it] = true }
+                    assemblies += assembly(
+                        component.sortedBy { sorted[it].lineIndex },
+                        AssemblyGrouping.CONTIGUOUS_CHAIN,
                     )
                 }
             }
@@ -311,6 +373,25 @@ object TriggerAssemblies {
         }
         for (members in rest.groupBy { find(it) }.values) {
             val ordered = members.sortedBy { sorted[it].lineIndex }
+            // Whole-chain proof (R31): one sector common to
+            // every segment -- a common front, or a common
+            // real back. A pairwise-joined chain with neither
+            // (fronts and backs both changing along the wall)
+            // is not one proven exit; fail closed to distinct
+            // assemblies rather than guessing a split point.
+            val commonFront = ordered
+                .map { sorted[it].frontSector }.distinct().size == 1
+            val backs = ordered.map { sorted[it].backSector }
+                .distinct()
+            val commonBack = backs.size == 1 && backs[0] >= 0
+            if (ordered.size > 1 && !commonFront && !commonBack) {
+                for (member in ordered) {
+                    assemblies += assembly(
+                        listOf(member), AssemblyGrouping.SINGLE,
+                    )
+                }
+                continue
+            }
             assemblies += assembly(
                 ordered,
                 if (ordered.size == 1) {
@@ -405,10 +486,54 @@ object TriggerAssemblies {
             at = next
         }
         if (at != start || area2 == 0L) return false
-        // Simple polygon: non-adjacent segments must not touch at
-        // all; adjacent segments only at their shared vertex (a
-        // collinear split side continuing straight passes, a
-        // backtrack overlapping its neighbour fails).
+        return simpleContact(lines)
+    }
+
+    /**
+     * Open contiguous-chain proof for one endpoint-connected
+     * component (R31): a single simple path (exactly two
+     * degree-1 vertices, the rest degree 2, one more vertex
+     * than segments, distinct non-degenerate edges) turning at
+     * least one corner, with no improper segment contact.
+     * All-collinear components are rule (a)'s, not a chain.
+     */
+    private fun isContiguousChain(
+        sorted: List<Candidate>,
+        component: List<Int>,
+    ): Boolean {
+        val lines = component.map { sorted[it] }
+        val degree = mutableMapOf<Pair<Int, Int>, Int>()
+        val edges = mutableSetOf<Set<Pair<Int, Int>>>()
+        for (c in lines) {
+            val a = c.ax to c.ay
+            val b = c.bx to c.by
+            if (a == b) return false // degenerate segment
+            if (!edges.add(setOf(a, b))) return false // duplicate
+            degree[a] = (degree[a] ?: 0) + 1
+            degree[b] = (degree[b] ?: 0) + 1
+        }
+        if (degree.size != lines.size + 1) return false
+        if (degree.values.count { it == 1 } != 2 ||
+            degree.values.any { it > 2 }
+        ) return false
+        // At least one corner: some segment not parallel to the
+        // first. A straight run is collinear-contiguous (a).
+        val first = lines[0]
+        val fdx = (first.bx - first.ax).toLong()
+        val fdy = (first.by - first.ay).toLong()
+        val turns = lines.any { c ->
+            fdx * (c.by - c.ay) - fdy * (c.bx - c.ax) != 0L
+        }
+        if (!turns) return false
+        return simpleContact(lines)
+    }
+
+    /** Simple-shape contact proof shared by perimeter/chain:
+     *  non-adjacent segments must not touch at all; adjacent
+     *  segments only at their shared vertex (a collinear split
+     *  side continuing straight passes, a backtrack overlapping
+     *  its neighbour fails). */
+    private fun simpleContact(lines: List<Candidate>): Boolean {
         for (i in lines.indices) {
             for (j in i + 1 until lines.size) {
                 val a = lines[i]; val b = lines[j]
@@ -476,13 +601,15 @@ object TriggerAssemblies {
         if (a.special != b.special || kindOf(a.special) ==
             TriggerKind.UNKNOWN
         ) return false
-        // Same back sector always; front sectors may differ only
-        // across a real shared back sector (R30 rule a). A shared
-        // one-sided void (back -1) proves nothing about two
-        // different front sectors being one exit.
+        // One sector common to the pair (R31): same front
+        // sector (backs may differ, one-sided included -- the
+        // player side is one sector, one reachability), or
+        // same real back sector with fronts differing (R30).
+        // A shared one-sided void (back -1) proves nothing
+        // about two different front sectors being one exit.
         if (a.frontSector < 0 || b.frontSector < 0 ||
-            a.backSector != b.backSector ||
-            (a.frontSector != b.frontSector && a.backSector < 0)
+            (a.frontSector != b.frontSector &&
+                (a.backSector != b.backSector || a.backSector < 0))
         ) return false
         val adx = (a.bx - a.ax).toLong(); val ady = (a.by - a.ay).toLong()
         val bdx = (b.bx - b.ax).toLong(); val bdy = (b.by - b.ay).toLong()

@@ -67,9 +67,10 @@ import dev.sovereign.nodesengine.wad.Vertex
  * HOST_DRIVEN_FALLBACK. If no seam synthesizes, the result is
  * [SeamCorridorResult.Denied] with all reasons and the untouched
  * bake, exactly as before R29. Trigger lines are resolved as
- * proven assemblies (R30: collinear-contiguous segments with a
- * shared back sector, front sectors may differ, or one closed
- * perimeter with a shared front/back pair; see
+ * proven assemblies (R30/R31: collinear-contiguous segments
+ * with one sector common to the wall, one closed perimeter
+ * with a shared front sector, or one open contiguous chain
+ * turning a corner of a shared front sector; see
  * [TriggerAssemblies]) or by explicit spec choice -- never
  * nearest/longest. A multi-segment assembly airlocks at best;
  * it never true-grafts. The gates are the point:

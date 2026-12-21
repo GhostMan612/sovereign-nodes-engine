@@ -38,13 +38,21 @@ SeamCorridor.planSeam gates):
          headroom, thing-free void rectangle. Explicitly NOT
          GREEN and never a graft claim; denials[] keeps the exact
          graft denial rules. Every seam also carries
-         fallback_mode graft|airlock|host.
-  Trigger assemblies (R30, same grouping rule as the engine for
-  official-pack re-census): trigger_assembly_grouping is
+         fallback_mode graft|airlock|host. R31: a seam score
+         below the graft planner floor (S-SCORE) no longer
+         pre-empts a census-proven airlock -- the score gates
+         the graft, not the host-assisted crossing; hard
+         breaks, Operation boundaries, and cluster caps still
+         stay RED (never co-resident, never airlocked).
+  Trigger assemblies (R30/R31, same grouping rule as the engine
+  for official-pack re-census): trigger_assembly_grouping is
   "single" | "collinear-contiguous" (contiguous segments, same
-  special/kind, same back sector, front sectors may differ) |
+  special/kind, one sector common to the wall) |
   "closed-perimeter" (one closed simple perimeter, same
-  special/kind, same front/back pair). A multi-segment chosen
+  special/kind, same front sector, backs may differ) |
+  "contiguous-chain" (R31: one open simple path turning a
+  corner, same special/kind, same front sector, backs may
+  differ). A multi-segment chosen
   assembly (trigger_assembly_segments > 1, or grouping other
   than "single") is airlock-at-best: G-TRIGGER-ASSEMBLY denies
   the graft, so GREEN stays true-graft-only (exactly one chosen
@@ -72,7 +80,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/3"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/4"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 10_000      # ClusterPlan assumed cap
 COORD_SPAN_LIMIT = 65_536          # int16 coordinate span
@@ -175,7 +183,7 @@ GEOMETRY_FIELDS = {
     "trigger_assembly_grouping", "trigger_assembly_segments",
 }
 ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
-                      "closed-perimeter"}
+                      "closed-perimeter", "contiguous-chain"}
 GEOMETRY_REQUIRED = [
     "trigger_count", "trigger_east_edge_vertical_one_sided",
     "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
@@ -557,6 +565,8 @@ def audit_geometry(seam, geom):
         and (grouping != "single" or segments == 1)
         and (grouping != "collinear-contiguous"
              or (segments is not None and segments >= 2))
+        and (grouping != "contiguous-chain"
+             or (segments is not None and segments >= 2))
         and (grouping != "closed-perimeter"
              or (segments is not None and segments >= 3)))
     check("G-TRIGGER-ASSEMBLY", grouping_ok and segments == 1,
@@ -644,13 +654,14 @@ def compile_all(census_path=None):
             continue
         fields = seam_fields.get((seam.src, seam.dst), {})
         score = fields.get("seam_score")
-        if score is not None and score < SEAM_SCORE_FLOOR:
+        score_fail = score is not None and score < SEAM_SCORE_FLOOR
+        if score_fail:
             seam.deny("S-SCORE",
-                      "seam score %d below planner floor %d; demoted "
-                      "to virtual" % (score, SEAM_SCORE_FLOOR),
+                      "seam score %d below planner floor %d; graft "
+                      "demoted to virtual (a census-proven airlock "
+                      "still crosses host-assisted, R31)"
+                      % (score, SEAM_SCORE_FLOOR),
                       {"seam_score": score})
-            seam.bucket = "RED"
-            continue
         geom_result, count_ok = audit_geometry(
             seam, fields.get("geometry") or {})
         unverified = geom_result == "missing"
@@ -671,15 +682,18 @@ def compile_all(census_path=None):
         # assemblies with no choice (or no trigger line at all)
         # fall back host-driven however the census labels them.
         airlock = bool(geom.get("airlock_proven")) and count_ok
-        if geom_result == "pass" and not unverified:
+        if geom_result == "pass" and not unverified \
+                and not score_fail:
             seam.bucket = "GREEN"
             seam.fallback_mode = "graft"
         elif airlock and geom_result != "missing":
-            # Graft denied/deferred, airlock census-proven:
-            # separate bucket, never GREEN.
+            # Graft denied/deferred (geometry and/or S-SCORE),
+            # airlock census-proven: separate bucket, never
+            # GREEN. Cluster caps below can still split this
+            # seam back to RED -- not co-resident, no airlock.
             seam.bucket = "YELLOW-AIRLOCK"
             seam.fallback_mode = "airlock"
-        elif geom_result == "fail":
+        elif geom_result == "fail" or score_fail:
             seam.bucket = "RED"
         else:
             seam.bucket = "YELLOW"
@@ -830,9 +844,27 @@ def manifests(census_path=None):
                          for b in ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")},
         "denials": sum(len(s.denials) for s in seam_list),
     }
+    # R31: RED seams grouped by denial rule -- every rule a
+    # RED seam carries (records), plus how many RED seams carry
+    # that rule alone (sole_rule), so structural overlap (e.g.
+    # hard break on an Operation boundary) is explicit and the
+    # convertible mainline pool is separable from hard RED.
+    red_groups = {}
+    for seam in seam_list:
+        if seam.bucket != "RED":
+            continue
+        rules = [d["rule"] for d in seam.denials]
+        for rule in rules:
+            g = red_groups.setdefault(rule, {
+                "rule": rule, "seams": [], "sole_rule_seams": 0})
+            if seam.id not in g["seams"]:
+                g["seams"].append(seam.id)
+            if len(rules) == 1:
+                g["sole_rule_seams"] += 1
     denial_doc = {
         "schema": SCHEMA, "totals": totals,
         "groups": [groups[r] for r in sorted(groups)],
+        "red_groups": [red_groups[r] for r in sorted(red_groups)],
     }
     docs["denial-report.json"] = denial_doc
     index = {
@@ -870,6 +902,17 @@ def denial_markdown(denial_doc):
         buckets = ", ".join("%s %d" % kv
                             for kv in sorted(g["buckets"].items()))
         lines.append("| %s | %d | %s |" % (g["rule"], g["count"], buckets))
+    lines.extend([
+        "", "## RED seams by denial rule", "",
+        "A RED seam is counted under every rule it carries; "
+        "sole-rule counts the RED seams carrying that rule "
+        "alone (overlap is explicit, e.g. hard break on an "
+        "Operation boundary).", "",
+        "| Rule | RED seams | Sole-rule RED |", "|---|---:|---:|",
+    ])
+    for g in denial_doc.get("red_groups", []):
+        lines.append("| %s | %d | %d |" % (
+            g["rule"], len(g["seams"]), g["sole_rule_seams"]))
     lines.append("")
     for g in denial_doc["groups"]:
         lines.append("## %s (%d)" % (g["rule"], g["count"]))
@@ -930,6 +973,7 @@ def cmd_check(args):
             if hashlib.sha256(fh.read()).hexdigest() != digest:
                 raise Fail("%s hash mismatch" % name)
     seen_maps, seam_count = [], 0
+    red_by_rule = {}
     for summary in index["operations"]:
         with open(os.path.join(out, summary["file"]),
                   encoding="utf-8") as fh:
@@ -963,6 +1007,10 @@ def cmd_check(args):
                 if not denial.get("rule") or not denial.get("reason"):
                     raise Fail("%s denial missing rule/reason"
                                % seam["id"])
+            if seam["bucket"] == "RED":
+                for rule in [d["rule"] for d in seam["denials"]]:
+                    red_by_rule.setdefault(rule, set()).add(
+                        seam["id"])
     if len(seen_maps) != 196 or len(set(seen_maps)) != 196:
         raise Fail("manifests cover %d maps (%d unique), want 196"
                    % (len(seen_maps), len(set(seen_maps))))
@@ -972,6 +1020,15 @@ def cmd_check(args):
     if seam_count != index["totals"]["seams"]:
         raise Fail("seam count %d != index %d"
                    % (seam_count, index["totals"]["seams"]))
+    # R31: denial-report red_groups must match the manifests.
+    with open(os.path.join(out, "denial-report.json"),
+              encoding="utf-8") as fh:
+        denial_doc = json.load(fh)
+    reported = {g["rule"]: set(g["seams"])
+                for g in denial_doc.get("red_groups", [])}
+    if reported != red_by_rule:
+        raise Fail("denial-report red_groups do not match the "
+                   "RED seams in the manifests")
     print(json.dumps({"check": "PASS", "maps": 196, "operations": 30,
                       "seams": seam_count}, sort_keys=True))
     return 0

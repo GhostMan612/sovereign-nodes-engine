@@ -3,7 +3,7 @@
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
 into 30 Operation manifests with GREEN / YELLOW /
-YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/3, R30)
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/4, R31)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
 nothing, and claims no graft acceptance. Demo-sync stays parked
@@ -48,27 +48,34 @@ transcription of any external Ops document.
   with several assemblies) — never nearest/longest. Distinct
   assemblies without a choice can neither graft nor airlock,
   whatever `airlock_proven` claims.
-- **Unified assemblies (R30, Glenn choice A)** — the census uses
-  the engine's grouping rule for official-pack re-census:
-  `trigger_assembly_grouping` is `single`,
+- **Unified assemblies (R30, Glenn choice A; extended R31)** —
+  the census uses the engine's grouping rule for official-pack
+  re-census: `trigger_assembly_grouping` is `single`,
   `collinear-contiguous` (contiguous segments, same
-  special/kind, same back sector, front sectors may differ —
-  the E2M3→E2M4 five-segment shape), or `closed-perimeter`
-  (one closed simple perimeter, same special/kind, same
-  front/back pair — the E3M1→E3M2 four-side shape), with
-  `trigger_assembly_segments` the chosen assembly's segment
-  count. Multi-segment (or unproven segment count) denies the
-  graft with `G-TRIGGER-ASSEMBLY`: airlock-at-best, GREEN stays
-  true-graft-only. Inconsistent grouping claims (perimeter
-  under 3 segments, segments over `trigger_count`, grouping
-  without an assembly count) fail closed to host fallback.
-  Seam records echo grouping/segments; `check` rejects a GREEN
-  seam carrying a multi-segment assembly.
+  special/kind, one sector common to the wall — shared back
+  with fronts differing, the E2M3→E2M4 five-segment shape, or
+  R31 shared front with backs differing), `closed-perimeter`
+  (one closed simple perimeter, same special/kind, same front
+  sector, backs may differ — the E3M1→E3M2 four-side shape),
+  or `contiguous-chain` (R31: one open simple path turning a
+  corner, same special/kind, same front sector, backs may
+  differ), with `trigger_assembly_segments` the chosen
+  assembly's segment count. Multi-segment (or unproven segment
+  count) denies the graft with `G-TRIGGER-ASSEMBLY`:
+  airlock-at-best, GREEN stays true-graft-only. Inconsistent
+  grouping claims (perimeter under 3 segments, chain/collinear
+  under 2, segments over `trigger_count`, grouping without an
+  assembly count) fail closed to host fallback. Seam records
+  echo grouping/segments; `check` rejects a GREEN seam
+  carrying a multi-segment assembly.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
-  Operation boundary, failed geometry gate (`G-*`), seam score
-  below the planner floor 70 (`S-SCORE`), or cluster cap exceeded
-  (`C-*`, cluster split at that seam).
+  Operation boundary, failed geometry gate (`G-*`) without a
+  census-proven airlock, seam score below the planner floor 70
+  (`S-SCORE`) without a census-proven airlock (R31: the score
+  gates the graft, not the host-assisted crossing), or cluster
+  cap exceeded (`C-*`, cluster split at that seam; cap-split
+  seams are not co-resident and never airlock).
 
 Every YELLOW/YELLOW-AIRLOCK/RED seam carries `denials[]` with a stable rule id,
 reason, and evidence values. The default built-in census has no
@@ -87,10 +94,13 @@ python3 scripts/auto_stitch.py check --out <dir>
 Output is deterministic (no timestamps): `op-01.json` …
 `op-30.json`, `index.json` (totals + sha256 of every other file),
 `denial-report.json` and `denial-report.md` (denials grouped by
-rule). `check` re-verifies hashes, 196 unique maps, 30 Operations,
-and that every YELLOW/YELLOW-AIRLOCK/RED seam has a
-rule + reason (GREEN requires `fallback_mode: graft`,
-YELLOW-AIRLOCK requires `fallback_mode: airlock`).
+rule, plus R31 `red_groups`: RED seams by denial rule with
+sole-rule counts, overlap explicit). `check` re-verifies hashes,
+196 unique maps, 30 Operations, that every
+YELLOW/YELLOW-AIRLOCK/RED seam has a rule + reason (GREEN
+requires `fallback_mode: graft`, YELLOW-AIRLOCK requires
+`fallback_mode: airlock`), and that `red_groups` matches the
+manifests' RED seams.
 
 ## Census input (real-pack opt-in, outside git)
 
