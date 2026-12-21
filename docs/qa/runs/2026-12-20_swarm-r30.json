@@ -1,0 +1,53 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-r30-head-device-untested",
+  "base": "c0002ab44d9b663d27cad28e34bc9bace62543cd",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R30; Python 142/142",
+  "ci": "verified on final head after push (see PR #11 checks); Maven 429 flake rerun only if it occurs",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; demo-sync parked not closed, NOT claimed; no DNA headers",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Glenn A unified assemblies: collinear-contiguous same special/kind+back sector (fronts may differ across shared back) + closed perimeter same special+sector pair simple cycle, fail-closed; multi-segment airlock never graft, GREEN true-graft-only; patch 60078 B 7 files +983/-65 apply-clean c0002ab",
+    "Freedoom smoke pass 68 fail 0 notPresent 128 grafted 0/9 airlock 9/9 fallback 0/9; suite 761/761 integrator-run",
+    "Official re-census aggregate: auto-stitch 228 seams GREEN0 YELLOW0 YELLOW-AIRLOCK48 RED180 807 denials; Glenn-A forecast YELLOW-AIRLOCK96 RED132 GREEN0; official smoke pass174 fail1(RUST MAP13 XNOD) notPresent21, bake-denied E2M2 tag1044 escapes +1000 block"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "R30 device airlock walk/HUD screenshot",
+    "Tag-block escape fix + XNOD loader (R31)",
+    "True graft bent-corridor/BSP path"
+  ],
+  "demo_sync_claimed": false,
+  "device": "glenn-screenshot-20dec-graft-denied-fallback-r30-head-untested-earlier-apk-tested",
+  "device_note": "R30 head device-UNTESTED; airlock walk/HUD screenshot owed; earlier APK tested by Glenn",
+  "flag_note": "no execution-risk flag tripped R30",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "d954d4bd32f2d4a0aa7c96c62a3a55704e4a0853",
+  "lanes_integrated": [
+    "lane01-builder",
+    "lane02-census"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits; no DNA headers",
+  "pr": 11,
+  "production_sources": 66,
+  "python_suite": "142/142 (corpus-oracle 58 + qa 43 + scripts 41; lane full, scripts integrator-run)",
+  "replay": "match",
+  "rollback": "revert d954d4bd32f2d4a0aa7c96c62a3a55704e4a0853 plus R30 docs/QA commit",
+  "run": "swarm-r30-integration",
+  "status": "pass",
+  "suite": "761/761",
+  "suite_base": "756/756",
+  "suite_first_run": "761 found integrator manual kotlinc+JUnit 86 containers 761 successful 0 failed; Freedoom smoke 68/0/128 airlock 9/9; anchor unchanged not re-run no playsim diff"
+}

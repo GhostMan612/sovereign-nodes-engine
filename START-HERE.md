@@ -1,6 +1,8 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R29, base `9f27276`, draft PR #11):**
+**Current state (R30, base `c0002ab`, feat `d954d4b`, draft PR #11):** Glenn A unified contiguous/perimeter assemblies; Freedoom grafted 0/9 airlock **9/9** fallback 0/9; suite **761/761**, Python **142/142**, corpus 0/8 parked; official census GREEN 0/YELLOW-AIRLOCK 48/RED 180, smoke 174/1/21. Device UNTESTED R30 head.
+
+**R29 (base `9f27276`):**
 Lane01 geometry integrated under Glenn go-ahead despite
 flag `call_01a295955df876bb856f3983cafe9afc`; feat
 `d23d63b`. Trigger assemblies (proof same special/kind +
