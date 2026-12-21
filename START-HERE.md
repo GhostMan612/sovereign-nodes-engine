@@ -1,6 +1,8 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R32, base `a2ba3d1`, feat `17d21e1`, draft PR #11):** lane01 XNOD/ZNOD + 32-bit child encoding and lane02 variable tag blocks integrated under Glenn go-ahead despite flags `call_01a29612a67e7170819a070a5137891f`/`call_01a296127d3a746599866049cbc56cf2`; suite **775/775** integrator-run, Python **144/144**, corpus 0/8 parked; official smoke **175/0/21**, clusters **6/6 VOID_AIRLOCK grafted 0 fallback 0 bake-denied 0**. Device UNTESTED R32 head.
+**Current state (R33, base `58c90bc`, draft PR #11):** docs/QA-truth only; official-pack re-census 228 seams **GREEN 0/YELLOW 0/YELLOW-AIRLOCK 95/RED 133**, denials **777** (forecast YA 96/RED 132, conversion +48 vs producer R29 baseline, G-TRIGGER-COUNT 57->5 exact); Python **144/144**, auto-stitch check PASS, suite unchanged **775/775**, corpus 0/8 parked; smoke lane flag-stopped `call_01a29667184d772c85862fb04e8a9271` excluded untouched, smoke NOT run R33 (last R32 175/0/21). Device UNTESTED R33 head.
+
+**R32 (base `a2ba3d1`, feat `17d21e1`):** lane01 XNOD/ZNOD + 32-bit child encoding and lane02 variable tag blocks integrated under Glenn go-ahead despite flags `call_01a29612a67e7170819a070a5137891f`/`call_01a296127d3a746599866049cbc56cf2`; suite **775/775** integrator-run, Python **144/144**, corpus 0/8 parked; official smoke **175/0/21**, clusters **6/6 VOID_AIRLOCK grafted 0 fallback 0 bake-denied 0**. Device UNTESTED R32 head.
 
 **R31 partial (base `451460e`, feat `d523405`):** lane03 RED classifier only (lane01/02 then flag-excluded); CONTIGUOUS_CHAIN + common-front assemblies, auto-stitch/4 `red_groups`; suite **762/762** CI, Python **144/144**; RED 180 = 113 structural + 67 mainline, official conversion UNVERIFIED.
 
