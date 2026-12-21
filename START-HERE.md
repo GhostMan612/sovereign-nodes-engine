@@ -1,6 +1,8 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R31 partial, base `451460e`, feat `d523405`, draft PR #11):** lane03 RED classifier only (lane01/02 flag-excluded untouched); CONTIGUOUS_CHAIN + common-front assemblies, auto-stitch/4 `red_groups`; suite **762/762** CI, Python **144/144**, corpus 0/8 parked; RED 180 = 113 structural + 67 mainline, official conversion UNVERIFIED. Device UNTESTED R31 head.
+**Current state (R32, base `a2ba3d1`, feat `17d21e1`, draft PR #11):** lane01 XNOD/ZNOD + 32-bit child encoding and lane02 variable tag blocks integrated under Glenn go-ahead despite flags `call_01a29612a67e7170819a070a5137891f`/`call_01a296127d3a746599866049cbc56cf2`; suite **775/775** integrator-run, Python **144/144**, corpus 0/8 parked; official smoke **175/0/21**, clusters **6/6 VOID_AIRLOCK grafted 0 fallback 0 bake-denied 0**. Device UNTESTED R32 head.
+
+**R31 partial (base `451460e`, feat `d523405`):** lane03 RED classifier only (lane01/02 then flag-excluded); CONTIGUOUS_CHAIN + common-front assemblies, auto-stitch/4 `red_groups`; suite **762/762** CI, Python **144/144**; RED 180 = 113 structural + 67 mainline, official conversion UNVERIFIED.
 
 **R30 (base `c0002ab`, feat `d954d4b`):** Glenn A unified contiguous/perimeter assemblies; Freedoom grafted 0/9 airlock **9/9** fallback 0/9; suite **761/761**, Python **142/142**; official census GREEN 0/YELLOW-AIRLOCK 48/RED 180, smoke 174/1/21.
 
