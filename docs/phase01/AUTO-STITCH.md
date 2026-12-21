@@ -3,8 +3,9 @@
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
 into 30 Operation manifests with GREEN / YELLOW /
-YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/7, R37: airlock front-headroom
-evidence + RED decomposition; /6 R36 sector-special-11
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/8, R38: synthesized
+void-airlock ceiling + per-trigger-unit standability proof; /7 R37
+front-headroom minimum + RED decomposition; /6 R36 sector-special-11
 triggers; /5 R34 unified-all grouping)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
@@ -89,32 +90,74 @@ transcription of any external Ops document.
   producer (outside git, aggregate only) mirrors the R35
   headroom gate (`MIN_CLEARANCE` 56 = player height, not
   64) in its airlock proof and gates sector-trigger sectors
-  like assembly fronts (headroom ≥ 56, sidedef present,
-  non-secret entry).
-- **Airlock front-headroom evidence (R37)** —
-  `geometry.airlock_front_min_headroom` (required; absent
-  is missing geometry, never assumed) is the minimum
-  ceiling-floor over every chosen-assembly front sector
-  and every sector-special-11 trigger sector (-1 when no
-  such sector resolves). The synthesized airlock sector
-  inherits the trigger front floor/ceiling exactly and
-  `SeamCorridor.planAirlock` gates every front/trigger
-  sector at `minClearance` 56 (= player height), so a
-  minimum below 56 denies the airlock with the exact rule
-  `A-AIRLOCK-HEADROOM` however `airlock_proven` claims --
-  RED/host, GREEN stays true-graft-only. Seam records echo
-  the minimum; `check` rejects a GREEN/YELLOW-AIRLOCK seam
-  carrying a sub-56 (or missing) minimum. Official census
-  R36 (schema /6): RED 117 = 113 structural + 4 mainline,
-  all four front-headroom 48-55; schema /7 forecast is
-  unchanged (GREEN 0/YELLOW-AIRLOCK 111/RED 117) once the
-  outside-git producer emits the minimum -- the 111 proven
-  airlocks pass >=56 by the producer's own gate, the 4
-  stay RED under the named rule instead of an unlabelled
-  boolean. No conversion is claimed: converting the 4
-  would need a synthesized airlock ceiling or a
-  dynamic-sector reachability proof, neither of which the
-  census evidences.
+  like assembly fronts (per-unit headroom ≥ 56 per R38
+  below, sidedef present, non-secret entry).
+- **Airlock front-headroom evidence (R38, schema /8)** —
+  `geometry.airlock_front_min_headroom` and
+  `geometry.airlock_trigger_min_unit_max_headroom` (both required;
+  absent is missing geometry, never assumed; max < min
+  fails the census closed) are, respectively, the pool
+  minimum ceiling-floor over every chosen-assembly front
+  sector and every sector-special-11 trigger sector, and
+  the minimum over trigger units (one chosen assembly, or
+  one sector-11 trigger sector) of that unit's maximum
+  ceiling-floor (-1/-1 when no such sector resolves).
+  R38 splits the R37 gate into
+  its two facts, mirroring `SeamCorridor.planAirlock`:
+  (1) true graft stays strict — minimum below 56 (=
+  player height) denies the graft with
+  `G-FRONT-HEADROOM`, GREEN true-graft-only, retained in
+  a YELLOW-AIRLOCK seam's `denials[]`; (2) the void
+  airlock ceiling is synthesized up to inherited
+  floor + 56 (void sector only, int16-capped, authored
+  sectors unchanged, walls one-sided/REJECT-isolated),
+  so airlock standability is a per-trigger-unit existence
+  proof (one standable segment front per assembly, every
+  sector-11 trigger sector standable — R34/R35 preserved)
+  — unit min-of-max below 56 denies
+  the airlock with `A-AIRLOCK-HEADROOM` however
+  `airlock_proven` claims, RED/host. Seam records echo
+  min/unit-max; `check` rejects GREEN with sub-56/missing
+  pool minimum, YELLOW-AIRLOCK with sub-56/missing unit
+  min-of-max or carrying `A-AIRLOCK-HEADROOM`, and any
+  unit value < pool minimum.
+  Official census re-measured R38 (outside-git producer
+  emits both facts; aggregate only): schema /7 step
+  confirmed the R37 forecast exactly (**GREEN 0 /
+  YELLOW-AIRLOCK 111 / RED 117**, clusters 85, denials
+  **763**, RED 113 structural + 4 mainline
+  DOOM2 MAP22>MAP23, TNT MAP04>MAP05, MAP20>MAP21,
+  MAP26>MAP27, all four pool minima below 56, none
+  missing); schema /8 then measured per-unit min-of-max
+  below 56 on all four (k = 0 conversions): **GREEN 0 /
+  YELLOW-AIRLOCK 111 / RED 117**, clusters **85**,
+  denials **767** (each final-4 seam carries both
+  `G-FRONT-HEADROOM` and `A-AIRLOCK-HEADROOM`). The
+  synthesized ceiling therefore converts none of the
+  final 4 — no standable trigger unit is proven for any
+  of them; they stay RED/host. A schema-/7 census (min
+  only) fails closed to YELLOW/host on the missing unit
+  value — do not re-census with the old producer.
+  **Dynamic-sector reachability: spec only, not
+  implemented, no boolean accepted.** The final-4 unit
+  min-of-max measured < 56 on all four (R38 census
+  above), so conversion would need
+  lump-proven
+  evidence that at trigger time some pool sector reaches
+  headroom ≥ 56 and the player can stand there: per pool
+  sector, its tag and every mover special targeting it
+  (door/lift/crusher/floor/ceiling), the mover's own
+  trigger reachability and gating (keys/switches), the
+  resulting floor/ceiling at the trigger state, whether
+  that state latches or times out, kind-specific stand
+  point (switch press / walk-over crossing / gun LOS /
+  sector-11 occupancy at health < 11), and a sector-graph
+  path from source entry that does not over-approximate
+  locked/one-way/damaging sectors. A census boolean
+  claiming this is an unknown field in schema /8 and
+  fails closed; authored-map completability alone is an
+  assumption, not proof, and converting would also drop
+  the explicit host-driven shortcut for that seam.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`) without a
@@ -169,7 +212,8 @@ partitions them exactly.
                "portal_secret": false, "seg_unsplit": true,
                "void_gap": 512, "entry_sector_resolved": true,
                "sector_exit_triggers": 0,
-               "airlock_front_min_headroom": 128}}]
+               "airlock_front_min_headroom": 128,
+               "airlock_trigger_min_unit_max_headroom": 128}}]
 }
 ```
 

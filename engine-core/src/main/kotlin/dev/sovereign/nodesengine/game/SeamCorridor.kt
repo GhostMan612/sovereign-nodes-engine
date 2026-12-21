@@ -85,6 +85,33 @@ import dev.sovereign.nodesengine.wad.Vertex
  * gated on the recorded sector still being the source
  * origin's special-11 sector, and fires only at the authored
  * gating -- health below 11 inside the sector.
+ *
+ * Airlock headroom (R38, final-4 lane): two distinct facts
+ * were conflated in the pre-R38 per-sector gate. (1) The
+ * synthesized void sector inherited the trigger front
+ * floor/ceiling, so a low inheritance sector trapped the
+ * player inside the airlock itself; that is fixed in the
+ * void only -- the airlock ceiling is raised to at least
+ * floor + minClearance (int16-capped, authored sectors
+ * never mutated, walls one-sided/impassable, REJECT-
+ * isolated, host teleport in/out, so no authored opening,
+ * pegging, or sound path changes). (2) Trigger
+ * reachability: the player must be able to stand at
+ * every chosen trigger unit the host can fire on. A
+ * trigger unit is one assembly (its segments are one
+ * authored exit wall, so one standable segment front
+ * proves that exit) or one sector-special-11 trigger
+ * sector. Distinct assemblies under the unified choice
+ * are distinct exits and each must prove a standable
+ * front -- the R34 every-assembly gate is preserved, a
+ * low second assembly still denies whole. If some unit
+ * has no sector at/above player height (the final-4
+ * mainline RED shape, pool min below 56 with per-unit max
+ * still unproven), no standable trigger point is proven
+ * for that exit: a synthesized
+ * ceiling cannot manufacture reachability, dynamic-sector
+ * motion is not lump-proven here, and the seam stays
+ * HOST_DRIVEN_FALLBACK, never GREEN/GRAFTED.
  * The gates are the point:
  * a real authored exit is often a switch line, a non-vertical
  * wall, a wall not on the shelf edge, or a line the node builder
@@ -187,6 +214,19 @@ data class SeamCorridorInfo(
      *  drops below 11 inside one, exactly the authored gating.
      *  Non-empty means the seam could never true-graft. */
     val triggerSectors: List<Int> = emptyList(),
+    /** R38: the void airlock ceiling was synthesized above
+     *  the inherited trigger-front ceiling (raised to
+     *  inherited floor + minClearance) because that front
+     *  sector's headroom was below player height while
+     *  another segment of the same assembly proved a
+     *  standable trigger point. Void sector only; no
+     *  authored sector was mutated and the seam is still
+     *  VOID_AIRLOCK, never GRAFTED. False on grafts and on
+     *  airlocks whose inherited ceiling already fit. */
+    val synthesizedCeiling: Boolean = false,
+    /** R38: synthesized airlock ceiling height when
+     *  [synthesizedCeiling], else null. */
+    val airlockCeilingHeight: Int? = null,
 )
 
 class GraftedStitch(
@@ -278,6 +318,10 @@ object SeamCorridor {
         /** Sector-special-11 trigger sectors (R35); airlock-only,
          *  [assembly] is null on a sector-only seam. */
         val triggerSectors: List<Int> = emptyList(),
+        /** R38 airlock ceiling: max(inherited ceiling,
+         *  inherited floor + minClearance), proven int16 in
+         *  planAirlock. Null on graft plans. */
+        val airlockCeilingHeight: Int? = null,
     )
 
     fun graft(
@@ -589,12 +633,18 @@ object SeamCorridor {
         // gating covers every sector every assembly touches
         // (R30): a collinear wall may front several sectors and
         // a perimeter backs onto its pad sector. Any secret or
-        // unresolvable front/back sector, or any front sector
-        // without headroom, in ANY assembly denies the whole
-        // airlock -- neither grouping nor unification must
-        // smuggle a gated sector past the single-sector checks.
-        // Inheritance still keys on the first assembly's
-        // lowest-index segment front sector.
+        // unresolvable front/back sector in ANY assembly
+        // denies the whole airlock -- neither grouping nor
+        // unification must smuggle a gated sector past the
+        // single-sector checks. Headroom is the one
+        // per-trigger-unit existence gate (R38, below): one
+        // standable segment front proves that assembly's
+        // exit wall, but every chosen assembly / sector-11
+        // trigger sector must prove its own. Inheritance
+        // still keys
+        // on the first assembly's lowest-index segment front
+        // sector, with the void ceiling synthesized up to
+        // floor + minClearance when that sector is low.
         for (assembly in assemblies) {
             for (index in assembly.lineIndices) {
                 val line = map.linedefs.getOrNull(index)
@@ -614,10 +664,12 @@ object SeamCorridor {
         // the source origin: special 11 in the lump (the host
         // suppresses its level-complete firing; a sector whose
         // special was changed is not the recorded trigger),
-        // owned by the source origin, headroom for the player
-        // to stand in it, and a front sidedef to inherit
-        // airlock wall textures from. Any failure denies the
-        // whole airlock, fail closed.
+        // owned by the source origin, and a front sidedef to
+        // inherit airlock wall textures from. Standability
+        // joins the R38 per-unit headroom gate below (each
+        // trigger sector is its own unit; low denies). Any
+        // other failure denies the whole
+        // airlock, fail closed.
         for (sector in triggerSectors) {
             if (sector !in map.sectors.indices) {
                 fail("sector trigger sector $sector unresolvable")
@@ -636,16 +688,6 @@ object SeamCorridor {
                     "sector trigger sector $sector origin " +
                         "${baked.sectorOrigins[sector]} is not " +
                         "source origin ${src.origin}",
-                )
-            }
-            if (sec.ceilingHeight - sec.floorHeight <
-                options.minClearance
-            ) {
-                fail(
-                    "airlock headroom sector trigger sector " +
-                        "$sector " +
-                        "${sec.ceilingHeight - sec.floorHeight} " +
-                        "< minClearance ${options.minClearance}",
                 )
             }
             if (map.sidedefs.none { it.sector == sector }) {
@@ -673,15 +715,81 @@ object SeamCorridor {
                         "(special 9)",
                 )
             }
-            if (sec.ceilingHeight - sec.floorHeight <
-                options.minClearance
+        }
+        // R38 headroom / reachability gate, per trigger
+        // unit. A unit is one chosen assembly (segments =
+        // one authored exit wall; one standable segment
+        // front proves that exit) or one sector-11 trigger
+        // sector. Every unit must contain a sector with
+        // headroom >= minClearance (= player height), the
+        // same standability proxy the pre-R38 gate applied
+        // to every sector -- so a low second assembly under
+        // the unified choice still denies whole (R34), and
+        // a low sector-11 trigger sector still denies
+        // (R35). A unit whose sectors are all below player
+        // height (final-4 shape: pool min below 56) proves no
+        // standable trigger point for that exit: the
+        // synthesized void ceiling below fixes only the
+        // airlock interior and must never manufacture
+        // trigger reachability, and dynamic-sector motion
+        // (door/lift/crusher raising headroom at trigger
+        // time) is not lump-proven, so it denies here
+        // rather than assuming it.
+        val triggerUnits: List<Pair<String, List<Int>>> =
+            assemblies.mapIndexed { i, assembly ->
+                "assembly $i front sectors " +
+                    "${assembly.allFrontSectors}" to
+                    assembly.allFrontSectors
+            } + triggerSectors.map { sector ->
+                "sector trigger sector $sector" to listOf(sector)
+            }
+        for ((unit, sectors) in triggerUnits) {
+            val headrooms = sectors
+                .filter { it in map.sectors.indices }
+                .map {
+                    map.sectors[it].ceilingHeight -
+                        map.sectors[it].floorHeight
+                }
+            val unitMax = headrooms.maxOrNull()
+            val unitMin = headrooms.minOrNull()
+            if (unitMax == null ||
+                unitMax < options.minClearance
             ) {
                 fail(
-                    "airlock headroom sector $sector " +
-                        "${sec.ceilingHeight - sec.floorHeight} " +
-                        "< minClearance ${options.minClearance}",
+                    "airlock headroom sector trigger/front " +
+                        "unit $unit max ${unitMax ?: -1} " +
+                        "(min ${unitMin ?: -1}) " +
+                        "< minClearance " +
+                        "${options.minClearance} (player " +
+                        "height); no standable trigger " +
+                        "front/trigger sector proven for " +
+                        "this exit -- synthesized ceiling " +
+                        "fixes only the void airlock sector, " +
+                        "never trigger reachability; " +
+                        "host-driven fallback, never " +
+                        "GREEN/GRAFTED",
                 )
             }
+        }
+        // R38 synthesized ceiling: inheritance floor/flats/
+        // light from srcSector, ceiling raised in the void
+        // only to floor + minClearance when the inherited
+        // ceiling would trap the player. int16-capped: a
+        // raised ceiling outside the lump height range
+        // denies, never wraps/clamps into a low airlock.
+        val srcSec = map.sectors[srcSector]
+        val raisedCeiling = srcSec.floorHeight.toLong() +
+            options.minClearance.toLong()
+        val airlockCeiling = maxOf(
+            srcSec.ceilingHeight.toLong(), raisedCeiling,
+        )
+        if (airlockCeiling > 32_767L || airlockCeiling < -32_768L) {
+            fail(
+                "synthesized airlock ceiling $airlockCeiling " +
+                    "(inherited floor ${srcSec.floorHeight} + " +
+                    "minClearance ${options.minClearance}) " +
+                    "exceeds int16 height range; fail closed",
+            )
         }
         for (sector in assemblies.flatMap { it.allBackSectors }) {
             if (sector < 0) continue // one-sided: no back sector
@@ -739,6 +847,7 @@ object SeamCorridor {
             srcLine = -1, dstLine = -1,
             srcSector = srcSector, dstSector = entrySector,
             xs = xs, xd = xd, y0 = y0, y1 = y1,
+            airlockCeilingHeight = airlockCeiling.toInt(),
         )
     }
 
@@ -1056,11 +1165,16 @@ object SeamCorridor {
             val airlock = plan.crossing == SeamCrossing.VOID_AIRLOCK
             val corridorSector = sectors.size
             sectors += if (airlock) {
-                // Inherited from the trigger front sector: nothing
-                // invented the pack does not already carry.
+                // Inherited floor/flats/light from the trigger
+                // front sector; ceiling is planAirlock's
+                // proven height (R38: inherited, or synthesized
+                // up to floor + minClearance in the void only
+                // when the inheritance sector was below player
+                // height -- authored sectors never mutated).
                 Sector(
                     floorHeight = srcSec.floorHeight,
-                    ceilingHeight = srcSec.ceilingHeight,
+                    ceilingHeight = plan.airlockCeilingHeight
+                        ?: srcSec.ceilingHeight,
                     floorFlat = srcSec.floorFlat,
                     ceilingFlat = srcSec.ceilingFlat,
                     lightLevel = srcSec.lightLevel,
@@ -1168,6 +1282,18 @@ object SeamCorridor {
                 triggerLines = plan.assemblies
                     .flatMap { it.lineIndices }.sorted(),
                 triggerSectors = plan.triggerSectors,
+                synthesizedCeiling = airlock &&
+                    (plan.airlockCeilingHeight ?: srcSec.ceilingHeight) >
+                    srcSec.ceilingHeight,
+                airlockCeilingHeight = if (
+                    airlock &&
+                    (plan.airlockCeilingHeight ?: srcSec.ceilingHeight) >
+                    srcSec.ceilingHeight
+                ) {
+                    plan.airlockCeilingHeight
+                } else {
+                    null
+                },
             )
         }
 
@@ -1287,6 +1413,18 @@ object SeamCorridor {
                             "below 11 inside the sector " +
                             "(authored gating, host-suppressed " +
                             "playsim exit)"
+                    } else {
+                        ""
+                    } +
+                    if (it.synthesizedCeiling) {
+                        "; synthesized ceiling raised " +
+                            "${sectors[it.srcSector].ceilingHeight}" +
+                            "->${it.airlockCeilingHeight} " +
+                            "(inherited floor + minClearance, " +
+                            "void sector only, authored sectors " +
+                            "unchanged; standable segment front " +
+                            "proven in the same assembly, " +
+                            "still NOT GRAFTED)"
                     } else {
                         ""
                     }

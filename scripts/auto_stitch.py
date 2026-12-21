@@ -62,15 +62,29 @@ SeamCorridor.planSeam gates):
   the graft, so GREEN stays true-graft-only (exactly one chosen
   segment). Distinct assemblies without an explicit choice can
   neither graft nor airlock, whatever airlock_proven claims.
-  Airlock front headroom evidence (R37 schema /7):
-  geometry.airlock_front_min_headroom (required) is the
-  minimum ceiling-floor over every chosen-assembly front
-  sector and every sector-special-11 trigger sector (-1
-  when no such sector resolves). The airlock sector
-  inherits the trigger front floor/ceiling exactly, so a
-  minimum below MIN_CLEARANCE (56 = player height) can
-  never airlock however airlock_proven claims: exact rule
-  A-AIRLOCK-HEADROOM, RED/host, GREEN true-graft-only.
+  Airlock front headroom evidence (R38 schema /8;
+  min-only /7 R37): geometry.airlock_front_min_headroom
+  and geometry.airlock_trigger_min_unit_max_headroom
+  (both required): the first is the minimum ceiling-floor
+  over every chosen-assembly front sector and every
+  sector-special-11 trigger sector; the second is the
+  minimum over trigger units (one chosen assembly, or
+  one sector-11 trigger sector) of that unit's maximum
+  ceiling-floor (-1/-1 when no such sector resolves;
+  unit value < pool minimum is inconsistent census and
+  fails closed). Two gates, mirroring SeamCorridor:
+  true graft stays strict -- pool minimum below
+  MIN_CLEARANCE (56 = player height) denies the graft
+  with G-FRONT-HEADROOM, GREEN true-graft-only. The void
+  airlock ceiling is synthesized up to inherited
+  floor + 56 (void sector only), so airlock standability
+  is a per-trigger-unit existence proof: unit value
+  below 56 (some chosen exit has every front/trigger
+  sector below 56, the final-4 shape) denies the airlock
+  with
+  A-AIRLOCK-HEADROOM however airlock_proven claims --
+  RED/host, synthesized ceiling never manufactures
+  trigger reachability, dynamic-sector motion unproven.
   Absent evidence is missing geometry, never assumed.
   Sector-special-11 triggers (R36 schema /6, mirroring R35):
   geometry.sector_exit_triggers (required) counts authored
@@ -108,7 +122,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/7"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/8"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 65_535      # ClusterPlan measured cap (R36:
                                    # u16 linedef-index ceiling, bake
@@ -218,10 +232,12 @@ GEOMETRY_FIELDS = {
     # GEOMETRY_REQUIRED): count of authored damaging-exit
     # sectors in the source map.
     "sector_exit_triggers",
-    # R37 airlock headroom evidence (required, see
-    # GEOMETRY_REQUIRED): minimum front/trigger-sector
-    # ceiling-floor; -1 = no such sector resolves.
+    # R38 airlock headroom evidence (required, see
+    # GEOMETRY_REQUIRED): pool-minimum and per-trigger-
+    # unit min-of-max front/trigger-sector ceiling-floor;
+    # -1/-1 = no such sector resolves.
     "airlock_front_min_headroom",
+    "airlock_trigger_min_unit_max_headroom",
 }
 ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
                       "closed-perimeter", "contiguous-chain",
@@ -232,6 +248,7 @@ GEOMETRY_REQUIRED = [
     "portal_secret", "seg_unsplit", "void_gap",
     "entry_sector_resolved", "sector_exit_triggers",
     "airlock_front_min_headroom",
+    "airlock_trigger_min_unit_max_headroom",
 ]
 
 
@@ -438,6 +455,15 @@ def load_census(path, maps):
             if f == "sector_exit_triggers" and v < 0:
                 raise Fail("census seam %s>%s %s must be >= 0"
                            % (src, dst, f))
+        # R38: pool min / unit min-of-max consistent pair.
+        hmin = geom.get("airlock_front_min_headroom")
+        hmax = geom.get("airlock_trigger_min_unit_max_headroom")
+        if hmin is not None and hmax is not None and (
+                hmax < hmin or (hmin == -1 and hmax != -1)):
+            raise Fail("census seam %s>%s airlock front "
+                       "headroom min/unit-max inconsistent "
+                       "(%s/%s, fail closed)"
+                       % (src, dst, hmin, hmax))
         seam_fields[(src, dst)] = {"seam_score": score, "geometry": geom}
     return map_fields, seam_fields
 
@@ -456,6 +482,7 @@ class Seam:
         self.assembly_segments = None
         self.sector_exit_triggers = None
         self.airlock_front_min_headroom = None
+        self.airlock_trigger_min_unit_max_headroom = None
 
     @property
     def id(self):
@@ -693,25 +720,45 @@ def audit_geometry(seam, geom):
           "corridor headroom %d < minClearance %d"
           % (geom["clearance"], MIN_CLEARANCE),
           {"clearance": geom["clearance"]})
-    # R37: exact airlock denial rule for the remaining
-    # mainline RED group. planAirlock gates every assembly
-    # front / sector-trigger sector at minClearance and the
-    # synthesized airlock sector inherits the front
-    # floor/ceiling, so a sub-56 minimum traps the player:
-    # the boolean airlock_proven claim cannot override the
-    # evidenced minimum, and the denial is named, not
-    # inferred from graft G-* rules.
-    front_headroom = geom["airlock_front_min_headroom"]
-    seam.airlock_front_min_headroom = front_headroom
-    headroom_ok = front_headroom >= MIN_CLEARANCE
-    check("A-AIRLOCK-HEADROOM", headroom_ok,
+    # R38: split the R37 headroom gate into its two facts,
+    # mirroring SeamCorridor. Graft (strict): a sub-56 pool
+    # minimum denies the true graft -- corridor headroom
+    # cannot exceed the front sector it cuts from, and an
+    # inconsistent clearance fact must not smuggle GREEN.
+    # Airlock (per-unit existence): the void ceiling is
+    # synthesized to inherited floor + MIN_CLEARANCE, so
+    # the remaining proof is one standable sector in every
+    # trigger unit; unit min-of-max below 56 (final-4:
+    # some exit every sector below 56) denies the airlock
+    # however airlock_proven claims.
+    # A YA seam therefore carries G-FRONT-HEADROOM as its
+    # retained graft denial and never A-AIRLOCK-HEADROOM.
+    front_min = geom["airlock_front_min_headroom"]
+    unit_max = geom["airlock_trigger_min_unit_max_headroom"]
+    seam.airlock_front_min_headroom = front_min
+    seam.airlock_trigger_min_unit_max_headroom = unit_max
+    check("G-FRONT-HEADROOM", front_min >= MIN_CLEARANCE,
           "minimum trigger front/trigger-sector headroom %d "
-          "< minClearance %d (player height); the void "
-          "airlock inherits the front floor/ceiling, so no "
-          "airlock can be proven at this headroom -- "
+          "< minClearance %d (player height); true graft "
+          "cuts a single authored portal line and its "
+          "corridor cannot exceed that front headroom -- "
+          "airlock-at-best, GREEN true-graft-only"
+          % (front_min, MIN_CLEARANCE),
+          {"airlock_front_min_headroom": front_min,
+           "airlock_trigger_min_unit_max_headroom": unit_max,
+           "min_clearance": MIN_CLEARANCE})
+    headroom_ok = unit_max >= MIN_CLEARANCE
+    check("A-AIRLOCK-HEADROOM", headroom_ok,
+          "trigger-unit min-of-max front/trigger-sector "
+          "headroom %d (pool minimum %d) < minClearance %d "
+          "(player height); some chosen exit has no "
+          "standable trigger front/trigger sector proven "
+          "-- synthesized ceiling fixes only the "
+          "void airlock sector, never trigger reachability; "
           "host-driven fallback, never GREEN/GRAFTED"
-          % (front_headroom, MIN_CLEARANCE),
-          {"airlock_front_min_headroom": front_headroom,
+          % (unit_max, front_min, MIN_CLEARANCE),
+          {"airlock_front_min_headroom": front_min,
+           "airlock_trigger_min_unit_max_headroom": unit_max,
            "min_clearance": MIN_CLEARANCE})
     check("G-PORTAL-SECRET", not geom["portal_secret"],
           "portal sector is secret (special 9); never cut", {})
@@ -797,8 +844,11 @@ def compile_all(census_path=None):
         # Airlock needs the chosen-assembly proof too: distinct
         # assemblies with no choice (or no trigger line at all)
         # fall back host-driven however the census labels them.
-        # R37: count_ok also carries the evidenced front
-        # headroom minimum >= 56 (A-AIRLOCK-HEADROOM).
+        # R38: count_ok also carries the evidenced trigger-
+        # unit min-of-max headroom >= 56
+        # (A-AIRLOCK-HEADROOM per-unit existence proof;
+        # G-FRONT-HEADROOM pool-minimum gate
+        # blocks GREEN only, retained as graft denial).
         airlock = bool(geom.get("airlock_proven")) and count_ok
         if geom_result == "pass" and not unverified \
                 and not score_fail:
@@ -885,6 +935,8 @@ def seam_record(seam, op_of):
         "sector_exit_triggers": seam.sector_exit_triggers,
         "airlock_front_min_headroom":
             seam.airlock_front_min_headroom,
+        "airlock_trigger_min_unit_max_headroom":
+            seam.airlock_trigger_min_unit_max_headroom,
         "denials": seam.denials,
     }
 
@@ -1181,17 +1233,37 @@ def cmd_check(args):
                 raise Fail("%s GREEN with a multi-segment trigger "
                            "assembly; GREEN is true-graft-only"
                            % seam["id"])
-            if seam["bucket"] in ("GREEN", "YELLOW-AIRLOCK") and (
-                    seam.get("airlock_front_min_headroom") is None
-                    or seam["airlock_front_min_headroom"]
-                    < MIN_CLEARANCE):
-                raise Fail("%s %s with airlock front headroom "
-                           "%s < %d; airlock inherits the front "
-                           "floor/ceiling, fail closed"
-                           % (seam["id"], seam["bucket"],
-                              seam.get(
-                                  "airlock_front_min_headroom"),
-                              MIN_CLEARANCE))
+            hmin = seam.get("airlock_front_min_headroom")
+            hmax = seam.get("airlock_trigger_min_unit_max_headroom")
+            if hmin is not None and hmax is not None and \
+                    hmax < hmin:
+                raise Fail("%s trigger-unit min-of-max "
+                           "headroom %s < pool min %s; "
+                           "inconsistent, fail closed"
+                           % (seam["id"], hmax, hmin))
+            # GREEN is true-graft-only: strict pool minimum.
+            if seam["bucket"] == "GREEN" and (
+                    hmin is None or hmin < MIN_CLEARANCE):
+                raise Fail("%s GREEN with airlock front "
+                           "headroom min %s < %d; GREEN is "
+                           "true-graft-only, fail closed"
+                           % (seam["id"], hmin, MIN_CLEARANCE))
+            # YELLOW-AIRLOCK: per-unit existence proof
+            # (synthesized void ceiling covers inheritance).
+            if seam["bucket"] == "YELLOW-AIRLOCK" and (
+                    hmax is None or hmax < MIN_CLEARANCE):
+                raise Fail("%s YELLOW-AIRLOCK with trigger-"
+                           "unit min-of-max headroom %s < %d; "
+                           "some chosen exit has no standable "
+                           "trigger sector proven, fail closed"
+                           % (seam["id"], hmax, MIN_CLEARANCE))
+            if seam["bucket"] == "YELLOW-AIRLOCK" and any(
+                    d.get("rule") == "A-AIRLOCK-HEADROOM"
+                    for d in seam["denials"]):
+                raise Fail("%s YELLOW-AIRLOCK carrying "
+                           "A-AIRLOCK-HEADROOM denial; "
+                           "inconsistent, fail closed"
+                           % seam["id"])
             if seam["bucket"] == "YELLOW-AIRLOCK" and \
                     seam.get("fallback_mode") != "airlock":
                 raise Fail("%s YELLOW-AIRLOCK without airlock "

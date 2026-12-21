@@ -28,6 +28,7 @@ def good_geometry(**over):
         "entry_sector_resolved": True,
         "sector_exit_triggers": 0,
         "airlock_front_min_headroom": 128,
+        "airlock_trigger_min_unit_max_headroom": 128,
     }
     geom.update(over)
     return geom
@@ -500,56 +501,103 @@ class CensusAuditTest(unittest.TestCase):
                          ["sector_exit_triggers"])
 
     def test_airlock_front_headroom_evidence_fails_closed(self):
-        # R37 schema /7: the remaining official mainline RED
-        # group is front headroom 48..55 (< player height
-        # 56). The evidenced minimum binds however
-        # airlock_proven claims; 56 exactly airlocks; absent
-        # evidence is missing geometry, never assumed.
-        for headroom, bucket in ((48, "RED"), (55, "RED"),
-                                 (-1, "RED"),
-                                 (56, "YELLOW-AIRLOCK")):
+        # R38 schema /8: pool min + per-trigger-unit min-of-max over chosen front /
+        # sector-11 trigger sectors. Airlock proof is
+        # per-unit existence (unit min-of-max >= 56,
+        # synthesized void ceiling covers a low inheritance
+        # sector); graft stays strict (pool min >= 56,
+        # G-FRONT-HEADROOM). A unit with every sector
+        # 48..55 (final-4 shape) is RED/host however
+        # airlock_proven claims; absent evidence is missing
+        # geometry, never assumed.
+        cases = [
+            # (min, max, bucket)
+            (48, 55, "RED"), (55, 55, "RED"), (-1, -1, "RED"),
+            (48, 56, "YELLOW-AIRLOCK"),
+            (48, 128, "YELLOW-AIRLOCK"),
+            (56, 56, "YELLOW-AIRLOCK"),
+        ]
+        for hmin, hmax, bucket in cases:
             geom = good_geometry(
                 trigger_east_edge_vertical_one_sided=False,
                 airlock_proven=True,
-                airlock_front_min_headroom=headroom)
+                airlock_front_min_headroom=hmin,
+                airlock_trigger_min_unit_max_headroom=hmax)
             _m, _o, _oo, seams, _c = self.compile_with(
                 self.green_census(geom))
             seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
-            self.assertEqual(seam.bucket, bucket, headroom)
-            self.assertEqual(seam.airlock_front_min_headroom,
-                             headroom)
+            self.assertEqual(seam.bucket, bucket, (hmin, hmax))
+            self.assertEqual(seam.airlock_front_min_headroom, hmin)
+            self.assertEqual(seam.airlock_trigger_min_unit_max_headroom, hmax)
             rules = [d["rule"] for d in seam.denials]
-            if headroom < 56:
+            if hmax < 56:
                 self.assertEqual(seam.fallback_mode, "host")
                 self.assertIn("A-AIRLOCK-HEADROOM", rules)
+                self.assertIn("G-FRONT-HEADROOM", rules)
                 denial = next(
                     d for d in seam.denials
                     if d["rule"] == "A-AIRLOCK-HEADROOM")
                 self.assertEqual(
                     denial["evidence"]
-                    ["airlock_front_min_headroom"], headroom)
+                    ["airlock_trigger_min_unit_max_headroom"], hmax)
+                self.assertEqual(
+                    denial["evidence"]
+                    ["airlock_front_min_headroom"], hmin)
             else:
                 self.assertEqual(seam.fallback_mode, "airlock")
                 self.assertNotIn("A-AIRLOCK-HEADROOM", rules)
-        # Sub-56 headroom also denies an otherwise GREEN
-        # graft claim (never GREEN/GRAFTED at this headroom).
-        geom = good_geometry(airlock_front_min_headroom=55)
-        _m, _o, _oo, seams, _c = self.compile_with(
-            self.green_census(geom))
-        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
-        self.assertEqual(seam.bucket, "RED")
-        # Absent evidence: YELLOW/host even if airlock claimed.
-        geom = good_geometry(airlock_proven=True)
-        del geom["airlock_front_min_headroom"]
-        _m, _o, _oo, seams, _c = self.compile_with(
-            self.green_census(geom))
-        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
-        self.assertEqual(seam.bucket, "YELLOW")
-        self.assertEqual(seam.fallback_mode, "host")
-        denial = next(d for d in seam.denials
-                      if d["rule"] == "A-GEOMETRY-UNVERIFIED")
-        self.assertEqual(denial["evidence"]["missing_fields"],
-                         ["airlock_front_min_headroom"])
+                # Low pool minimum is retained as the graft
+                # denial; it never upgrades YA to GREEN.
+                if hmin < 56:
+                    self.assertIn("G-FRONT-HEADROOM", rules)
+        # Sub-56 minimum denies an otherwise GREEN graft
+        # claim even with standable trigger units: without
+        # airlock proof RED/host, with it YA, never GREEN.
+        for proven, bucket in ((False, "RED"),
+                               (True, "YELLOW-AIRLOCK")):
+            geom = good_geometry(
+                airlock_proven=proven,
+                airlock_front_min_headroom=48,
+                airlock_trigger_min_unit_max_headroom=128)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, bucket, proven)
+            self.assertIn("G-FRONT-HEADROOM",
+                          [d["rule"] for d in seam.denials])
+        # Absent min or max evidence: YELLOW/host even if
+        # airlock claimed (schema-/7 producer fails closed).
+        for field in ("airlock_front_min_headroom",
+                      "airlock_trigger_min_unit_max_headroom"):
+            geom = good_geometry(airlock_proven=True)
+            del geom[field]
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "YELLOW", field)
+            self.assertEqual(seam.fallback_mode, "host")
+            denial = next(d for d in seam.denials
+                          if d["rule"] == "A-GEOMETRY-UNVERIFIED")
+            self.assertEqual(denial["evidence"]["missing_fields"],
+                             [field])
+
+    def test_headroom_min_max_inconsistent_or_dynamic_claim_fails(self):
+        # Inconsistent pool pair fails the census whole.
+        for hmin, hmax in ((128, 48), (-1, 128), (56, 55)):
+            with self.assertRaises(az.Fail):
+                self.compile_with(self.green_census(good_geometry(
+                    airlock_front_min_headroom=hmin,
+                    airlock_trigger_min_unit_max_headroom=hmax)))
+        # No dynamic-sector reachability boolean exists in
+        # schema /8: an unproven mover claim is an unknown
+        # field and fails closed, never a conversion.
+        geom = good_geometry(
+            airlock_front_min_headroom=48,
+            airlock_trigger_min_unit_max_headroom=55,
+            airlock_proven=True)
+        geom["dynamic_sector_reachability_proven"] = True
+        with self.assertRaises(az.Fail):
+            self.compile_with(self.green_census(geom))
 
     def test_red_decomposition_partitions_structural_mainline(self):
         # R37: default census RED is exactly the 113
@@ -565,7 +613,8 @@ class CensusAuditTest(unittest.TestCase):
             good_geometry(
                 trigger_east_edge_vertical_one_sided=False,
                 airlock_proven=True,
-                airlock_front_min_headroom=52)))
+                airlock_front_min_headroom=52,
+                airlock_trigger_min_unit_max_headroom=52)))
         docs, denial_doc = az.manifests(path)
         decomp = denial_doc["red_decomposition"]
         self.assertEqual(decomp["structural"]["seams"], 113)
@@ -578,6 +627,9 @@ class CensusAuditTest(unittest.TestCase):
                           for g in decomp["mainline"]["rules"]}
         self.assertEqual(
             mainline_rules["A-AIRLOCK-HEADROOM"]["seams"],
+            ["SEAM:E1:E1M1>E1:E1M2"])
+        self.assertEqual(
+            mainline_rules["G-FRONT-HEADROOM"]["seams"],
             ["SEAM:E1:E1M1>E1:E1M2"])
         structural_ids = set()
         for g in decomp["structural"]["rules"]:
@@ -707,6 +759,55 @@ class ManifestEmitTest(unittest.TestCase):
             decomp = report["red_decomposition"]
             self.assertEqual(decomp["structural"]["seams"], 113)
             self.assertEqual(decomp["mainline"]["seams"], 0)
+
+    def test_check_rejects_airlock_without_unit_max_proof(self):
+        # R38: a YELLOW-AIRLOCK manifest seam whose trigger-
+        # unit min-of-max is edited below 56 (hash re-bound, so only
+        # the semantic gate can catch it) fails check.
+        import hashlib
+        census = {
+            "maps": [
+                {"id": "E1:E1M1", "linedefs": 486,
+                 "width": 2048, "height": 1536},
+                {"id": "E1:E1M2", "linedefs": 1033,
+                 "width": 3072, "height": 2048},
+            ],
+            "seams": [{"src": "E1:E1M1", "dst": "E1:E1M2",
+                       "seam_score": 89,
+                       "geometry": good_geometry(
+                           trigger_east_edge_vertical_one_sided=False,
+                           airlock_proven=True,
+                           airlock_front_min_headroom=48,
+                           airlock_trigger_min_unit_max_headroom=128)}],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            path = census_file(self, census)
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--census", path,
+                 "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            op_path = os.path.join(out, "op-01.json")
+            with open(op_path) as fh:
+                doc = json.load(fh)
+            seam = next(x for x in doc["seams"]
+                        if x["id"] == "SEAM:E1:E1M1>E1:E1M2")
+            self.assertEqual(seam["bucket"], "YELLOW-AIRLOCK")
+            seam["airlock_trigger_min_unit_max_headroom"] = 55
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(op_path, "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"]["op-01.json"] = \
+                hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 1)
 
     def test_check_rejects_tampered_manifest(self):
         with tempfile.TemporaryDirectory() as td:
