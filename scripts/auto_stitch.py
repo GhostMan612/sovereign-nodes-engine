@@ -52,7 +52,11 @@ SeamCorridor.planSeam gates):
   special/kind, same front sector, backs may differ) |
   "contiguous-chain" (R31: one open simple path turning a
   corner, same special/kind, same front sector, backs may
-  differ). A multi-segment chosen
+  differ) | "unified-all" (R34: explicit choice of ALL
+  distinct assemblies as one trigger set -- every normal
+  exit on the seam leads to the same next map, airlock
+  fires on any segment; requires trigger_assembly_choice,
+  assemblies > 1, segments == trigger_count). A multi-segment chosen
   assembly (trigger_assembly_segments > 1, or grouping other
   than "single") is airlock-at-best: G-TRIGGER-ASSEMBLY denies
   the graft, so GREEN stays true-graft-only (exactly one chosen
@@ -80,7 +84,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/4"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/5"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 10_000      # ClusterPlan assumed cap
 COORD_SPAN_LIMIT = 65_536          # int16 coordinate span
@@ -183,7 +187,8 @@ GEOMETRY_FIELDS = {
     "trigger_assembly_grouping", "trigger_assembly_segments",
 }
 ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
-                      "closed-perimeter", "contiguous-chain"}
+                      "closed-perimeter", "contiguous-chain",
+                      "unified-all"}
 GEOMETRY_REQUIRED = [
     "trigger_count", "trigger_east_edge_vertical_one_sided",
     "dst_west_entry_wall", "y_overlap", "floor_step", "clearance",
@@ -568,7 +573,11 @@ def audit_geometry(seam, geom):
         and (grouping != "contiguous-chain"
              or (segments is not None and segments >= 2))
         and (grouping != "closed-perimeter"
-             or (segments is not None and segments >= 3)))
+             or (segments is not None and segments >= 3))
+        and (grouping != "unified-all"
+             or (choice and assemblies is not None
+                 and assemblies > 1
+                 and segments == geom["trigger_count"])))
     check("G-TRIGGER-ASSEMBLY", grouping_ok and segments == 1,
           "chosen trigger assembly has %s segments "
           "(grouping=%s, consistent=%s); a multi-segment unified "

@@ -279,6 +279,34 @@ class CensusAuditTest(unittest.TestCase):
             self.assertEqual(seam.bucket, "RED", grouping)
             self.assertEqual(seam.fallback_mode, "host")
 
+    def test_unified_all_assemblies_airlock_never_green(self):
+        # R34: explicit choice of ALL distinct assemblies as
+        # one trigger set. Airlock at best, never GREEN;
+        # inconsistent unified claims fail closed to host.
+        geom = good_geometry(
+            trigger_count=8, trigger_assemblies=4,
+            trigger_assembly_choice=True,
+            trigger_assembly_grouping="unified-all",
+            trigger_assembly_segments=8,
+            airlock_proven=True)
+        _m, _o, _oo, seams, _c = self.compile_with(
+            self.green_census(geom))
+        seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        self.assertEqual(seam.fallback_mode, "airlock")
+        rules = [d["rule"] for d in seam.denials]
+        self.assertIn("G-TRIGGER-ASSEMBLY", rules)
+        self.assertNotIn("G-TRIGGER-COUNT", rules)
+        for over in ({"trigger_assembly_choice": False},
+                     {"trigger_assemblies": 1},
+                     {"trigger_assembly_segments": 7}):
+            bad = dict(geom, **over)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(bad))
+            seam = seam_between(seams, "E1:E1M1", "E1:E1M2")
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
+
     def test_unproven_segment_count_cannot_go_green(self):
         # Assembly proof without a segment count: the chosen
         # assembly might be multi-segment, so GREEN fails

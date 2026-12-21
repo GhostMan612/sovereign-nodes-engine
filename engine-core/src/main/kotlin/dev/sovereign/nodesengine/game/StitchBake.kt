@@ -655,9 +655,23 @@ data class StitchClusterSpec(
      *  [BakedStitch.seamTriggerAssemblies] list (ordered by lowest
      *  line index). Absent = no choice; a seam with several
      *  distinct assemblies and no choice can neither graft nor
-     *  airlock. Unchosen assemblies stay inert and are noted. */
+     *  airlock. Unchosen assemblies stay inert and are noted.
+     *  The explicit value [ALL_ASSEMBLIES] (-1, R34) instead
+     *  unifies EVERY assembly on the seam into one trigger set:
+     *  every normal exit on the seam leads to the same next map
+     *  and the void airlock fires on any segment of any assembly.
+     *  A unified set never true-grafts (GREEN stays true-graft
+     *  only); every airlock gate applies to every segment and
+     *  every front/back sector of every assembly, fail-closed.
+     *  Any other value below -1, or an index >= the assembly
+     *  count, is invalid and denies graft and airlock alike. */
     val triggerAssemblyChoices: Map<String, Int> = emptyMap(),
-)
+) {
+    companion object {
+        /** Choice value unifying all assemblies on a seam (R34). */
+        const val ALL_ASSEMBLIES: Int = -1
+    }
+}
 
 /** Where one former map landed in the merged lump. */
 data class OriginPlacement(
@@ -1277,8 +1291,8 @@ object StitchBake {
                         "best, never true-graft"
                 }
             }
+            val choice = spec.triggerAssemblyChoices[seamId]
             if (assemblies.size > 1) {
-                val choice = spec.triggerAssemblyChoices[seamId]
                 notes += "$seamId has ${assemblies.size} distinct " +
                     "proven trigger assemblies " +
                     assemblies.joinToString(" ") {
@@ -1286,13 +1300,31 @@ object StitchBake {
                             " kind=${it.kind}" +
                             " grouping=${it.grouping}" +
                             " sectors=${it.allFrontSectors}]"
-                    } + if (choice != null) {
-                    "; spec chooses assembly $choice, unchosen " +
-                        "assemblies stay inert"
-                } else {
-                    "; no spec choice recorded, graft/airlock " +
-                        "fail closed on this seam"
+                    } + when {
+                    choice == StitchClusterSpec.ALL_ASSEMBLIES ->
+                        "; spec choice -1 unifies ALL assemblies " +
+                            "into one airlock trigger set, every " +
+                            "normal exit leads to the same next " +
+                            "map; unified sets airlock at best, " +
+                            "never true-graft"
+                    choice != null ->
+                        "; spec chooses assembly $choice, " +
+                            "unchosen assemblies stay inert"
+                    else ->
+                        "; no spec choice recorded, graft/" +
+                            "airlock fail closed on this seam"
                 }
+            } else if (choice != null &&
+                choice != StitchClusterSpec.ALL_ASSEMBLIES &&
+                choice !in assemblies.indices
+            ) {
+                // An out-of-range explicit choice is a spec error
+                // even on a single-assembly seam: noted here,
+                // denied at corridor planning, never ignored.
+                notes += "$seamId spec trigger assembly choice " +
+                    "$choice out of range for " +
+                    "${assemblies.size} assemblies; graft/" +
+                    "airlock fail closed on this seam"
             }
         }
 

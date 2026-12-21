@@ -1071,6 +1071,254 @@ class SeamAirlockTest {
         )
     }
 
+    // ---- R34 unified multi-assembly choice -1 ----
+
+    @Test
+    fun `unified choice minus one airlocks all assemblies any segment`() {
+        val maps = maps(
+            e1m1 = room("E1M1", Exit.DISTINCT),
+            e1m2 = room("E1M2", Exit.DISTINCT),
+        )
+        val spec = StitchBake.op1OpeningSpec().copy(
+            triggerAssemblyChoices = mapOf(
+                "SEAM:E1M1>E1M2" to -1,
+                "SEAM:E1M2>E1M3" to
+                    StitchClusterSpec.ALL_ASSEMBLIES,
+            ),
+        )
+        assertEquals(-1, StitchClusterSpec.ALL_ASSEMBLIES)
+        val session = ready(SeamHost.prepareBaked(spec, maps))
+        // Both seams airlock; unified never true-grafts/GREEN.
+        assertEquals(SeamHostMode.VOID_AIRLOCK, session.mode)
+        assertEquals(
+            listOf(
+                SeamCrossing.VOID_AIRLOCK,
+                SeamCrossing.VOID_AIRLOCK,
+            ),
+            session.seamOutcomes.map { it.crossing },
+        )
+        assertTrue(session.statusLine().contains("NOT GRAFTED"))
+        // No COUNT denial; graft denial is the unified-set proof.
+        assertFalse(
+            session.denialReasons.any {
+                MapSmoke.auditRule(it) == "CORRIDOR-TRIGGER-COUNT"
+            },
+            session.denialReasons.toString(),
+        )
+        assertTrue(
+            session.denialReasons.any {
+                it.contains("unified") &&
+                    it.contains("choice -1 = ALL") &&
+                    MapSmoke.auditRule(it) ==
+                    "CORRIDOR-TRIGGER-ASSEMBLY"
+            },
+            session.denialReasons.toString(),
+        )
+        assertTrue(
+            session.baked.notes.any {
+                it.contains("unifies ALL assemblies")
+            },
+            session.baked.notes.toString(),
+        )
+        // Trigger set = every assembly segment, ascending.
+        val corridor = session.corridors[0]
+        assertEquals(
+            session.baked.seamTriggerLines
+                .getValue("SEAM:E1M1>E1M2").sorted(),
+            corridor.triggerLines,
+        )
+        assertEquals(2, corridor.triggerLines.size)
+        assertNull(session.crossHostDriven("SEAM:E1M1>E1M2"))
+        // Any segment fires: east assembly (unchosen under a
+        // single index choice) enters the one airlock...
+        val bounds = session.baked.placement("E1M1")!!.bounds
+        val spawn = session.baked.placement("E1M1")!!.entryPoint!!
+        session.onPlayerAt(spawn.x, spawn.y)
+        val nearEast = session.onPlayerAt(bounds.x2 - 16, 384)
+        assertTrue(
+            nearEast.any {
+                it.kind == SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED &&
+                    it.seamId == "SEAM:E1M1>E1M2" &&
+                    it.origin == "E1M2"
+            },
+            nearEast.toString(),
+        )
+        // ...and in a fresh session the north assembly fires
+        // the same seam to the same next map.
+        val again = ready(SeamHost.prepareBaked(spec, maps))
+        assertEquals(session.corridors, again.corridors)
+        assertEquals(session.seamOutcomes, again.seamOutcomes)
+        val spawn2 = again.baked.placement("E1M1")!!.entryPoint!!
+        again.onPlayerAt(spawn2.x, spawn2.y)
+        val nearNorth = again.onPlayerAt(
+            (bounds.x1 + bounds.x2) / 2, bounds.y2 - 16,
+        )
+        assertTrue(
+            nearNorth.any {
+                it.kind == SeamHostEvent.Kind.VOID_AIRLOCK_ENTERED &&
+                    it.origin == "E1M2"
+            },
+            nearNorth.toString(),
+        )
+    }
+
+    @Test
+    fun `unified choice gate failure in second assembly denies`() {
+        // DISTINCT room whose SECOND (east) assembly fronts a
+        // gated sector: secret (sidedef 8 = sector 1), or a
+        // low-headroom sector appended for the purpose. The
+        // first (north) assembly stays clean.
+        fun gated(name: String, headroom: Boolean): MapData {
+            val base = room(name, Exit.DISTINCT)
+            val sectors = if (headroom) {
+                base.sectors + Sector(
+                    0, 32, "FLOOR", "CEIL", 192, 0, 0,
+                )
+            } else {
+                base.sectors
+            }
+            val sidedefs = if (headroom) {
+                base.sidedefs + Sidedef(
+                    0, 0, "-", "-", "WALL", base.sectors.size,
+                )
+            } else {
+                base.sidedefs
+            }
+            // East assembly is linedef 2; sidedef 8 fronts the
+            // secret sector 1, the appended sidedef the
+            // low-headroom sector.
+            val eastSide = if (headroom) base.sidedefs.size else 8
+            return MapData(
+                name = base.name,
+                things = base.things,
+                linedefs = base.linedefs.mapIndexed { i, line ->
+                    if (i == 2) line.copy(side0 = eastSide) else line
+                },
+                sidedefs = sidedefs,
+                vertexes = base.vertexes,
+                segs = base.segs,
+                subsectors = base.subsectors,
+                nodes = base.nodes,
+                sectors = sectors,
+                rejectSize = base.rejectSize,
+                blockmap = base.blockmap,
+                reject = base.reject,
+            )
+        }
+        for (headroom in listOf(false, true)) {
+            val maps = maps(
+                e1m1 = gated("E1M1", headroom),
+                e1m2 = gated("E1M2", headroom),
+            )
+            val unified = StitchBake.op1OpeningSpec().copy(
+                triggerAssemblyChoices = mapOf(
+                    "SEAM:E1M1>E1M2" to -1,
+                    "SEAM:E1M2>E1M3" to -1,
+                ),
+            )
+            val denied = ready(SeamHost.prepareBaked(unified, maps))
+            assertEquals(
+                SeamHostMode.HOST_DRIVEN_FALLBACK, denied.mode,
+                denied.denialReasons.toString(),
+            )
+            assertTrue(denied.corridors.isEmpty())
+            assertTrue(
+                denied.denialReasons.any {
+                    MapSmoke.auditRule(it) == "AIRLOCK-DENIED" &&
+                        it.contains(
+                            if (headroom) {
+                                "airlock headroom"
+                            } else {
+                                "is secret (special 9)"
+                            },
+                        )
+                },
+                denied.denialReasons.toString(),
+            )
+            // Single choice 0 (clean north assembly only) still
+            // airlocks the same seam: the denial is the second
+            // assembly's gate, and single-choice is unchanged.
+            val single = StitchBake.op1OpeningSpec().copy(
+                triggerAssemblyChoices = mapOf(
+                    "SEAM:E1M1>E1M2" to 0,
+                ),
+            )
+            val chosen = ready(SeamHost.prepareBaked(single, maps))
+            assertEquals(
+                SeamCrossing.VOID_AIRLOCK,
+                chosen.outcome("SEAM:E1M1>E1M2"),
+            )
+            assertEquals(
+                1, chosen.corridors[0].triggerLines.size,
+            )
+        }
+    }
+
+    @Test
+    fun `invalid unified-adjacent choices deny closed`() {
+        val distinct = maps(
+            e1m1 = room("E1M1", Exit.DISTINCT),
+            e1m2 = room("E1M2", Exit.DISTINCT),
+        )
+        // -2 (below the unified value) and >= count deny.
+        for (choice in listOf(-2, -100, 2, 9)) {
+            val spec = StitchBake.op1OpeningSpec().copy(
+                triggerAssemblyChoices = mapOf(
+                    "SEAM:E1M1>E1M2" to choice,
+                ),
+            )
+            val session = ready(
+                SeamHost.prepareBaked(spec, distinct),
+            )
+            assertEquals(
+                SeamCrossing.HOST_DRIVEN_FALLBACK,
+                session.outcome("SEAM:E1M1>E1M2"),
+                "choice $choice: ${session.denialReasons}",
+            )
+            assertTrue(
+                session.denialReasons.any {
+                    MapSmoke.auditRule(it) ==
+                        "CORRIDOR-TRIGGER-ASSEMBLY-CHOICE"
+                },
+                session.denialReasons.toString(),
+            )
+        }
+        // Invalid choices deny even on a single-assembly seam:
+        // a spec error is never silently ignored.
+        for (choice in listOf(-2, 1)) {
+            val spec = StitchBake.op1OpeningSpec().copy(
+                triggerAssemblyChoices = mapOf(
+                    "SEAM:E1M1>E1M2" to choice,
+                ),
+            )
+            val session = ready(
+                SeamHost.prepareBaked(spec, maps()),
+            )
+            assertEquals(
+                SeamCrossing.HOST_DRIVEN_FALLBACK,
+                session.outcome("SEAM:E1M1>E1M2"),
+                "choice $choice: ${session.denialReasons}",
+            )
+        }
+        // Unified -1 on a seam that would otherwise true-graft
+        // (single east-edge assembly) airlocks at best: GREEN
+        // stays true-graft-only.
+        val graftable = maps(e1m2 = room("E1M2", Exit.EAST))
+        val unified = StitchBake.op1OpeningSpec().copy(
+            triggerAssemblyChoices = mapOf(
+                "SEAM:E1M2>E1M3" to -1,
+            ),
+        )
+        val session = ready(
+            SeamHost.prepareBaked(unified, graftable),
+        )
+        assertEquals(
+            SeamCrossing.VOID_AIRLOCK,
+            session.outcome("SEAM:E1M2>E1M3"),
+            session.denialReasons.toString(),
+        )
+    }
+
     @Test
     fun `audit rules classify airlock and assembly denials`() {
         assertEquals(

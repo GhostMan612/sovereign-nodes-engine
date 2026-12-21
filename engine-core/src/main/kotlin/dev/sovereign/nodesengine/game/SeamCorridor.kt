@@ -72,8 +72,13 @@ import dev.sovereign.nodesengine.wad.Vertex
  * with a shared front sector, or one open contiguous chain
  * turning a corner of a shared front sector; see
  * [TriggerAssemblies]) or by explicit spec choice -- never
- * nearest/longest. A multi-segment assembly airlocks at best;
- * it never true-grafts. The gates are the point:
+ * nearest/longest. Choice -1 (R34) unifies all assemblies on
+ * a seam into one airlock trigger set (every normal exit
+ * leads to the same next map, firing on any segment); like a
+ * multi-segment assembly it airlocks at best and never
+ * true-grafts, with every gate applied to every segment and
+ * front/back sector of every assembly, fail-closed.
+ * The gates are the point:
  * a real authored exit is often a switch line, a non-vertical
  * wall, a wall not on the shelf edge, or a line the node builder
  * split into several segs; each of those denies rather than
@@ -235,6 +240,10 @@ object SeamCorridor {
         val xd: Int,
         val y0: Int,
         val y1: Int,
+        /** Every chosen assembly (R34: >1 only under the unified
+         *  choice -1); [assembly] is the first, for inheritance. */
+        val assemblies: List<TriggerAssembly> =
+            listOfNotNull(assembly),
     )
 
     fun graft(
@@ -329,43 +338,78 @@ object SeamCorridor {
         return SeamCorridorResult.Ok(build(baked, plans, outcomes))
     }
 
+    /** Chosen assemblies for one seam: exactly one under an
+     *  index choice (or a lone proven assembly), every assembly
+     *  under the unified choice -1 ([unified], R34), or the
+     *  exact denial [error]. */
+    private class Resolution(
+        val assemblies: List<TriggerAssembly>,
+        val unified: Boolean,
+        val error: String?,
+    )
+
     /**
-     * Resolve the one chosen trigger assembly for [seam], or
-     * return the exact denial reason. A single proven assembly
-     * clears the count gate however many segments it has;
-     * distinct assemblies need an explicit spec choice.
+     * Resolve the chosen trigger assemblies for [seam], or the
+     * exact denial reason. A single proven assembly clears the
+     * count gate however many segments it has; distinct
+     * assemblies need an explicit spec choice: an index picks
+     * one, -1 unifies all of them into one airlock trigger set
+     * (R34). An explicit choice below -1 or >= the assembly
+     * count denies even on a single-assembly seam -- a spec
+     * error is never silently ignored. Deterministic: assembly
+     * order is the bake order (lowest line index first).
      */
-    private fun resolveAssembly(
+    private fun resolveAssemblies(
         baked: BakedStitch,
         seam: ClusterSeam,
-    ): Pair<TriggerAssembly?, String?> {
+    ): Resolution {
         val tag = "CORRIDOR ${seam.id}"
         val triggers = baked.seamTriggerLines[seam.id].orEmpty()
         val assemblies =
             baked.seamTriggerAssemblies[seam.id].orEmpty()
         if (assemblies.isEmpty()) {
-            return null to if (triggers.isEmpty()) {
-                "$tag: want exactly 1 recorded trigger line " +
-                    "assembly have 0 assemblies 0 lines host " +
-                    "must place or choose the portal"
-            } else {
-                "$tag: recorded trigger lines ${triggers.size} " +
-                    "have no proven assembly bake recorded no " +
-                    "pre-inert trigger facts fail closed"
-            }
+            return Resolution(
+                emptyList(), unified = false,
+                error = if (triggers.isEmpty()) {
+                    "$tag: want exactly 1 recorded trigger line " +
+                        "assembly have 0 assemblies 0 lines host " +
+                        "must place or choose the portal"
+                } else {
+                    "$tag: recorded trigger lines " +
+                        "${triggers.size} have no proven " +
+                        "assembly bake recorded no pre-inert " +
+                        "trigger facts fail closed"
+                },
+            )
         }
-        if (assemblies.size == 1) return assemblies[0] to null
         val choice = baked.spec.triggerAssemblyChoices[seam.id]
-            ?: return null to "$tag: want exactly 1 recorded " +
-                "trigger line assembly have ${assemblies.size} " +
-                "assemblies ${triggers.size} lines explicit " +
-                "spec choice required never nearest or longest"
-        if (choice !in assemblies.indices) {
-            return null to "$tag: spec trigger assembly choice " +
-                "$choice out of range for ${assemblies.size} " +
-                "assemblies fail closed"
+        if (choice == StitchClusterSpec.ALL_ASSEMBLIES) {
+            return Resolution(assemblies, unified = true, error = null)
         }
-        return assemblies[choice] to null
+        if (choice != null && choice !in assemblies.indices) {
+            return Resolution(
+                emptyList(), unified = false,
+                error = "$tag: spec trigger assembly choice " +
+                    "$choice out of range for " +
+                    "${assemblies.size} assemblies fail closed",
+            )
+        }
+        if (assemblies.size == 1) {
+            return Resolution(assemblies, unified = false, error = null)
+        }
+        if (choice == null) {
+            return Resolution(
+                emptyList(), unified = false,
+                error = "$tag: want exactly 1 recorded " +
+                    "trigger line assembly have " +
+                    "${assemblies.size} assemblies " +
+                    "${triggers.size} lines explicit spec " +
+                    "choice required never nearest or longest",
+            )
+        }
+        return Resolution(
+            listOf(assemblies[choice]), unified = false, error = null,
+        )
     }
 
     /** Plan one seam's crossing in degradation order. */
@@ -376,12 +420,16 @@ object SeamCorridor {
         dst: OriginPlacement,
         options: SeamCorridorOptions,
     ): Pair<Plan?, SeamOutcome> {
-        val (assembly, resolutionError) = resolveAssembly(baked, seam)
+        val resolution = resolveAssemblies(baked, seam)
+        val resolutionError = resolution.error
         val graftErrs = mutableListOf<String>()
         if (resolutionError != null) {
             graftErrs += resolutionError
         } else {
-            planSeam(baked, seam, src, dst, options, assembly!!, graftErrs)
+            planSeam(
+                baked, seam, src, dst, options,
+                resolution.assemblies, resolution.unified, graftErrs,
+            )
                 ?.let {
                     return it to SeamOutcome(
                         seam.id, SeamCrossing.GRAFTED,
@@ -391,10 +439,11 @@ object SeamCorridor {
         val airlockErrs = mutableListOf<String>()
         if (resolutionError != null) {
             airlockErrs += "CORRIDOR ${seam.id}: void airlock " +
-                "denied: no single chosen trigger assembly"
+                "denied: no chosen trigger assembly set"
         } else {
             planAirlock(
-                baked, seam, src, dst, options, assembly!!, airlockErrs,
+                baked, seam, src, dst, options,
+                resolution.assemblies, airlockErrs,
             )?.let {
                 return it to SeamOutcome(
                     seam.id, SeamCrossing.VOID_AIRLOCK, graftErrs,
@@ -423,7 +472,7 @@ object SeamCorridor {
         src: OriginPlacement,
         dst: OriginPlacement,
         options: SeamCorridorOptions,
-        assembly: TriggerAssembly,
+        assemblies: List<TriggerAssembly>,
         errs: MutableList<String>,
     ): Plan? {
         val map = baked.map
@@ -446,31 +495,36 @@ object SeamCorridor {
         if (src.bounds.x1 >= xs || dst.bounds.x2 <= xd) {
             fail("placements not shelf-ordered west->east")
         }
-        for (index in assembly.lineIndices) {
-            val line = map.linedefs.getOrNull(index)
-            if (line == null) {
-                fail("assembly line $index out of bounds")
-            } else if (line.special != 0) {
-                fail(
-                    "assembly line $index special ${line.special} " +
-                        "not inert",
-                )
+        // Every chosen assembly is gated (R34 unified choice
+        // -1 included): every segment line must be inert, and
+        // gating covers every sector every assembly touches
+        // (R30): a collinear wall may front several sectors and
+        // a perimeter backs onto its pad sector. Any secret or
+        // unresolvable front/back sector, or any front sector
+        // without headroom, in ANY assembly denies the whole
+        // airlock -- neither grouping nor unification must
+        // smuggle a gated sector past the single-sector checks.
+        // Inheritance still keys on the first assembly's
+        // lowest-index segment front sector.
+        for (assembly in assemblies) {
+            for (index in assembly.lineIndices) {
+                val line = map.linedefs.getOrNull(index)
+                if (line == null) {
+                    fail("assembly line $index out of bounds")
+                } else if (line.special != 0) {
+                    fail(
+                        "assembly line $index special " +
+                            "${line.special} not inert",
+                    )
+                }
             }
         }
-        // Gating covers every sector the unified assembly
-        // touches (R30): a collinear wall may front several
-        // sectors and a perimeter backs onto its pad sector.
-        // Any secret or unresolvable front/back sector, or any
-        // front sector without headroom, denies the airlock --
-        // grouping must not smuggle a gated sector past the
-        // single-sector checks. Inheritance still keys on the
-        // lowest-index segment's front sector.
-        val srcSector = assembly.frontSector
+        val srcSector = assemblies.first().frontSector
         if (srcSector !in map.sectors.indices) {
             fail("assembly front sector $srcSector unresolvable")
             return null
         }
-        for (sector in assembly.allFrontSectors) {
+        for (sector in assemblies.flatMap { it.allFrontSectors }) {
             if (sector !in map.sectors.indices) {
                 fail("assembly front sector $sector unresolvable")
                 continue
@@ -492,7 +546,7 @@ object SeamCorridor {
                 )
             }
         }
-        for (sector in assembly.allBackSectors) {
+        for (sector in assemblies.flatMap { it.allBackSectors }) {
             if (sector < 0) continue // one-sided: no back sector
             if (sector !in map.sectors.indices) {
                 fail("assembly back sector $sector unresolvable")
@@ -541,7 +595,9 @@ object SeamCorridor {
         }
         if (!ok) return null
         return Plan(
-            SeamCrossing.VOID_AIRLOCK, assembly, seam, src, dst,
+            SeamCrossing.VOID_AIRLOCK, assemblies.first(),
+            seam, src, dst,
+            assemblies = assemblies,
             srcLine = -1, dstLine = -1,
             srcSector = srcSector, dstSector = entrySector,
             xs = xs, xd = xd, y0 = y0, y1 = y1,
@@ -557,9 +613,11 @@ object SeamCorridor {
         src: OriginPlacement,
         dst: OriginPlacement,
         options: SeamCorridorOptions,
-        assembly: TriggerAssembly,
+        assemblies: List<TriggerAssembly>,
+        unified: Boolean,
         errs: MutableList<String>,
     ): Plan? {
+        val assembly = assemblies.first()
         val map = baked.map
         val tag = "CORRIDOR ${seam.id}"
         var ok = true
@@ -589,7 +647,20 @@ object SeamCorridor {
         // segmented exit wall or closed perimeter (R30 unified
         // assemblies included) is an airlock candidate, never a
         // graft -- never silently pick one segment to cut, and
-        // GREEN/GRAFTED stays true-graft-only.
+        // GREEN/GRAFTED stays true-graft-only. The R34 unified
+        // choice -1 is airlock-only by construction, even when
+        // it happens to cover a single assembly/segment.
+        if (unified) {
+            val segments = assemblies.sumOf { it.lineIndices.size }
+            fail(
+                "trigger assembly has $segments unified " +
+                    "segments across ${assemblies.size} " +
+                    "assemblies (spec choice -1 = ALL); true " +
+                    "graft cuts a single authored portal line " +
+                    "only, unified sets airlock at best",
+            )
+            return null
+        }
         if (assembly.lineIndices.size != 1) {
             fail(
                 "trigger assembly has ${assembly.lineIndices.size} " +
@@ -920,7 +991,10 @@ object SeamCorridor {
                 dstPortalLine = dstPortal,
                 rect = StitchMask.Extent(plan.xs, plan.y0, plan.xd, plan.y1),
                 crossing = plan.crossing,
-                triggerLines = plan.assembly?.lineIndices.orEmpty(),
+                // Unified choice -1: every assembly's segments
+                // fire the one airlock (R34), ascending.
+                triggerLines = plan.assemblies
+                    .flatMap { it.lineIndices }.sorted(),
             )
         }
 
@@ -1022,7 +1096,16 @@ object SeamCorridor {
                 "seam void airlock (host-assisted, NOT grafted) " +
                     "${it.seamId}: sector ${it.sectorIndex} rect " +
                     "${it.rect} trigger assembly lines " +
-                    "${it.triggerLines}; host teleports in at the " +
+                    "${it.triggerLines}" +
+                    if (baked.spec.triggerAssemblyChoices[it.seamId] ==
+                        StitchClusterSpec.ALL_ASSEMBLIES
+                    ) {
+                        " (unified choice -1: all assemblies, " +
+                            "any segment fires)"
+                    } else {
+                        ""
+                    } +
+                    "; host teleports in at the " +
                     "authored exit and out at destination entry; " +
                     "one-way, REJECT-isolated"
             } else {
