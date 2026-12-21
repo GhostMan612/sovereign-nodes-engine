@@ -1,6 +1,8 @@
 # Sovereign Nodes Engine · Phase 01
 
-**Current state (R35, base `9f99c51`, draft PR #11):** headroom gate 64→56 = `PLAYER_HEIGHT` + sector-special-11 trigger (airlock-at-best, GREEN true-graft-only); lane03 cap flag-excluded `call_01a2974202097563ab7e7191f0a28852`; suite **792/792**, Python **146/146**, census not re-measured (R34 GREEN 0/YELLOW-AIRLOCK 97/RED 131, denials 773, clusters 99 stands), corpus 0/8 parked. Device UNTESTED R35 head.
+**Current state (R36, base `486c077`, draft PR #11):** measured cluster linedef cap 10,000 assumed → **65,535** (u16 ceiling, synthetic bake 42,718/65,535) + auto-stitch/6 sector-exit triggers; official census re-measured with cap mirror **GREEN 0/YELLOW-AIRLOCK 111/RED 117**, denials **759**, clusters **85** (13 RED→YA incl. RUST:MAP13>MAP14, airlock NOT GRAFTED); suite **796/796**, Python **150/150**, corpus 0/8 parked. Device UNTESTED R36 head.
+
+**R35 (base `9f99c51`, draft PR #11):** headroom gate 64→56 = `PLAYER_HEIGHT` + sector-special-11 trigger (airlock-at-best, GREEN true-graft-only); lane03 cap flag-excluded `call_01a2974202097563ab7e7191f0a28852`; suite **792/792**, Python **146/146**, census not re-measured (R34 GREEN 0/YELLOW-AIRLOCK 97/RED 131, denials 773, clusters 99 stands), corpus 0/8 parked. Device UNTESTED R35 head.
 
 **R34 (base `b0f1a24`, draft PR #11):** unified-all trigger assemblies (choice -1 = ALL distinct assemblies one trigger set, airlock-at-best, GREEN true-graft-only) + auto-stitch/5; census producer secret-field defect fixed (tag vs special, TNT:MAP05>06 false negative); measured official census **GREEN 0/YELLOW-AIRLOCK 97/RED 131**, denials **773**, clusters 99; suite **778/778**, Python **145/145**, corpus 0/8 parked; Freedoom smoke **68/0/128** fresh no flag, official R32 175/0/21 stands. RUST:MAP07 sector-11 exit + headroom/cap policy Glenn calls. Device UNTESTED R34 head.
 
