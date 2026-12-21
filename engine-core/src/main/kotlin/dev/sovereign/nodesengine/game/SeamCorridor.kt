@@ -259,9 +259,11 @@ object SeamCorridor {
         }
         // Placement BSP ranges must be bake-recorded and contiguous:
         // without them the origin subtrees cannot be re-joined.
+        // rootChild -1 is the unrecorded sentinel; a subsector root
+        // is negative under the 32-bit child encoding, not missing.
         var nodeCursor = 0
         for (p in placements) {
-            if (p.nodeOffset != nodeCursor || p.rootChild < 0 ||
+            if (p.nodeOffset != nodeCursor || p.rootChild == -1 ||
                 p.subsectorOffset < 0
             ) {
                 errs += "CORRIDOR ${baked.spec.name}: placement " +
@@ -280,11 +282,11 @@ object SeamCorridor {
             errs += "CORRIDOR ${baked.spec.name}: tagged lines do not " +
                 "cover every merged linedef exactly once"
         }
-        if (map.subsectors.size + placements.size >= 0x8000 ||
-            map.nodes.size + 2 * placements.size >= 0x8000
+        if (map.subsectors.size.toLong() + placements.size > Int.MAX_VALUE ||
+            map.nodes.size.toLong() + 2L * placements.size > Int.MAX_VALUE
         ) {
             errs += "CORRIDOR ${baked.spec.name}: lump too large for " +
-                "u15 BSP child references after graft"
+                "31-bit BSP child references after graft"
         }
 
         val internal = baked.spec.seams.filter {

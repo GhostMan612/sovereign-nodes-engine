@@ -293,7 +293,7 @@ object Renderer {
         }
 
         private fun visitChild(child: Int) {
-            if (child and Node.SUBSECTOR_FLAG != 0) visitSubsector(child and 0x7FFF)
+            if (child and Node.SUBSECTOR_FLAG != 0) visitSubsector(child and Node.SUBSECTOR_MASK)
             else visitNode(child)
         }
 

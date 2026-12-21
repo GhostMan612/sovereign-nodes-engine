@@ -103,8 +103,8 @@ class Mbf21Test {
         )
         val box = BBox(128, -128, -128, 384)
         val nodes = listOf(
-            Node(128, -128, 0, 256, box, box, 0x8001, 0x8000),
-            Node(160, -128, 0, 256, box, box, 0x8002, 0),
+            Node(128, -128, 0, 256, box, box, Node.SUBSECTOR_FLAG or 1, Node.SUBSECTOR_FLAG),
+            Node(160, -128, 0, 256, box, box, Node.SUBSECTOR_FLAG or 2, 0),
         )
         return MapData(
             name,

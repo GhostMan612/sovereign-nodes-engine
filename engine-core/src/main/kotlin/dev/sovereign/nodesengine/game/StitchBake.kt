@@ -31,10 +31,19 @@ import dev.sovereign.nodesengine.wad.Vertex
  *  2. Rebases every cross-reference: vertex / sidedef / sector /
  *     linedef / seg / subsector / node indices all shift by their
  *     origin's base offset. Sector and linedef tags renumber into
- *     +1000 blocks per origin (tag 0 stays 0); an authored tag that
- *     would escape its block (>= 1000, or negative) denies the
- *     bake instead of silently colliding with the next origin or
- *     the 60000+ seam-machinery range.
+ *     per-origin blocks (tag 0 stays 0): each block is at least
+ *     [TAG_BLOCK] wide and widens to fit that origin's largest
+ *     authored tag (R32: official E2M2 authors tag 1044, which
+ *     the old fixed +1000 block denied whole, so OP2-E2M1-E2M4
+ *     never reached corridor planning). Blocks are cumulative
+ *     and disjoint by construction -- origin i occupies
+ *     [tagBase, tagBase + tagBlockSize) on its
+ *     [OriginPlacement], and every nonzero authored tag lands
+ *     strictly inside its own interval, so a line/sector tag
+ *     pair can never match another origin's sector. A negative
+ *     authored tag, or blocks whose cumulative width would
+ *     exceed the 60000 seam-machinery floor, denies the bake
+ *     instead of silently colliding.
  *  3. Joins the per-origin BSP trees under separator nodes whose
  *     partition lines sit in the void between origins, so the
  *     merged lump has one BSP with its root last (the invariant
@@ -677,6 +686,15 @@ data class OriginPlacement(
     /** First player-start thing (type 1) in merged coordinates:
      *  the seam-door landing point for this origin. */
     val entryPoint: Thing?,
+    /** Tag renumber interval for this origin (R32): nonzero
+     *  authored line/sector tags land in
+     *  [tagBase, tagBase + tagBlockSize), disjoint from every
+     *  other origin and below [StitchBake.SEAM_TAG_FLOOR].
+     *  -1/0 only for hand-built placements that never went
+     *  through [StitchBake.bake]; consumers must fail closed
+     *  on those. */
+    val tagBase: Int = -1,
+    val tagBlockSize: Int = 0,
 )
 
 /** A merged lump plus every table the host/masking layers key on. */
@@ -737,7 +755,10 @@ sealed interface StitchBakeResult {
 object StitchBake {
     /** Void between shelf-packed origins (PLAN geometry rule 1). */
     const val VOID_GAP = 512
-    /** Tag renumber block per origin (PLAN geometry rule 2). */
+    /** Minimum tag renumber block per origin (PLAN geometry
+     *  rule 2); a block widens past this when its origin
+     *  authors a larger tag (R32). Clusters whose authored
+     *  tags all fit keep the historical +1000 bases exactly. */
     const val TAG_BLOCK = 1000
     /** Seam-machinery tag floor; renumbered tags must stay below. */
     const val SEAM_TAG_FLOOR = 60_000
@@ -937,17 +958,23 @@ object StitchBake {
                     "subsectors=${map.subsectors.size})"
             }
             errs += crossRefErrors(spec, origin, map)
+            // R32: large authored tags widen the origin's block
+            // (below); only a negative tag can never be isolated
+            // (tag 0 is the shared no-target value, and a negative
+            // renumber could land on another origin's interval).
             for (line in map.linedefs) {
-                if (line.tag !in 0 until TAG_BLOCK) {
+                if (line.tag < 0) {
                     errs += "BAKE ${spec.name}: $origin linedef tag " +
-                        "${line.tag} escapes its +$TAG_BLOCK block"
+                        "${line.tag} is negative and cannot be " +
+                        "block-isolated"
                     break
                 }
             }
             for (sector in map.sectors) {
-                if (sector.tag !in 0 until TAG_BLOCK) {
+                if (sector.tag < 0) {
                     errs += "BAKE ${spec.name}: $origin sector tag " +
-                        "${sector.tag} escapes its +$TAG_BLOCK block"
+                        "${sector.tag} is negative and cannot be " +
+                        "block-isolated"
                     break
                 }
             }
@@ -1037,6 +1064,45 @@ object StitchBake {
         }
         if (errs.isNotEmpty()) return StitchBakeResult.Denied(errs)
 
+        // Tag block sizing (R32): each origin's block is at
+        // least TAG_BLOCK wide and widens to its largest
+        // authored line/sector tag + 1, so every nonzero tag
+        // renumbers strictly inside [base, base + size) and
+        // intervals are disjoint by cumulative construction.
+        // Long arithmetic: a hand-built Int.MAX_VALUE tag must
+        // deny, not overflow into a small block. Cumulative
+        // width exceeding the seam-machinery floor denies whole
+        // (fail closed, no partial lump).
+        val tagSizesLong = LongArray(maps.size)
+        var tagCursor = 0L
+        for (i in maps.indices) {
+            val maxTag = maxOf(
+                maps[i].linedefs.maxOfOrNull { it.tag } ?: 0,
+                maps[i].sectors.maxOfOrNull { it.tag } ?: 0,
+            )
+            tagSizesLong[i] =
+                maxOf(TAG_BLOCK.toLong(), maxTag.toLong() + 1L)
+            tagCursor += tagSizesLong[i]
+        }
+        if (tagCursor > SEAM_TAG_FLOOR) {
+            return StitchBakeResult.Denied(
+                listOf(
+                    "BAKE ${spec.name}: tag blocks reach seam range " +
+                        "$SEAM_TAG_FLOOR (cumulative width $tagCursor " +
+                        "for origins ${spec.origins})",
+                ),
+            )
+        }
+        // Cumulative width fits the seam floor, so every base
+        // and size now fits Int exactly.
+        val tagBlockSizes = IntArray(maps.size) {
+            tagSizesLong[it].toInt()
+        }
+        val tagBases = IntArray(maps.size)
+        for (i in 1 until maps.size) {
+            tagBases[i] = tagBases[i - 1] + tagBlockSizes[i - 1]
+        }
+
         // Merge, origin by origin, in shelf order. Index offsets in
         // this order are the contract StitchAutomapBinding.forOrigins
         // already assumes; the bake now makes it true.
@@ -1069,14 +1135,14 @@ object StitchBake {
             val secOff = sectors.size; val sideOff = sidedefs.size
             val lineOff = linedefs.size; val segOff = segs.size
             val ssOff = subsectors.size; val nodeOff = nodes.size
-            val tagBase = i * TAG_BLOCK
-            if (tagBase + TAG_BLOCK > SEAM_TAG_FLOOR) {
-                return StitchBakeResult.Denied(
-                    listOf(
-                        "BAKE ${spec.name}: tag block for $origin reaches " +
-                            "seam range $SEAM_TAG_FLOOR",
-                    ),
-                )
+            val tagBase = tagBases[i]
+            if (tagBlockSizes[i] > TAG_BLOCK) {
+                notes += "$origin tag block enlarged to " +
+                    "${tagBlockSizes[i]} (authored max tag " +
+                    "${tagBlockSizes[i] - 1} exceeds minimum " +
+                    "$TAG_BLOCK); renumber interval " +
+                    "[$tagBase, ${tagBase + tagBlockSizes[i]}) " +
+                    "below seam range $SEAM_TAG_FLOOR"
             }
             // Internal seam out of this origin, if any: its authored
             // exit lines become inert seam triggers (PLAN rule 5).
@@ -1169,6 +1235,8 @@ object StitchBake {
                     extents[i].x2 + dx, extents[i].y2 + dy,
                 ),
                 entryPoint = things.drop(tOff).firstOrNull { it.type == 1 },
+                tagBase = tagBase,
+                tagBlockSize = tagBlockSizes[i],
             )
             if (seamOut != null &&
                 seamTriggers.getValue(seamOut.id).isEmpty()
@@ -1264,7 +1332,7 @@ object StitchBake {
 
     private fun rebaseChild(child: Int, nodeOff: Int, ssOff: Int): Int =
         if (child and Node.SUBSECTOR_FLAG != 0) {
-            Node.SUBSECTOR_FLAG or ((child and 0x7FFF) + ssOff)
+            Node.SUBSECTOR_FLAG or ((child and Node.SUBSECTOR_MASK) + ssOff)
         } else {
             child + nodeOff
         }
@@ -1424,7 +1492,7 @@ object StitchBake {
         for (node in map.nodes) {
             for (child in listOf(node.rightChild, node.leftChild)) {
                 val ok = if (child and Node.SUBSECTOR_FLAG != 0) {
-                    (child and 0x7FFF) in map.subsectors.indices
+                    (child and Node.SUBSECTOR_MASK) in map.subsectors.indices
                 } else {
                     child in map.nodes.indices
                 }

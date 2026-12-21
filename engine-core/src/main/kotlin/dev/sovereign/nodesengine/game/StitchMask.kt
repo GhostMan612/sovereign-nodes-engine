@@ -1755,8 +1755,11 @@ object ClusterPlan {
                 errs += "CLUSTER $origins: boss-exit map $o grafted (arena reveal)"
             }
         }
-        // Tag renumber blocks (+1000 per former map, seam machinery
-        // 60000+) must not reach the seam range.
+        // Tag renumber blocks (minimum +1000 per former map,
+        // widened per origin at bake since R32; seam machinery
+        // 60000+) must not reach the seam range. This plan-level
+        // check is the minimum-width lower bound; StitchBake
+        // enforces the actual cumulative width.
         if (origins.isNotEmpty() && (origins.size - 1) * 1000 + 999 >= 60_000) {
             errs += "CLUSTER $origins: tag blocks reach seam range"
         }

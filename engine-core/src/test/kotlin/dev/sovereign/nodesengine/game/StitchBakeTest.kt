@@ -157,6 +157,259 @@ class StitchBakeTest {
     }
 
     @Test
+    fun `tag 1044 widens its origin block instead of denying the bake`() {
+        // R32 regression, official E2M2 shape: authored tag 1044
+        // escaped the fixed +1000 block, OP2-E2M1-E2M4 was
+        // bake-denied and never reached corridor planning.
+        // E2M3 authors tag 44, the exact value the old scheme
+        // would have collided with (1044 + 1000 == 44 + 2000).
+        val baked = ok(
+            StitchBake.bake(
+                StitchBake.op2E2M1E2M4Spec(),
+                listOf(
+                    room("E2M1"),
+                    room("E2M2", lineTag = 1044, sectorTag = 1044),
+                    room("E2M3", lineTag = 44, sectorTag = 44),
+                    room("E2M4"),
+                ),
+            ),
+        )
+        // Per-origin blocks: minimum 1000, E2M2 widened to 1045;
+        // bases cumulative, intervals disjoint, below seam floor.
+        assertEquals(
+            listOf(0, 1000, 2045, 3045),
+            baked.placements.map { it.tagBase },
+        )
+        assertEquals(
+            listOf(1000, 1045, 1000, 1000),
+            baked.placements.map { it.tagBlockSize },
+        )
+        // Line/sector pairing preserved inside each interval;
+        // the would-be collision pair is now distinct.
+        val lines = baked.map.linedefs
+        assertEquals(5, lines[0].tag) // E2M1
+        assertEquals(2044, lines[6].tag) // E2M2: 1000 + 1044
+        assertEquals(2089, lines[12].tag) // E2M3: 2045 + 44
+        assertEquals(3050, lines[18].tag) // E2M4: 3045 + 5
+        assertEquals(7, baked.map.sectors[0].tag)
+        assertEquals(2044, baked.map.sectors[2].tag)
+        assertEquals(2089, baked.map.sectors[4].tag)
+        assertEquals(3052, baked.map.sectors[6].tag) // 3045 + 7
+        // Tag 0 stays the shared no-target value in every origin.
+        assertEquals(0, lines[7].tag)
+        assertEquals(0, baked.map.sectors[3].tag)
+        // Isolation proof over the whole lump: every nonzero
+        // line/sector tag lies in its own origin interval, and
+        // no nonzero tag value is shared across origins.
+        val seen = HashMap<Int, String>()
+        for (placement in baked.placements) {
+            val lo = placement.tagBase
+            val hi = lo + placement.tagBlockSize
+            assertTrue(hi <= StitchBake.SEAM_TAG_FLOOR)
+            val originLines = lines.subList(
+                placement.lineOffset,
+                placement.lineOffset + 6,
+            )
+            val originSectors = baked.map.sectors.subList(
+                placement.sectorOffset,
+                placement.sectorOffset + 2,
+            )
+            for (tag in originLines.map { it.tag } +
+                originSectors.map { it.tag }) {
+                if (tag == 0) continue
+                assertTrue(
+                    tag in lo until hi,
+                    "tag $tag outside ${placement.origin} " +
+                        "interval [$lo, $hi)",
+                )
+                val prior = seen.put(tag, placement.origin)
+                assertTrue(
+                    prior == null || prior == placement.origin,
+                    "tag $tag shared by $prior and " +
+                        placement.origin,
+                )
+            }
+        }
+        assertTrue(
+            baked.notes.any {
+                it.contains("E2M2 tag block enlarged to 1045")
+            },
+            "enlargement must be noted: ${baked.notes}",
+        )
+    }
+
+    @Test
+    fun `tag block boundary 999 keeps minimum and 1000 widens by one`() {
+        val at999 = ok(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(
+                    room("E1M4", lineTag = 999, sectorTag = 999),
+                    room("E1M5"),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(0, 1000), at999.placements.map { it.tagBase },
+        )
+        assertEquals(
+            listOf(1000, 1000),
+            at999.placements.map { it.tagBlockSize },
+        )
+        assertEquals(999, at999.map.linedefs[0].tag)
+        assertEquals(1005, at999.map.linedefs[6].tag)
+        assertTrue(
+            at999.notes.none { it.contains("tag block enlarged") },
+        )
+        val at1000 = ok(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(
+                    room("E1M4", lineTag = 1000, sectorTag = 1000),
+                    room("E1M5"),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(0, 1001), at1000.placements.map { it.tagBase },
+        )
+        assertEquals(
+            listOf(1001, 1000),
+            at1000.placements.map { it.tagBlockSize },
+        )
+        assertEquals(1000, at1000.map.linedefs[0].tag)
+        assertEquals(1000, at1000.map.sectors[0].tag)
+        assertEquals(1006, at1000.map.linedefs[6].tag)
+        assertEquals(1008, at1000.map.sectors[2].tag)
+    }
+
+    @Test
+    fun `negative line and sector tags deny fail-closed`() {
+        val badLine = denied(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(room("E1M4", lineTag = -1), room("E1M5")),
+            ),
+        )
+        assertTrue(
+            badLine.any {
+                it.contains("linedef tag -1") &&
+                    it.contains("negative")
+            },
+            "reasons: $badLine",
+        )
+        val badSector = denied(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(room("E1M4", sectorTag = -7), room("E1M5")),
+            ),
+        )
+        assertTrue(
+            badSector.any {
+                it.contains("sector tag -7") &&
+                    it.contains("negative")
+            },
+            "reasons: $badSector",
+        )
+        // Denial wording stays audit-classified (MapSmoke rules).
+        assertEquals(
+            "BAKE-LINE-TAG-ESCAPE",
+            MapSmoke.auditRule(badLine.first { "linedef tag" in it }),
+        )
+        assertEquals(
+            "BAKE-SECTOR-TAG-ESCAPE",
+            MapSmoke.auditRule(
+                badSector.first { "sector tag" in it },
+            ),
+        )
+    }
+
+    @Test
+    fun `tag blocks reaching seam range deny fail-closed`() {
+        // Two origins at max tag 30000: cumulative width
+        // 30001 + 30001 = 60002 reaches seam machinery 60000+.
+        val cumulative = denied(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(
+                    room("E1M4", lineTag = 30_000, sectorTag = 30_000),
+                    room("E1M5", lineTag = 30_000, sectorTag = 30_000),
+                ),
+            ),
+        )
+        assertTrue(
+            cumulative.any { it.contains("tag blocks reach") },
+            "reasons: $cumulative",
+        )
+        assertEquals(
+            "CLUSTER-TAG-RANGE",
+            MapSmoke.auditRule(
+                cumulative.first { "tag blocks reach" in it },
+            ),
+        )
+        // A single authored tag inside the seam range itself.
+        val seamTag = denied(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(
+                    room("E1M4", lineTag = 60_000, sectorTag = 60_000),
+                    room("E1M5"),
+                ),
+            ),
+        )
+        assertTrue(
+            seamTag.any { it.contains("tag blocks reach") },
+            "reasons: $seamTag",
+        )
+        // Hand-built extreme tag denies, never overflows small.
+        val extreme = denied(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(
+                    room(
+                        "E1M4",
+                        lineTag = Int.MAX_VALUE,
+                        sectorTag = Int.MAX_VALUE,
+                    ),
+                    room("E1M5"),
+                ),
+            ),
+        )
+        assertTrue(
+            extreme.any { it.contains("tag blocks reach") },
+            "reasons: $extreme",
+        )
+        // Exact fit is allowed: 29000 + 1000... width 30000 for
+        // E1M4 (max 29999) plus 30000 for E1M5 totals 60000,
+        // every renumbered tag still below the seam floor.
+        val exactFit = ok(
+            StitchBake.bake(
+                StitchBake.op1RejoinSpec(),
+                listOf(
+                    room("E1M4", lineTag = 29_999, sectorTag = 29_999),
+                    room("E1M5", lineTag = 29_999, sectorTag = 29_999),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(0, 30_000),
+            exactFit.placements.map { it.tagBase },
+        )
+        assertEquals(29_999, exactFit.map.linedefs[0].tag)
+        assertEquals(59_999, exactFit.map.linedefs[6].tag)
+        assertTrue(
+            exactFit.map.linedefs.all {
+                it.tag < StitchBake.SEAM_TAG_FLOOR
+            },
+        )
+        assertTrue(
+            exactFit.map.sectors.all {
+                it.tag < StitchBake.SEAM_TAG_FLOOR
+            },
+        )
+    }
+
+    @Test
     fun `internal exit lines go inert as seam triggers, final exit stays live`() {
         val units = StitchBake.bakeOp1(op1Maps()).map { ok(it) }
         val opening = units[0]
@@ -300,9 +553,10 @@ class StitchBakeTest {
         assertTrue(results[0] is StitchBakeResult.Ok)
         assertTrue(denied(results[1]).any { it.contains("E1M9") })
         assertTrue(results[2] is StitchBakeResult.Ok)
-        // Authored tag escaping its block.
+        // Negative authored tag can never be block-isolated
+        // (R32: a large positive tag widens its block instead).
         val badTag = op1Maps().toMutableMap()
-        badTag["E1M1"] = room("E1M1", lineTag = 1000)
+        badTag["E1M1"] = room("E1M1", lineTag = -1)
         assertTrue(
             denied(StitchBake.bakeOp1(badTag)[0]).any { it.contains("tag") },
         )
