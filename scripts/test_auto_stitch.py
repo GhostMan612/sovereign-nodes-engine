@@ -1896,5 +1896,466 @@ class TntGuardsTest(unittest.TestCase):
         self.assertEqual(self._tampered_check(bool_count), 1)
 
 
+class E1E3GuardsTest(unittest.TestCase):
+    """R46 lane E1-E3 (separate class for integrator merge).
+
+    Plan data only (Campaign.kt / CampaignMaps): E1/E2/E3
+    are 9 maps each spanning OP01-OP04 (proven Op1-Op3
+    roster). Verified secret legs exist only for E1
+    (E1M3->E1M9->E1M4 + E1M3->E1M4 skip) and E2
+    (E2M5->E2M9->E2M6 + E2M5->E2M6 skip); E3 has NO
+    verified secret leg in plan data, so E3M8->E3M9
+    stays secret-host-unverified and no host/return is
+    invented for E3M9. Boss-exit E?M7->E?M8, finale
+    E?M8, bridges E1M8->E2M1 / E2M8->E3M1, chapter
+    E3M8->E4M1, no Master branches hosted in E1-E3.
+    R43-R45 re-derived NRFTL/DOOM2/PLUTONIA/TNT
+    structure in check; E1-E3 kind/kinds/role/placement
+    were still trusted, so a re-hashed manifest
+    relabelling E1M3>E1M9 (or the unverified E3 leg)
+    mainline GREEN, inventing an E3 secret leg, or
+    writing negative/bool numerics passed.
+    """
+
+    HARD = [
+        ("E1:E1M3", "E1:E1M9", "H-SECRET"),
+        ("E1:E1M9", "E1:E1M4", "H-SECRET-RETURN"),
+        ("E1:E1M3", "E1:E1M4", "H-SKIP"),
+        ("E1:E1M5", "E1:E1M6", "O-BOUNDARY"),
+        ("E1:E1M7", "E1:E1M8", "H-BOSS-EXIT"),
+        ("E1:E1M8", "E2:E2M1", "H-BRIDGE"),
+        ("E2:E2M4", "E2:E2M5", "O-BOUNDARY"),
+        ("E2:E2M5", "E2:E2M9", "H-SECRET"),
+        ("E2:E2M9", "E2:E2M6", "H-SECRET-RETURN"),
+        ("E2:E2M5", "E2:E2M6", "H-SKIP"),
+        ("E2:E2M7", "E2:E2M8", "H-BOSS-EXIT"),
+        ("E2:E2M8", "E3:E3M1", "H-BRIDGE"),
+        ("E3:E3M2", "E3:E3M3", "O-BOUNDARY"),
+        ("E3:E3M7", "E3:E3M8", "H-BOSS-EXIT"),
+        ("E3:E3M8", "E3:E3M9", "A-SECRET-HOST-UNVERIFIED"),
+        ("E3:E3M8", "E4:E4M1", "H-CHAPTER"),
+        ("E3:E3M9", "E4:E4M1", "H-CHAPTER"),
+    ]
+
+    def compile_with(self, data):
+        return az.compile_all(census_file(self, data))
+
+    def test_e1e3_hard_seams_never_graft_or_airlock(self):
+        pairs = self.HARD + [("E1:E1M1", "E1:E1M2", "")]
+        maps = [{"id": m, "linedefs": 100, "width": 1024,
+                 "height": 1024}
+                for pair in pairs for m in pair[:2]]
+        census = {
+            "maps": list({m["id"]: m for m in maps}.values()),
+            "seams": [{"src": s, "dst": d, "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True)}
+                      for s, d, _r in pairs],
+        }
+        _m, _o, _oo, seams, clusters = self.compile_with(census)
+        for src, dst, rule in self.HARD:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertEqual(seam.fallback_mode, "host", seam.id)
+            self.assertFalse(seam.cluster_join, seam.id)
+            self.assertIn(rule, [d["rule"] for d in seam.denials],
+                          seam.id)
+        # Mainline E1M1>E1M2 is census-eligible only with
+        # proven geometry (not grafted); GREEN stays
+        # true-graft-only.
+        self.assertEqual(
+            seam_between(seams, "E1:E1M1",
+                         "E1:E1M2").bucket, "GREEN")
+        for op_clusters in clusters:
+            for origins in op_clusters:
+                for src, dst in zip(origins, origins[1:]):
+                    self.assertNotIn(
+                        (src, dst),
+                        [(s, d) for s, d, _r in self.HARD])
+
+    def test_e1e3_no_invented_secret_leg_or_map(self):
+        # Only E1M3/E2M5 host verified secret legs; E3 has
+        # none, so a census seam inventing an E3 host or
+        # return, a finale-as-host leg, or an invented
+        # E1M10 fails closed.
+        for src, dst in (("E3:E3M6", "E3:E3M9"),
+                         ("E3:E3M9", "E3:E3M7"),
+                         ("E1:E1M8", "E1:E1M9"),
+                         ("E2:E2M9", "E2:E2M7")):
+            with self.assertRaises(az.Fail, msg=(src, dst)):
+                self.compile_with({"seams": [
+                    {"src": src, "dst": dst, "seam_score": 100,
+                     "geometry": good_geometry(
+                         airlock_proven=True)}]})
+        with self.assertRaises(az.Fail):
+            self.compile_with({"maps": [
+                {"id": "E1:E1M10", "linedefs": 1}]})
+
+    def _tampered_check(self, mutate):
+        """Compile default, mutate one op doc, re-hash, check."""
+        import hashlib
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            name, doc = mutate(out)
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, name), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"][name] = hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            return az.main(["auto_stitch", "check", "--out", out])
+
+    @staticmethod
+    def _load(out, name):
+        with open(os.path.join(out, name)) as fh:
+            return json.load(fh)
+
+    def test_check_rejects_e1e3_relabelled_secret_and_boss(self):
+        # R46: check trusted written kind/kinds, so the
+        # secret leg / boss-exit / unverified E3 leg /
+        # bridge relabelled mainline passed before this
+        # guard even with bucket flipped GREEN (totals/
+        # report edited to agree). Structure is
+        # re-derived; relabel alone now fails closed.
+        for op, seam_id in (
+                ("op-01.json", "SEAM:E1:E1M3>E1:E1M9"),
+                ("op-03.json", "SEAM:E2:E2M7>E2:E2M8"),
+                ("op-04.json", "SEAM:E3:E3M8>E3:E3M9"),
+                ("op-02.json", "SEAM:E1:E1M8>E2:E2M1")):
+            def mutate(out, op=op, seam_id=seam_id):
+                doc = self._load(out, op)
+                seam = next(x for x in doc["seams"]
+                            if x["id"] == seam_id)
+                seam.update(kind="mainline", kinds=["mainline"],
+                            bucket="GREEN", fallback_mode="graft",
+                            denials=[], cluster_join=True,
+                            sector_exit_triggers=0,
+                            trigger_assembly_segments=1,
+                            trigger_assembly_grouping="single",
+                            airlock_front_min_headroom=128,
+                            airlock_trigger_min_unit_max_headroom=128)
+                return op, doc
+            self.assertEqual(self._tampered_check(mutate), 1,
+                             seam_id)
+
+    def test_check_rejects_e1e3_invented_or_deleted_seam(self):
+        def invent(out):
+            doc = self._load(out, "op-04.json")
+            doc["seams"].append({
+                "id": "SEAM:E3:E3M6>E3:E3M9",
+                "src": "E3:E3M6", "dst": "E3:E3M9",
+                "kind": "secret", "kinds": ["secret"],
+                "bucket": "RED", "fallback_mode": "host",
+                "operation": "OP04", "dst_operation": "OP04",
+                "operation_boundary": False,
+                "cluster_join": False,
+                "denials": [{"rule": "H-SECRET",
+                             "reason": "invented",
+                             "evidence": {}}]})
+            return "op-04.json", doc
+        self.assertEqual(self._tampered_check(invent), 1)
+
+        def delete(out):
+            doc = self._load(out, "op-03.json")
+            doc["seams"] = [s for s in doc["seams"] if s["id"] !=
+                            "SEAM:E2:E2M5>E2:E2M6"]
+            return "op-03.json", doc
+        self.assertEqual(self._tampered_check(delete), 1)
+
+    def test_check_rejects_e1e3_role_placement_and_numerics(self):
+        def role(out):
+            doc = self._load(out, "op-03.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "E2:E2M9")
+            m["role"] = "normal"  # E2M9 is a secret map
+            return "op-03.json", doc
+        self.assertEqual(self._tampered_check(role), 1)
+
+        def chapter(out):
+            doc = self._load(out, "op-01.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "E1:E1M9")
+            m["chapter"] = "E2"  # plan chapter is E1
+            return "op-01.json", doc
+        self.assertEqual(self._tampered_check(chapter), 1)
+
+        def placement(out):
+            doc = self._load(out, "op-03.json")
+            doc["route_maps"] = [
+                "E3:E3M9" if x == "E3:E3M2" else x
+                for x in doc["route_maps"]]
+            return "op-03.json", doc
+        self.assertEqual(self._tampered_check(placement), 1)
+
+        def negative(out):
+            doc = self._load(out, "op-01.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "E1:E1M1")
+            m["linedefs"] = -1  # sentinel is not a census count
+            return "op-01.json", doc
+        self.assertEqual(self._tampered_check(negative), 1)
+
+        def bool_count(out):
+            doc = self._load(out, "op-01.json")
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:E1:E1M1>E1:E1M2")
+            seam["sector_exit_triggers"] = True
+            return "op-01.json", doc
+        self.assertEqual(self._tampered_check(bool_count), 1)
+
+
+
+class RustGuardsTest(unittest.TestCase):
+    """R46 lane RUST (separate class for integrator merge).
+
+    Plan data only (Campaign.kt / CampaignMaps): RUST
+    (Legacy of Rust) is 16 maps MAP01..MAP16, the last
+    chapter after TNT (MAP## naming assumed there),
+    OP28-OP30 (6/5/5), MAP16 finale by the generic
+    mapCount-1 rule (no boss named). CampaignMaps
+    secretLegs omits RUST -- fail closed, no secret
+    leg/host invented -- and no Master branch hosts
+    here. R43-R45 re-derived NRFTL/DOOM2/PLUTONIA/TNT
+    structure in check; RUST kind/kinds/role/numerics
+    were still trusted, so a re-hashed manifest
+    relabelling MAP15>MAP16 boss-exit mainline GREEN
+    (totals/report edited to agree), inventing a
+    secret seam, flipping a role, or writing
+    negative/bool numerics passed (probed at base
+    600fc8a: 13/14 consistent tamper probes accepted;
+    the TNT:MAP30>RUST:MAP01 bridge was already
+    rejected by the R45 TNT guard).
+    """
+
+    HARD = [
+        ("TNT:MAP30", "RUST:MAP01", "H-BRIDGE"),
+        ("RUST:MAP06", "RUST:MAP07", "O-BOUNDARY"),
+        ("RUST:MAP11", "RUST:MAP12", "O-BOUNDARY"),
+        ("RUST:MAP15", "RUST:MAP16", "H-BOSS-EXIT"),
+    ]
+
+    def compile_with(self, data):
+        return az.compile_all(census_file(self, data))
+
+    def test_rust_hard_seams_never_graft_or_airlock(self):
+        pairs = self.HARD + [("RUST:MAP12", "RUST:MAP13", "")]
+        maps = [{"id": m, "linedefs": 100, "width": 1024,
+                 "height": 1024}
+                for pair in pairs for m in pair[:2]]
+        census = {
+            "maps": list({m["id"]: m for m in maps}.values()),
+            "seams": [{"src": s, "dst": d, "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True)}
+                      for s, d, _r in pairs],
+        }
+        _m, _o, _oo, seams, clusters = self.compile_with(census)
+        for src, dst, rule in self.HARD:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertEqual(seam.fallback_mode, "host", seam.id)
+            self.assertFalse(seam.cluster_join, seam.id)
+            self.assertIn(rule, [d["rule"] for d in seam.denials],
+                          seam.id)
+        # Mainline MAP12>MAP13 is census-eligible only with
+        # proven geometry (not grafted); the all-low-
+        # headroom shape stays RED/host however
+        # airlock_proven claims -- never converted.
+        self.assertEqual(
+            seam_between(seams, "RUST:MAP12",
+                         "RUST:MAP13").bucket, "GREEN")
+        low = self.compile_with({
+            "maps": [{"id": m, "linedefs": 100, "width": 1024,
+                      "height": 1024}
+                     for m in ("RUST:MAP12", "RUST:MAP13")],
+            "seams": [{"src": "RUST:MAP12", "dst": "RUST:MAP13",
+                       "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True,
+                           airlock_front_min_headroom=48,
+                           airlock_trigger_min_unit_max_headroom=48)}],
+        })[3]
+        seam = seam_between(low, "RUST:MAP12", "RUST:MAP13")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertEqual(seam.fallback_mode, "host")
+        self.assertFalse(seam.cluster_join)
+        self.assertIn("A-AIRLOCK-HEADROOM",
+                      [d["rule"] for d in seam.denials])
+        for op_clusters in clusters:
+            for origins in op_clusters:
+                for src, dst in zip(origins, origins[1:]):
+                    self.assertNotIn(
+                        (src, dst),
+                        [(s, d) for s, d, _r in self.HARD])
+
+    def test_rust_no_invented_secret_leg_or_map(self):
+        # No RUST secret leg/host in plan data: a census
+        # seam inventing one (secret-host claim, finale
+        # return, skip to the finale), or an invented
+        # MAP17, fails closed.
+        for src, dst in (("RUST:MAP08", "RUST:MAP16"),
+                         ("RUST:MAP16", "RUST:MAP01"),
+                         ("RUST:MAP01", "RUST:MAP16")):
+            with self.assertRaises(az.Fail, msg=(src, dst)):
+                self.compile_with({"seams": [
+                    {"src": src, "dst": dst, "seam_score": 100,
+                     "geometry": good_geometry(
+                         airlock_proven=True)}]})
+        with self.assertRaises(az.Fail):
+            self.compile_with({"maps": [
+                {"id": "RUST:MAP17", "linedefs": 1}]})
+
+    def _tampered_check(self, mutate):
+        """Compile default, mutate one op doc, re-hash, check.
+
+        The untampered manifest must pass first (valid
+        manifest passes); structure is re-derived before
+        generic totals, so relabel alone fails closed.
+        """
+        import hashlib
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            name, doc = mutate(out)
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, name), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"][name] = hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            return az.main(["auto_stitch", "check", "--out", out])
+
+    @staticmethod
+    def _load(out, name):
+        with open(os.path.join(out, name)) as fh:
+            return json.load(fh)
+
+    def test_check_rejects_rust_relabelled_boss_and_boundary(self):
+        # R46: check trusted written kind/kinds/boundary,
+        # so the boss-exit / Operation-boundary / bridge
+        # seam relabelled mainline passed before this
+        # guard even with bucket flipped GREEN (totals/
+        # report edited to agree in the base probe).
+        for op, seam_id in (
+                ("op-30.json", "SEAM:RUST:MAP15>RUST:MAP16"),
+                ("op-28.json", "SEAM:RUST:MAP06>RUST:MAP07"),
+                ("op-29.json", "SEAM:RUST:MAP11>RUST:MAP12"),
+                ("op-27.json", "SEAM:TNT:MAP30>RUST:MAP01")):
+            def mutate(out, op=op, seam_id=seam_id):
+                doc = self._load(out, op)
+                seam = next(x for x in doc["seams"]
+                            if x["id"] == seam_id)
+                seam.update(kind="mainline", kinds=["mainline"],
+                            bucket="GREEN", fallback_mode="graft",
+                            denials=[], cluster_join=True,
+                            operation_boundary=False,
+                            sector_exit_triggers=0,
+                            trigger_assembly_segments=1,
+                            trigger_assembly_grouping="single",
+                            airlock_front_min_headroom=128,
+                            airlock_trigger_min_unit_max_headroom=128)
+                return op, doc
+            self.assertEqual(self._tampered_check(mutate), 1,
+                             seam_id)
+
+    def test_check_rejects_rust_invented_or_deleted_seam(self):
+        def invent(out):
+            doc = self._load(out, "op-29.json")
+            doc["seams"].append({
+                "id": "SEAM:RUST:MAP08>RUST:MAP16",
+                "src": "RUST:MAP08", "dst": "RUST:MAP16",
+                "kind": "secret", "kinds": ["secret"],
+                "bucket": "RED", "fallback_mode": "host",
+                "operation": "OP29", "dst_operation": "OP30",
+                "operation_boundary": False,
+                "cluster_join": False,
+                "denials": [{"rule": "H-SECRET",
+                             "reason": "invented",
+                             "evidence": {}}]})
+            return "op-29.json", doc
+        self.assertEqual(self._tampered_check(invent), 1)
+
+        def delete(out):
+            doc = self._load(out, "op-30.json")
+            doc["seams"] = [s for s in doc["seams"] if s["id"] !=
+                            "SEAM:RUST:MAP15>RUST:MAP16"]
+            return "op-30.json", doc
+        self.assertEqual(self._tampered_check(delete), 1)
+
+    def test_check_rejects_rust_role_host_and_numerics(self):
+        def finale_role(out):
+            doc = self._load(out, "op-30.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "RUST:MAP16")
+            m["role"] = "normal"  # MAP16 is the finale
+            return "op-30.json", doc
+        self.assertEqual(self._tampered_check(finale_role), 1)
+
+        def host_role(out):
+            doc = self._load(out, "op-29.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "RUST:MAP08")
+            # No secret leg/host is verified for RUST.
+            m["role"] = "secret-host"
+            return "op-29.json", doc
+        self.assertEqual(self._tampered_check(host_role), 1)
+
+        def secret_role(out):
+            doc = self._load(out, "op-28.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "RUST:MAP01")
+            m["role"] = "secret"  # no secret map in plan data
+            return "op-28.json", doc
+        self.assertEqual(self._tampered_check(secret_role), 1)
+
+        def index_flip(out):
+            doc = self._load(out, "op-28.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "RUST:MAP02")
+            m["index"] = 5
+            m["lump"] = "MAP06"
+            return "op-28.json", doc
+        self.assertEqual(self._tampered_check(index_flip), 1)
+
+        def negative(out):
+            doc = self._load(out, "op-30.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "RUST:MAP12")
+            m["linedefs"] = -1  # sentinel is not a census count
+            return "op-30.json", doc
+        self.assertEqual(self._tampered_check(negative), 1)
+
+        def bool_count(out):
+            doc = self._load(out, "op-30.json")
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:RUST:MAP12>RUST:MAP13")
+            seam["sector_exit_triggers"] = True
+            return "op-30.json", doc
+        self.assertEqual(self._tampered_check(bool_count), 1)
+
+        def negative_segments(out):
+            doc = self._load(out, "op-30.json")
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:RUST:MAP12>RUST:MAP13")
+            seam["trigger_assembly_segments"] = -3
+            return "op-30.json", doc
+        self.assertEqual(
+            self._tampered_check(negative_segments), 1)
+
 if __name__ == "__main__":
     unittest.main()

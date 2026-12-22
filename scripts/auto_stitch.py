@@ -1230,7 +1230,8 @@ def _check_chapter_structure(out, index, chapter):
     """Chapter structure is not manifest-editable.
 
     R43 lane NERVE (NRFTL) generalized R44 lane DOOM2,
-    extended R45 lanes PLUTONIA + TNT: re-derive the
+    extended R45 lanes PLUTONIA + TNT and R46 lanes
+    E1-E3 + RUST: re-derive the
     chapter roster/seam skeleton from compile_all() --
     itself mirroring Campaign.kt /
     CampaignMaps plan data -- and require the manifests
@@ -1372,6 +1373,26 @@ def cmd_check(args):
         with open(os.path.join(out, name), "rb") as fh:
             if hashlib.sha256(fh.read()).hexdigest() != digest:
                 raise Fail("%s hash mismatch" % name)
+    # R46 lane E1-E3: 9 maps each (E1M1..E1M9 etc.),
+    # spanning OP01-OP04 with the proven Op1-Op3 roster.
+    # Verified secret legs only where plan data lists
+    # them: E1 E1M3->E1M9->E1M4 (+ E1M3->E1M4 skip) and
+    # E2 E2M5->E2M9->E2M6 (+ E2M5->E2M6 skip)
+    # (CampaignMaps secretLegs). E3 has NO verified
+    # secret leg in plan data: E3M8->E3M9 stays
+    # secret-host-unverified and no host/return is
+    # invented for E3M9. Boss-exit E?M7->E?M8, finale
+    # E?M8, bridges E1M8->E2M1 / E2M8->E3M1, chapter
+    # E3M8->E4M1 (+ E3M9->E4M1 boundary), no Master
+    # branches hosted in E1-E3. Same re-derivation, so
+    # a relabelled secret/boss-exit/bridge/chapter/
+    # unverified-host seam, invented seam, role or
+    # placement flip, or negative/bool numeric fails
+    # closed. No secret leg/boss/cluster beyond that
+    # in-repo plan data; GREEN stays true-graft-only.
+    _check_chapter_structure(out, index, "E1")
+    _check_chapter_structure(out, index, "E2")
+    _check_chapter_structure(out, index, "E3")
     _check_chapter_structure(out, index, "NRFTL")  # R43
     # R44 lane DOOM2: MAP01..MAP32, secret legs
     # MAP15->MAP31->MAP32->MAP16 + MAP15->MAP16 skip
@@ -1402,6 +1423,23 @@ def cmd_check(args):
     # RED/host -- structure re-derivation converts
     # nothing; bucket/headroom claims stay generic.
     _check_chapter_structure(out, index, "TNT")
+    # R46 lane RUST: MAP01..MAP16, last chapter after
+    # TNT (Campaign.kt mapCount 16; MAP## naming assumed
+    # in CampaignMaps), OP28-OP30 (6/5/5), MAP16 finale
+    # by the generic mapCount-1 rule (no boss named in
+    # plan data). CampaignMaps secretLegs omits RUST --
+    # fail closed, no secret leg/host is invented -- and
+    # no Master branch hosts here (Campaign.kt). Hard
+    # seams are only the TNT:MAP30 bridge in, the
+    # OP28/OP29 boundaries MAP06>MAP07 + MAP11>MAP12,
+    # and boss-exit MAP15>MAP16; same re-derivation, so
+    # a relabelled boss-exit/boundary/bridge seam,
+    # invented secret seam, role/host flip, or
+    # negative/bool numeric fails closed. Structure
+    # re-derivation converts nothing; bucket/headroom
+    # claims stay generic, GREEN true-graft-only,
+    # airlock NOT GRAFTED.
+    _check_chapter_structure(out, index, "RUST")
     seen_maps, seam_count = [], 0
     bucket_counts = {b: 0 for b in
                      ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}
