@@ -1043,5 +1043,187 @@ class ManifestEmitTest(unittest.TestCase):
                                       "--out", out]), 1)
 
 
+
+class NerveGuardsTest(unittest.TestCase):
+    """R43 lane NERVE (separate class for integrator merge).
+
+    Plan data only: NRFTL 9 maps MAP01..MAP09 (naming
+    assumed), MAP09 finale by generic rule, no in-chapter
+    secret leg listed (fail closed); the sole secret overlay
+    is the Master pair at LEVEL4 (Express Elevator + nested
+    Bad Dream, return MAP05). No secret/boss is invented.
+    """
+
+    HARD = [
+        ("DOOM2:MAP30", "NRFTL:MAP01", "H-BRIDGE"),
+        ("NRFTL:MAP04", "BRANCH:The Express Elevator to Hell",
+         "H-MASTER"),
+        ("BRANCH:The Express Elevator to Hell",
+         "BRANCH:Bad Dream", "H-MASTER"),
+        ("BRANCH:The Express Elevator to Hell", "NRFTL:MAP05",
+         "H-MASTER-RETURN"),
+        ("BRANCH:Bad Dream", "NRFTL:MAP05", "H-MASTER-RETURN"),
+        ("NRFTL:MAP05", "NRFTL:MAP06", "O-BOUNDARY"),
+        ("NRFTL:MAP08", "NRFTL:MAP09", "H-BOSS-EXIT"),
+        ("NRFTL:MAP09", "PLUTONIA:MAP01", "H-BRIDGE"),
+    ]
+
+    def compile_with(self, data):
+        return az.compile_all(census_file(self, data))
+
+    def test_nerve_hard_seams_never_graft_or_airlock(self):
+        pairs = self.HARD + [("NRFTL:MAP01", "NRFTL:MAP02", "")]
+        maps = [{"id": m, "linedefs": 100, "width": 1024,
+                 "height": 1024}
+                for pair in pairs for m in pair[:2]]
+        census = {
+            "maps": list({m["id"]: m for m in maps}.values()),
+            "seams": [{"src": s, "dst": d, "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True)}
+                      for s, d, _r in pairs],
+        }
+        _m, _o, _oo, seams, clusters = self.compile_with(census)
+        for src, dst, rule in self.HARD:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertEqual(seam.fallback_mode, "host", seam.id)
+            self.assertFalse(seam.cluster_join, seam.id)
+            self.assertIn(rule, [d["rule"] for d in seam.denials],
+                          seam.id)
+        # Mainline stays census-eligible only (not grafted).
+        self.assertEqual(
+            seam_between(seams, "NRFTL:MAP01",
+                         "NRFTL:MAP02").bucket, "GREEN")
+        for op_clusters in clusters:
+            for origins in op_clusters:
+                for src, dst in zip(origins, origins[1:]):
+                    self.assertNotIn(
+                        (src, dst),
+                        [(s, d) for s, d, _r in self.HARD])
+
+    def test_nerve_no_invented_secret_leg_or_map(self):
+        # No NRFTL secret leg is plan data: a census seam
+        # inventing one (host, return, or finale-as-secret),
+        # or an invented tenth/LEVEL map, fails closed.
+        for src, dst in (("NRFTL:MAP04", "NRFTL:MAP09"),
+                         ("NRFTL:MAP09", "NRFTL:MAP05"),
+                         ("NRFTL:MAP08", "NRFTL:MAP05")):
+            with self.assertRaises(az.Fail, msg=(src, dst)):
+                self.compile_with({"seams": [
+                    {"src": src, "dst": dst, "seam_score": 100,
+                     "geometry": good_geometry(
+                         airlock_proven=True)}]})
+        for mid in ("NRFTL:MAP10", "NRFTL:LEVEL9"):
+            with self.assertRaises(az.Fail, msg=mid):
+                self.compile_with({"maps": [
+                    {"id": mid, "linedefs": 1}]})
+
+    def _tampered_check(self, mutate):
+        """Compile default, mutate one op doc, re-hash, check."""
+        import hashlib
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            name, doc = mutate(out)
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, name), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"][name] = hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            return az.main(["auto_stitch", "check", "--out", out])
+
+    @staticmethod
+    def _load(out, name):
+        with open(os.path.join(out, name)) as fh:
+            return json.load(fh)
+
+    def test_check_rejects_nerve_relabelled_boss_exit(self):
+        # R43: check trusted written kind/kinds, so the
+        # boss-exit relabelled mainline passed before this
+        # guard even with bucket flipped GREEN. Structure is
+        # re-derived; relabel alone now fails closed.
+        def mutate(out):
+            doc = self._load(out, "op-17.json")
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:NRFTL:MAP08>NRFTL:MAP09")
+            seam.update(kind="mainline", kinds=["mainline"],
+                        bucket="GREEN", fallback_mode="graft",
+                        denials=[], cluster_join=True,
+                        sector_exit_triggers=0,
+                        trigger_assembly_segments=1,
+                        trigger_assembly_grouping="single",
+                        airlock_front_min_headroom=128,
+                        airlock_trigger_min_unit_max_headroom=128)
+            return "op-17.json", doc
+        self.assertEqual(self._tampered_check(mutate), 1)
+
+    def test_check_rejects_nerve_invented_or_deleted_seam(self):
+        def invent(out):
+            doc = self._load(out, "op-16.json")
+            doc["seams"].append({
+                "id": "SEAM:NRFTL:MAP04>NRFTL:MAP09",
+                "src": "NRFTL:MAP04", "dst": "NRFTL:MAP09",
+                "kind": "secret", "kinds": ["secret"],
+                "bucket": "RED", "fallback_mode": "host",
+                "operation": "OP16", "dst_operation": "OP17",
+                "operation_boundary": False,
+                "cluster_join": False,
+                "denials": [{"rule": "H-SECRET",
+                             "reason": "invented",
+                             "evidence": {}}]})
+            return "op-16.json", doc
+        self.assertEqual(self._tampered_check(invent), 1)
+
+        def delete(out):
+            doc = self._load(out, "op-16.json")
+            doc["seams"] = [s for s in doc["seams"] if s["id"] !=
+                            "SEAM:NRFTL:MAP04>"
+                            "BRANCH:The Express Elevator to Hell"]
+            return "op-16.json", doc
+        self.assertEqual(self._tampered_check(delete), 1)
+
+    def test_check_rejects_nerve_role_host_and_numerics(self):
+        def role(out):
+            doc = self._load(out, "op-17.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "NRFTL:MAP09")
+            m["role"] = "secret"  # finale is not a secret map
+            return "op-17.json", doc
+        self.assertEqual(self._tampered_check(role), 1)
+
+        def host(out):
+            doc = self._load(out, "op-16.json")
+            m = next(x for x in doc["maps"] if x["id"] ==
+                     "BRANCH:The Express Elevator to Hell")
+            m["host_map"] = "LEVEL9"  # plan host is LEVEL4
+            return "op-16.json", doc
+        self.assertEqual(self._tampered_check(host), 1)
+
+        def negative(out):
+            doc = self._load(out, "op-17.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "NRFTL:MAP09")
+            m["linedefs"] = -1  # sentinel is not a census count
+            return "op-17.json", doc
+        self.assertEqual(self._tampered_check(negative), 1)
+
+        def bool_count(out):
+            doc = self._load(out, "op-16.json")
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:NRFTL:MAP01>NRFTL:MAP02")
+            seam["sector_exit_triggers"] = True
+            return "op-16.json", doc
+        self.assertEqual(self._tampered_check(bool_count), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

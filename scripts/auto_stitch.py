@@ -1225,6 +1225,135 @@ def cmd_compile(args):
     return 0
 
 
+
+def _check_nerve_structure(out, index):
+    """R43 lane NERVE: NRFTL structure is not manifest-editable.
+
+    In-repo plan (Campaign.kt / CampaignMaps): NRFTL is 9 maps
+    (MAP01..MAP09, naming assumed) between DOOM2 and PLUTONIA,
+    MAP09 is the finale by the generic normalFinaleIndex rule,
+    and no in-chapter secret leg is listed for NRFTL (E3-E6,
+    NRFTL, RUST fail closed) -- the only secret overlay is the
+    Master branch pair hosted at LEVEL4 (Express Elevator,
+    nested Bad Dream, return MAP05). Compile already buckets
+    the bridge/master/boundary/boss-exit seams RED/host, but
+    check trusted the written kind/kinds/role, so a re-hashed
+    manifest relabelling MAP08>MAP09 mainline GREEN (totals
+    and denial report edited to agree) passed. Re-derive the
+    NRFTL roster/seam skeleton from compile_all() and require
+    the manifests to match it exactly: no invented secret
+    leg/map, no deleted or relabelled hard seam, no moved
+    branch, and no negative/bool/sentinel census numerics.
+    Bucket/geometry claims stay with the generic check below;
+    schema stays /8 and no census is re-measured.
+    """
+    maps, _ops, op_of, seams, _clusters = compile_all()
+    nerve_ids = {mid for mid, m in maps.items()
+                 if m["chapter"] == "NRFTL"}
+    seen_maps, seen_seams, placement = {}, {}, {}
+    for summary in index.get("operations", []):
+        op_id = summary.get("operation")
+        with open(os.path.join(out, summary.get("file", "")),
+                  encoding="utf-8") as fh:
+            doc = json.load(fh)
+        for field, where in (("route_maps", "route"),
+                             ("branch_maps", "branch")):
+            for mid in doc.get(field, []):
+                if mid in nerve_ids:
+                    if mid in placement:
+                        raise Fail("%s placed twice in NRFTL "
+                                   "structure; fail closed" % mid)
+                    placement[mid] = (op_id, where)
+        for m in doc.get("maps", []):
+            if m.get("chapter") == "NRFTL" or \
+                    m.get("id") in nerve_ids:
+                if m.get("id") in seen_maps:
+                    raise Fail("%s duplicated in NRFTL "
+                               "structure; fail closed"
+                               % m.get("id"))
+                seen_maps[m.get("id")] = (op_id, m)
+        for s in doc.get("seams", []):
+            if s.get("src") in nerve_ids or \
+                    s.get("dst") in nerve_ids:
+                key = (s.get("src"), s.get("dst"))
+                if key in seen_seams:
+                    raise Fail("%s duplicated in NRFTL "
+                               "structure; fail closed"
+                               % s.get("id"))
+                seen_seams[key] = (op_id, s)
+    if set(seen_maps) != nerve_ids:
+        raise Fail("NRFTL maps %s != roster %s; no invented "
+                   "secret map, fail closed"
+                   % (sorted(seen_maps), sorted(nerve_ids)))
+    for mid in sorted(nerve_ids):
+        want = maps[mid]
+        op_id, m = seen_maps[mid]
+        want_op = "OP%02d" % (op_of[mid] + 1)
+        want_where = "route" if want["index"] is not None \
+            else "branch"
+        if op_id != want_op or \
+                placement.get(mid) != (want_op, want_where):
+            raise Fail("%s in %s/%s, want %s/%s; NRFTL "
+                       "partition/host placement is fixed, "
+                       "fail closed"
+                       % (mid, op_id, placement.get(mid),
+                          want_op, want_where))
+        fields = ["lump", "chapter", "index", "role"]
+        if want["index"] is None:
+            fields += ["branch_name", "author", "host_chapter",
+                       "host_map", "nested_in"]
+        for f in fields:
+            if m.get(f) != want[f]:
+                raise Fail("%s %s=%r, want %r; NRFTL role/"
+                           "host is plan data, not manifest "
+                           "data, fail closed"
+                           % (mid, f, m.get(f), want[f]))
+        for f in ("linedefs", "width", "height"):
+            v = m.get(f)
+            if v is not None and not (_is_int(v) and v > 0):
+                raise Fail("%s %s=%r must be a positive int "
+                           "or null; fail closed" % (mid, f, v))
+    expected = {(s.src, s.dst): s for s in seams.values()
+                if s.src in nerve_ids or s.dst in nerve_ids}
+    if set(seen_seams) != set(expected):
+        raise Fail("NRFTL seams missing %s invented %s; no "
+                   "invented secret leg, fail closed"
+                   % (sorted(set(expected) - set(seen_seams)),
+                      sorted(set(seen_seams) - set(expected))))
+    for key in sorted(expected):
+        want = expected[key]
+        op_id, s = seen_seams[key]
+        want_op = "OP%02d" % (want.operation + 1)
+        if op_id != want_op or s.get("id") != want.id or \
+                s.get("operation") != want_op or \
+                s.get("dst_operation") != \
+                "OP%02d" % (op_of[want.dst] + 1) or \
+                s.get("kind") != want.kind or \
+                s.get("kinds") != want.kinds or \
+                s.get("operation_boundary") != want.boundary:
+            raise Fail("%s structure kind=%r kinds=%r "
+                       "boundary=%r operation=%r, want %s %s "
+                       "boundary=%s in %s; hard seams stay "
+                       "hard however relabelled, fail closed"
+                       % (want.id, s.get("kind"), s.get("kinds"),
+                          s.get("operation_boundary"),
+                          s.get("operation"), want.kind,
+                          want.kinds, want.boundary, want_op))
+        for f in ("sector_exit_triggers",
+                  "trigger_assembly_segments",
+                  "airlock_front_min_headroom",
+                  "airlock_trigger_min_unit_max_headroom"):
+            v = s.get(f)
+            if v is not None and not _is_int(v):
+                raise Fail("%s %s=%r must be an int or null "
+                           "(bool is not a count); fail closed"
+                           % (want.id, f, v))
+        if (s.get("sector_exit_triggers") or 0) < 0 or \
+                (s.get("trigger_assembly_segments") or 0) < 0:
+            raise Fail("%s negative trigger/segment count; "
+                       "fail closed" % want.id)
+
+
 def cmd_check(args):
     out = None
     it = iter(args)
@@ -1241,6 +1370,7 @@ def cmd_check(args):
         with open(os.path.join(out, name), "rb") as fh:
             if hashlib.sha256(fh.read()).hexdigest() != digest:
                 raise Fail("%s hash mismatch" % name)
+    _check_nerve_structure(out, index)  # R43 lane NERVE
     seen_maps, seam_count = [], 0
     bucket_counts = {b: 0 for b in
                      ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}

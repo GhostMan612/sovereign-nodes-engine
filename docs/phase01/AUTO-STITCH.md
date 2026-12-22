@@ -303,3 +303,27 @@ exactly, and index totals that do not match the
 manifests. No census field added, no bucket rule
 changed: the R38 census stands without
 re-measurement.
+
+**NERVE structure is not manifest-editable (R43 lane
+NERVE, guards only, schema stays /8, no conversion).**
+Plan data: NRFTL is 9 maps (MAP01..MAP09, naming assumed)
+between Doom II and Plutonia, MAP09 is the finale by the
+generic `normalFinaleIndex` rule (no boss is named in
+repo), and no in-chapter secret leg is listed for NRFTL
+(E3–E6/NRFTL/RUST fail closed in `CampaignMaps`) — the
+sole secret overlay is the Master pair hosted at LEVEL4
+(Express Elevator, nested Bad Dream, return MAP05). The
+bridge (Doom II MAP30→NRFTL MAP01, MAP09→Plutonia MAP01),
+master/master-return, Operation-boundary (MAP05→MAP06),
+and boss-exit (MAP08→MAP09) seams stay RED/host/unjoined
+however perfect the census. Compile already bucketed
+them so, but `check` trusted the written kind/kinds/role:
+a re-hashed manifest relabelling MAP08→MAP09 mainline
+GREEN (totals/report edited to agree) passed. `check`
+now re-derives the NRFTL roster/seam skeleton
+(`_check_nerve_structure`) and requires an exact match —
+no invented secret leg/map, no deleted/relabelled hard
+seam, no role/host/partition move, no negative/bool
+census numerics. No census field added, no bucket rule
+changed: census stands without re-measurement, GREEN
+true-graft-only, airlock NOT GRAFTED.

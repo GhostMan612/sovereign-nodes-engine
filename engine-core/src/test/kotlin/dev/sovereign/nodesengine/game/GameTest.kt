@@ -346,6 +346,62 @@ class GameTest {
     }
 
     @Test
+    fun `R43 NERVE finale branch host and no secret leg`() {
+        // Plan data: NRFTL (chapter 7) 9 maps, MAP09 finale by
+        // generic rule, no in-chapter secret leg; sole secret
+        // overlay is the Master pair hosted at LEVEL4/MAP04.
+        val nrftl = Campaign.chapters[7]
+        assertEquals("NRFTL", nrftl.id)
+        assertEquals(9, nrftl.mapCount)
+        for (map in 0 until nrftl.mapCount) {
+            assertNull(CampaignMaps.secretExitTarget("NRFTL", map))
+            assertNull(CampaignMaps.secretReturnTarget("NRFTL", map))
+        }
+        val finale = CampaignPosition(chapterIndex = 7, mapIndex = 8)
+        assertTrue(finale.isFinaleMap)
+        assertEquals("MAP09", finale.mapLumpName())
+        // Finale exit (secret-flagged or not) crosses to
+        // Plutonia MAP01; Doom II finale crosses into NRFTL.
+        for (secret in listOf(false, true)) {
+            val out = CampaignAdvance.advance(finale, secretExit = secret)
+            assertTrue(out is AdvanceResult.NextMap)
+            assertTrue((out as AdvanceResult.NextMap).chapterBoundary)
+            assertEquals("PLUTONIA", out.position.chapter.id)
+            assertEquals("MAP01", out.position.mapLumpName())
+        }
+        val doom2Finale = CampaignAdvance.advance(
+            CampaignPosition(chapterIndex = 6, mapIndex = 29),
+            secretExit = false,
+        )
+        assertTrue(doom2Finale is AdvanceResult.NextMap)
+        assertTrue((doom2Finale as AdvanceResult.NextMap).chapterBoundary)
+        assertEquals("NRFTL", doom2Finale.position.chapter.id)
+        assertEquals("MAP01", doom2Finale.position.mapLumpName())
+        // LEVEL4 host: secret exit enters Express Elevator
+        // (never an invented NRFTL secret map), branch exit
+        // returns MAP05; normal exit also advances MAP05.
+        val host = CampaignPosition(chapterIndex = 7, mapIndex = 3)
+        assertEquals("LEVEL4", host.hostMapKey())
+        assertEquals(
+            listOf("The Express Elevator to Hell"),
+            host.branchesHere().map { it.masterLevel },
+        )
+        val entered = CampaignAdvance.advance(host, secretExit = true)
+        assertTrue(entered is AdvanceResult.EnterBranch)
+        val returned = CampaignAdvance.advance(
+            (entered as AdvanceResult.EnterBranch).position,
+            secretExit = false,
+        )
+        assertTrue(returned is AdvanceResult.NextMap)
+        assertEquals("MAP05", (returned as AdvanceResult.NextMap)
+            .position.mapLumpName())
+        val normal = CampaignAdvance.advance(host, secretExit = false)
+        assertTrue(normal is AdvanceResult.NextMap)
+        assertEquals("MAP05", (normal as AdvanceResult.NextMap)
+            .position.mapLumpName())
+    }
+
+    @Test
     fun `M4-7 dual mode front doors and strict forces classic`() {
         val campaign = GameStateMachine(FrontDoorConfig(FrontDoor.CAMPAIGN, BuildFlavor.PERSONAL))
         assertEquals("NEW GAME", campaign.mainMenuItems.first())
