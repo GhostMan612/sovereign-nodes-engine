@@ -1230,8 +1230,8 @@ def _check_chapter_structure(out, index, chapter):
     """Chapter structure is not manifest-editable.
 
     R43 lane NERVE (NRFTL) generalized R44 lane DOOM2,
-    extended R45 lanes PLUTONIA + TNT and R46 lanes
-    E1-E3 + RUST: re-derive the
+    extended R45 lanes PLUTONIA + TNT, R46 lanes
+    E1-E3 + RUST and R47 lanes E5/E6 (SIGIL): re-derive the
     chapter roster/seam skeleton from compile_all() --
     itself mirroring Campaign.kt /
     CampaignMaps plan data -- and require the manifests
@@ -1440,6 +1440,26 @@ def cmd_check(args):
     # claims stay generic, GREEN true-graft-only,
     # airlock NOT GRAFTED.
     _check_chapter_structure(out, index, "RUST")
+    # R47 lanes E5/E6 (SIGIL / SIGIL II): 9 maps each
+    # (Campaign.kt), E5 OP07-OP08 (5/4), E6 OP09-OP10
+    # (5/4), E?M8 finale, E?M9 secret role. CampaignMaps
+    # secretLegs omits E5/E6 -- fail closed: E5M8>E5M9
+    # and E6M8>E6M9 stay secret-host-unverified (R41)
+    # and no secret host/return/leg or boss is invented
+    # for E5M9/E6M9; no Master branch hosts in E5/E6
+    # (Campaign.kt). Hard seams: boss-exit E?M7>E?M8,
+    # unverified-secret E?M8>E?M9, Operation boundary
+    # E?M5>E?M6, chapter E4M8/E4M9>E5M1 in, E5M8/E5M9>
+    # E6M1, E6M8/E6M9>DOOM2:MAP01 out. Same
+    # re-derivation, so a relabelled boss-exit/
+    # unverified-secret/boundary/chapter seam, invented
+    # secret leg, role/host flip, or negative/bool
+    # numeric fails closed. Structure re-derivation
+    # converts nothing; bucket/headroom claims stay
+    # generic, GREEN true-graft-only, airlock NOT
+    # GRAFTED, schema stays /8.
+    _check_chapter_structure(out, index, "E5")
+    _check_chapter_structure(out, index, "E6")
     seen_maps, seam_count = [], 0
     bucket_counts = {b: 0 for b in
                      ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}
