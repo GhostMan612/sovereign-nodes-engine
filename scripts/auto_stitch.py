@@ -1229,9 +1229,10 @@ def cmd_compile(args):
 def _check_chapter_structure(out, index, chapter):
     """Chapter structure is not manifest-editable.
 
-    R43 lane NERVE (NRFTL) generalized R44 lane DOOM2:
-    re-derive the chapter roster/seam skeleton from
-    compile_all() -- itself mirroring Campaign.kt /
+    R43 lane NERVE (NRFTL) generalized R44 lane DOOM2,
+    extended R45 lanes PLUTONIA + TNT: re-derive the
+    chapter roster/seam skeleton from compile_all() --
+    itself mirroring Campaign.kt /
     CampaignMaps plan data -- and require the manifests
     to match it exactly. Compile already buckets hard
     seams RED/host, but generic check trusted the
@@ -1379,6 +1380,28 @@ def cmd_check(args):
     # relabelled secret/boss-exit/bridge/master seam,
     # invented seam, or moved branch fails closed.
     _check_chapter_structure(out, index, "DOOM2")
+    # R45 lane PLUTONIA: MAP01..MAP32 between NRFTL and
+    # TNT, secret legs MAP15->MAP31->MAP32->MAP16 +
+    # MAP15->MAP16 skip (CampaignMaps secretLegs lists
+    # PLUTONIA explicitly), MAP30 finale, Black Tower
+    # Master branch hosted MAP29 (return MAP30); same
+    # re-derivation, so a relabelled secret/boss-exit/
+    # bridge/master seam, invented seam, role/host flip,
+    # or negative/bool numeric fails closed. No secret
+    # leg/boss/cluster beyond that in-repo plan data.
+    _check_chapter_structure(out, index, "PLUTONIA")
+    # R45 lane TNT: MAP01..MAP32, secret legs
+    # MAP15->MAP31->MAP32->MAP16 + MAP15->MAP16 skip
+    # (CampaignMaps secretLegs TNT), MAP30 finale, 2
+    # Master branches hosted MAP20/MAP27 (Campaign.kt);
+    # same re-derivation, so a relabelled secret/boss-
+    # exit/bridge/master seam, invented seam, moved
+    # branch host, or negative/bool numeric fails
+    # closed. The final-4 headroom seams TNT
+    # MAP04>MAP05, MAP20>MAP21, MAP26>MAP27 stay
+    # RED/host -- structure re-derivation converts
+    # nothing; bucket/headroom claims stay generic.
+    _check_chapter_structure(out, index, "TNT")
     seen_maps, seam_count = [], 0
     bucket_counts = {b: 0 for b in
                      ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}
