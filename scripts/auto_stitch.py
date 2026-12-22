@@ -1226,30 +1226,27 @@ def cmd_compile(args):
 
 
 
-def _check_nerve_structure(out, index):
-    """R43 lane NERVE: NRFTL structure is not manifest-editable.
+def _check_chapter_structure(out, index, chapter):
+    """Chapter structure is not manifest-editable.
 
-    In-repo plan (Campaign.kt / CampaignMaps): NRFTL is 9 maps
-    (MAP01..MAP09, naming assumed) between DOOM2 and PLUTONIA,
-    MAP09 is the finale by the generic normalFinaleIndex rule,
-    and no in-chapter secret leg is listed for NRFTL (E3-E6,
-    NRFTL, RUST fail closed) -- the only secret overlay is the
-    Master branch pair hosted at LEVEL4 (Express Elevator,
-    nested Bad Dream, return MAP05). Compile already buckets
-    the bridge/master/boundary/boss-exit seams RED/host, but
-    check trusted the written kind/kinds/role, so a re-hashed
-    manifest relabelling MAP08>MAP09 mainline GREEN (totals
-    and denial report edited to agree) passed. Re-derive the
-    NRFTL roster/seam skeleton from compile_all() and require
-    the manifests to match it exactly: no invented secret
-    leg/map, no deleted or relabelled hard seam, no moved
-    branch, and no negative/bool/sentinel census numerics.
-    Bucket/geometry claims stay with the generic check below;
-    schema stays /8 and no census is re-measured.
+    R43 lane NERVE (NRFTL) generalized R44 lane DOOM2:
+    re-derive the chapter roster/seam skeleton from
+    compile_all() -- itself mirroring Campaign.kt /
+    CampaignMaps plan data -- and require the manifests
+    to match it exactly. Compile already buckets hard
+    seams RED/host, but generic check trusted the
+    written kind/kinds/role, so a re-hashed manifest
+    relabelling a hard seam mainline GREEN (totals and
+    denial report edited to agree), inventing/deleting
+    a seam, moving a branch host, or writing
+    negative/bool census numerics passed. No invented
+    secret leg/map, no deleted or relabelled hard seam.
+    Bucket/geometry claims stay with the generic check
+    below; schema stays /8, no census re-measured.
     """
     maps, _ops, op_of, seams, _clusters = compile_all()
-    nerve_ids = {mid for mid, m in maps.items()
-                 if m["chapter"] == "NRFTL"}
+    chapter_ids = {mid for mid, m in maps.items()
+                 if m["chapter"] == chapter}
     seen_maps, seen_seams, placement = {}, {}, {}
     for summary in index.get("operations", []):
         op_id = summary.get("operation")
@@ -1259,33 +1256,35 @@ def _check_nerve_structure(out, index):
         for field, where in (("route_maps", "route"),
                              ("branch_maps", "branch")):
             for mid in doc.get(field, []):
-                if mid in nerve_ids:
+                if mid in chapter_ids:
                     if mid in placement:
-                        raise Fail("%s placed twice in NRFTL "
-                                   "structure; fail closed" % mid)
+                        raise Fail("%s placed twice in %s "
+                                   "structure; fail closed"
+                                   % (mid, chapter))
                     placement[mid] = (op_id, where)
         for m in doc.get("maps", []):
-            if m.get("chapter") == "NRFTL" or \
-                    m.get("id") in nerve_ids:
+            if m.get("chapter") == chapter or \
+                    m.get("id") in chapter_ids:
                 if m.get("id") in seen_maps:
-                    raise Fail("%s duplicated in NRFTL "
+                    raise Fail("%s duplicated in %s "
                                "structure; fail closed"
-                               % m.get("id"))
+                               % (m.get("id"), chapter))
                 seen_maps[m.get("id")] = (op_id, m)
         for s in doc.get("seams", []):
-            if s.get("src") in nerve_ids or \
-                    s.get("dst") in nerve_ids:
+            if s.get("src") in chapter_ids or \
+                    s.get("dst") in chapter_ids:
                 key = (s.get("src"), s.get("dst"))
                 if key in seen_seams:
-                    raise Fail("%s duplicated in NRFTL "
+                    raise Fail("%s duplicated in %s "
                                "structure; fail closed"
-                               % s.get("id"))
+                               % (s.get("id"), chapter))
                 seen_seams[key] = (op_id, s)
-    if set(seen_maps) != nerve_ids:
-        raise Fail("NRFTL maps %s != roster %s; no invented "
+    if set(seen_maps) != chapter_ids:
+        raise Fail("%s maps %s != roster %s; no invented "
                    "secret map, fail closed"
-                   % (sorted(seen_maps), sorted(nerve_ids)))
-    for mid in sorted(nerve_ids):
+                   % (chapter, sorted(seen_maps),
+                      sorted(chapter_ids)))
+    for mid in sorted(chapter_ids):
         want = maps[mid]
         op_id, m = seen_maps[mid]
         want_op = "OP%02d" % (op_of[mid] + 1)
@@ -1293,32 +1292,34 @@ def _check_nerve_structure(out, index):
             else "branch"
         if op_id != want_op or \
                 placement.get(mid) != (want_op, want_where):
-            raise Fail("%s in %s/%s, want %s/%s; NRFTL "
+            raise Fail("%s in %s/%s, want %s/%s; %s "
                        "partition/host placement is fixed, "
                        "fail closed"
                        % (mid, op_id, placement.get(mid),
-                          want_op, want_where))
+                          want_op, want_where, chapter))
         fields = ["lump", "chapter", "index", "role"]
         if want["index"] is None:
             fields += ["branch_name", "author", "host_chapter",
                        "host_map", "nested_in"]
         for f in fields:
             if m.get(f) != want[f]:
-                raise Fail("%s %s=%r, want %r; NRFTL role/"
+                raise Fail("%s %s=%r, want %r; %s role/"
                            "host is plan data, not manifest "
                            "data, fail closed"
-                           % (mid, f, m.get(f), want[f]))
+                           % (mid, f, m.get(f), want[f],
+                              chapter))
         for f in ("linedefs", "width", "height"):
             v = m.get(f)
             if v is not None and not (_is_int(v) and v > 0):
                 raise Fail("%s %s=%r must be a positive int "
                            "or null; fail closed" % (mid, f, v))
     expected = {(s.src, s.dst): s for s in seams.values()
-                if s.src in nerve_ids or s.dst in nerve_ids}
+                if s.src in chapter_ids or s.dst in chapter_ids}
     if set(seen_seams) != set(expected):
-        raise Fail("NRFTL seams missing %s invented %s; no "
+        raise Fail("%s seams missing %s invented %s; no "
                    "invented secret leg, fail closed"
-                   % (sorted(set(expected) - set(seen_seams)),
+                   % (chapter,
+                      sorted(set(expected) - set(seen_seams)),
                       sorted(set(seen_seams) - set(expected))))
     for key in sorted(expected):
         want = expected[key]
@@ -1370,7 +1371,14 @@ def cmd_check(args):
         with open(os.path.join(out, name), "rb") as fh:
             if hashlib.sha256(fh.read()).hexdigest() != digest:
                 raise Fail("%s hash mismatch" % name)
-    _check_nerve_structure(out, index)  # R43 lane NERVE
+    _check_chapter_structure(out, index, "NRFTL")  # R43
+    # R44 lane DOOM2: MAP01..MAP32, secret legs
+    # MAP15->MAP31->MAP32->MAP16 + MAP15->MAP16 skip
+    # (CampaignMaps), MAP30 finale, 16 Master branches
+    # hosted MAP02..MAP29; same re-derivation, so a
+    # relabelled secret/boss-exit/bridge/master seam,
+    # invented seam, or moved branch fails closed.
+    _check_chapter_structure(out, index, "DOOM2")
     seen_maps, seam_count = [], 0
     bucket_counts = {b: 0 for b in
                      ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}

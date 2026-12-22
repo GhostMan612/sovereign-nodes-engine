@@ -1225,5 +1225,214 @@ class NerveGuardsTest(unittest.TestCase):
         self.assertEqual(self._tampered_check(bool_count), 1)
 
 
+class Doom2GuardsTest(unittest.TestCase):
+    """R44 lane DOOM2 (separate class for integrator merge).
+
+    Plan data only (Campaign.kt / CampaignMaps): DOOM2 is
+    32 maps MAP01..MAP32 between E6 and NRFTL, MAP30 is
+    the finale, the verified secret legs are
+    MAP15->MAP31->MAP16 with nested MAP31->MAP32->MAP16
+    (plus the MAP15->MAP16 skip), and 16 Master branches
+    host at MAP02..MAP29. No other secret leg/boss is
+    invented. R43 re-derived NRFTL structure in check;
+    DOOM2 kind/kinds/role were still trusted, so a
+    re-hashed manifest relabelling MAP15>MAP31 mainline
+    GREEN (totals/report edited to agree), inventing a
+    seam, or writing negative/bool numerics passed.
+    """
+
+    HARD = [
+        ("E6:E6M8", "DOOM2:MAP01", "H-CHAPTER"),
+        ("DOOM2:MAP07", "DOOM2:MAP08", "O-BOUNDARY"),
+        ("DOOM2:MAP15", "DOOM2:MAP31", "H-SECRET"),
+        ("DOOM2:MAP31", "DOOM2:MAP32", "H-SECRET"),
+        ("DOOM2:MAP32", "DOOM2:MAP16", "H-SECRET-RETURN"),
+        ("DOOM2:MAP31", "DOOM2:MAP16", "H-SECRET-RETURN"),
+        ("DOOM2:MAP15", "DOOM2:MAP16", "H-SKIP"),
+        ("DOOM2:MAP02", "BRANCH:Attack", "H-MASTER"),
+        ("BRANCH:Attack", "DOOM2:MAP03", "H-MASTER-RETURN"),
+        ("DOOM2:MAP29", "DOOM2:MAP30", "H-BOSS-EXIT"),
+        ("DOOM2:MAP30", "NRFTL:MAP01", "H-BRIDGE"),
+    ]
+
+    def compile_with(self, data):
+        return az.compile_all(census_file(self, data))
+
+    def test_doom2_hard_seams_never_graft_or_airlock(self):
+        pairs = self.HARD + [("DOOM2:MAP22", "DOOM2:MAP23", "")]
+        maps = [{"id": m, "linedefs": 100, "width": 1024,
+                 "height": 1024}
+                for pair in pairs for m in pair[:2]]
+        census = {
+            "maps": list({m["id"]: m for m in maps}.values()),
+            "seams": [{"src": s, "dst": d, "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True)}
+                      for s, d, _r in pairs],
+        }
+        _m, _o, _oo, seams, clusters = self.compile_with(census)
+        for src, dst, rule in self.HARD:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertEqual(seam.fallback_mode, "host", seam.id)
+            self.assertFalse(seam.cluster_join, seam.id)
+            self.assertIn(rule, [d["rule"] for d in seam.denials],
+                          seam.id)
+        # Mainline MAP22>MAP23 is census-eligible only with
+        # proven geometry (not grafted); the final-4
+        # all-low-headroom shape stays RED/host however
+        # airlock_proven claims.
+        self.assertEqual(
+            seam_between(seams, "DOOM2:MAP22",
+                         "DOOM2:MAP23").bucket, "GREEN")
+        low = self.compile_with({
+            "maps": [{"id": m, "linedefs": 100, "width": 1024,
+                      "height": 1024}
+                     for m in ("DOOM2:MAP22", "DOOM2:MAP23")],
+            "seams": [{"src": "DOOM2:MAP22", "dst": "DOOM2:MAP23",
+                       "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True,
+                           airlock_front_min_headroom=48,
+                           airlock_trigger_min_unit_max_headroom=48)}],
+        })[3]
+        seam = seam_between(low, "DOOM2:MAP22", "DOOM2:MAP23")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertEqual(seam.fallback_mode, "host")
+        self.assertIn("A-AIRLOCK-HEADROOM",
+                      [d["rule"] for d in seam.denials])
+        for op_clusters in clusters:
+            for origins in op_clusters:
+                for src, dst in zip(origins, origins[1:]):
+                    self.assertNotIn(
+                        (src, dst),
+                        [(s, d) for s, d, _r in self.HARD])
+
+    def test_doom2_no_invented_secret_leg_or_map(self):
+        # Only MAP15/MAP31 host secret legs: a census seam
+        # inventing another (finale-as-host, return to a
+        # non-plan map), or an invented MAP33, fails closed.
+        for src, dst in (("DOOM2:MAP30", "DOOM2:MAP31"),
+                         ("DOOM2:MAP32", "DOOM2:MAP17"),
+                         ("DOOM2:MAP01", "DOOM2:MAP32")):
+            with self.assertRaises(az.Fail, msg=(src, dst)):
+                self.compile_with({"seams": [
+                    {"src": src, "dst": dst, "seam_score": 100,
+                     "geometry": good_geometry(
+                         airlock_proven=True)}]})
+        with self.assertRaises(az.Fail):
+            self.compile_with({"maps": [
+                {"id": "DOOM2:MAP33", "linedefs": 1}]})
+
+    def _tampered_check(self, mutate):
+        """Compile default, mutate one op doc, re-hash, check."""
+        import hashlib
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            name, doc = mutate(out)
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, name), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"][name] = hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            return az.main(["auto_stitch", "check", "--out", out])
+
+    @staticmethod
+    def _load(out, name):
+        with open(os.path.join(out, name)) as fh:
+            return json.load(fh)
+
+    def test_check_rejects_doom2_relabelled_secret_and_boss(self):
+        # R44: check trusted written kind/kinds, so the
+        # secret leg / boss-exit relabelled mainline passed
+        # before this guard even with bucket flipped GREEN.
+        # Structure is re-derived; relabel alone fails.
+        for op, seam_id in (
+                ("op-13.json", "SEAM:DOOM2:MAP15>DOOM2:MAP31"),
+                ("op-13.json", "SEAM:DOOM2:MAP31>DOOM2:MAP32"),
+                ("op-15.json", "SEAM:DOOM2:MAP29>DOOM2:MAP30")):
+            def mutate(out, op=op, seam_id=seam_id):
+                doc = self._load(out, op)
+                seam = next(x for x in doc["seams"]
+                            if x["id"] == seam_id)
+                seam.update(kind="mainline", kinds=["mainline"],
+                            bucket="GREEN", fallback_mode="graft",
+                            denials=[], cluster_join=True,
+                            sector_exit_triggers=0,
+                            trigger_assembly_segments=1,
+                            trigger_assembly_grouping="single",
+                            airlock_front_min_headroom=128,
+                            airlock_trigger_min_unit_max_headroom=128)
+                return op, doc
+            self.assertEqual(self._tampered_check(mutate), 1,
+                             seam_id)
+
+    def test_check_rejects_doom2_invented_or_deleted_seam(self):
+        def invent(out):
+            doc = self._load(out, "op-15.json")
+            doc["seams"].append({
+                "id": "SEAM:DOOM2:MAP30>DOOM2:MAP31",
+                "src": "DOOM2:MAP30", "dst": "DOOM2:MAP31",
+                "kind": "secret", "kinds": ["secret"],
+                "bucket": "RED", "fallback_mode": "host",
+                "operation": "OP15", "dst_operation": "OP13",
+                "operation_boundary": False,
+                "cluster_join": False,
+                "denials": [{"rule": "H-SECRET",
+                             "reason": "invented",
+                             "evidence": {}}]})
+            return "op-15.json", doc
+        self.assertEqual(self._tampered_check(invent), 1)
+
+        def delete(out):
+            doc = self._load(out, "op-13.json")
+            doc["seams"] = [s for s in doc["seams"] if s["id"] !=
+                            "SEAM:DOOM2:MAP15>DOOM2:MAP16"]
+            return "op-13.json", doc
+        self.assertEqual(self._tampered_check(delete), 1)
+
+    def test_check_rejects_doom2_role_host_and_numerics(self):
+        def role(out):
+            doc = self._load(out, "op-13.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "DOOM2:MAP31")
+            m["role"] = "normal"  # MAP31 is a secret map
+            return "op-13.json", doc
+        self.assertEqual(self._tampered_check(role), 1)
+
+        def host(out):
+            doc = self._load(out, "op-11.json")
+            m = next(x for x in doc["maps"] if x["id"] ==
+                     "BRANCH:Attack")
+            m["host_map"] = "MAP31"  # plan host is MAP02
+            return "op-11.json", doc
+        self.assertEqual(self._tampered_check(host), 1)
+
+        def negative(out):
+            doc = self._load(out, "op-14.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "DOOM2:MAP22")
+            m["linedefs"] = -1  # sentinel is not a census count
+            return "op-14.json", doc
+        self.assertEqual(self._tampered_check(negative), 1)
+
+        def bool_count(out):
+            doc = self._load(out, "op-14.json")
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:DOOM2:MAP22>DOOM2:MAP23")
+            seam["sector_exit_triggers"] = True
+            return "op-14.json", doc
+        self.assertEqual(self._tampered_check(bool_count), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
