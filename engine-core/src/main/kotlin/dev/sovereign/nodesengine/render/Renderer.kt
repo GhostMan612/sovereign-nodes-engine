@@ -3,6 +3,7 @@ package dev.sovereign.nodesengine.render
 import dev.sovereign.nodesengine.core.FireSky
 import dev.sovereign.nodesengine.core.SkyDefs
 import dev.sovereign.nodesengine.wad.Graphics
+import dev.sovereign.nodesengine.wad.Linedef
 import dev.sovereign.nodesengine.wad.MapData
 import dev.sovereign.nodesengine.wad.Node
 import dev.sovereign.nodesengine.wad.Sector
@@ -33,8 +34,11 @@ import kotlin.math.sqrt
  * follow format/gameplay documentation; projection is standard
  * perspective math (focal = half-width, 90-degree horizontal FOV).
  * Documented simplifications for M1 (not silent): light diminishing is
- * an approximation of the documented COLORMAP ramp; sprite fuzz/
- * translucency deferred to playsim; things stand on their sector floor.
+ * an approximation of the documented COLORMAP ramp; things stand on
+ * their sector floor. R41 renderer audit: spectre fuzz (type 58 draws
+ * displaced, darkened background, never its sprite texels), fake
+ * contrast (axis-aligned walls one light step darker/brighter), and a
+ * bounded, collision-free, reset-safe fire-sky cache.
  *
  * Float paths: camera/seg projection and per-column interpolation use
  * Double for M1 correctness-first; fixed-point conversion is an M2+
@@ -205,15 +209,42 @@ object Renderer {
         return null
     }
 
-    // Cosmetic fire-sky cache (SKYDEFS type 1); keyed by sky name +
-    // palette. Never read by playsim; stepping is tic-driven.
-    private val fireSkies = HashMap<String, Pair<FireSky, Int>>()
+    // Cosmetic fire-sky cache (SKYDEFS type 1). Never read by
+    // playsim; stepping is tic-driven. R41 audit hardening:
+    //  - key is (name, palette list) itself, not palette.hashCode():
+    //    distinct palettes with colliding hashes must never share a
+    //    fire (wrong colors, cross-map contamination).
+    //  - bounded LRU (8): a long session cycling PWAD skies must not
+    //    grow the cache (each entry is a 256x128 cell grid) forever.
+    //  - tic going backwards (new map/session resets the render tic)
+    //    re-primes a fresh fire instead of freezing the stale,
+    //    over-advanced one until the tic catches up.
+    //  - palette indices coerced to 0..255 at the boundary: the
+    //    SKYDEFS parser already coerces, but SkyDef is a public data
+    //    class and an out-of-range index must not reach the
+    //    framebuffer (fail-closed, same rule as the parser).
+    // Synchronized: Renderer is a singleton and hosts may render
+    // from more than one thread; the map is not thread-safe alone.
+    private const val FIRE_SKY_CACHE_MAX = 8
+    private val fireSkies =
+        object : LinkedHashMap<Pair<String, List<Int>>, Pair<FireSky, Int>>(
+            16, 0.75f, true,
+        ) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<Pair<String, List<Int>>, Pair<FireSky, Int>>,
+            ): Boolean = size > FIRE_SKY_CACHE_MAX
+        }
 
+    /** Test-only cache occupancy (bounded-LRU proof). */
+    internal fun fireSkyCacheSize(): Int = synchronized(this) { fireSkies.size }
+
+    @Synchronized
     private fun fireSkyFor(name: String, palette: List<Int>, tic: Int): FireSky {
-        val key = name.uppercase() + ":" + palette.hashCode()
+        val safePalette = palette.map { it.coerceIn(0, 255) }
+        val key = name.uppercase() to safePalette
         val existing = fireSkies[key]
-        if (existing == null) {
-            val fire = FireSky(palette = palette)
+        if (existing == null || tic < existing.second) {
+            val fire = FireSky(palette = safePalette)
             fireSkies[key] = fire to tic
             return fire
         }
@@ -313,6 +344,27 @@ object Renderer {
             val base = (255 - lightLevel.coerceIn(0, 255)) / 16
             val dist = (depth / 384.0).toInt().coerceIn(0, 12)
             return (base + dist).coerceIn(0, 32)
+        }
+
+        /**
+         * Fake contrast (documented vanilla wall lighting): a wall
+         * whose linedef runs north-south (constant x) renders one
+         * light step darker, east-west (constant y) one step
+         * brighter, diagonals unchanged. One step = 16 light units =
+         * one shadeIndex base step, so corners read as corners in
+         * flat-lit rooms. Walls only — visplanes and sprites keep
+         * the sector light. Orientation is read off the linedef's
+         * own vertexes (a seg is a sub-span, same direction); a
+         * degenerate/missing vertex fails closed to no adjustment.
+         */
+        private fun fakeContrastLight(line: Linedef, lightLevel: Int): Int {
+            val a = map.vertexes.getOrNull(line.v1) ?: return lightLevel
+            val b = map.vertexes.getOrNull(line.v2) ?: return lightLevel
+            return when {
+                a.x == b.x && a.y != b.y -> (lightLevel - 16).coerceIn(0, 255)
+                a.y == b.y && a.x != b.x -> (lightLevel + 16).coerceIn(0, 255)
+                else -> lightLevel
+            }
         }
 
         private fun clipAgainstSolid(x1: Int, x2: Int): List<IntRange> {
@@ -428,7 +480,7 @@ object Renderer {
                         topClipArr[x - x1] = clipTop; bottomClipArr[x - x1] = clipBottom
                         continue
                     }
-                    val shade = shadeIndex(front.lightLevel, depth)
+                    val shade = shadeIndex(fakeContrastLight(line, front.lightLevel), depth)
                     val frontCeilY = screenY(front.ceilingHeight.toDouble(), scale)
                     val frontFloorY = screenY(front.floorHeight.toDouble(), scale)
 
@@ -694,7 +746,10 @@ object Renderer {
                     .firstOrNull { gfx.hasTexture(it) }?.let { gfx.texture(it) }
                 ?: Surface.checker("SKY")
             val fire = if (skyDef?.type == 1 && skyDef.firePalette.isNotEmpty()) {
-                fireSkyFor(skyDef.name, skyDef.firePalette, tic / skyDef.fireUpdateTics)
+                // fireUpdateTics coerced >= 1: the parser enforces
+                // updatetime > 0, but a directly-constructed SkyDef
+                // with 0/negative must not divide-by-zero the render.
+                fireSkyFor(skyDef.name, skyDef.firePalette, tic / skyDef.fireUpdateTics.coerceAtLeast(1))
             } else null
             val fgTex = skyDef?.foreground?.let { gfx.texture(it.name) }
             for (x in plane.minX..plane.maxX) {
@@ -801,8 +856,14 @@ object Renderer {
                 }
                 val light = sector?.lightLevel ?: 255
                 val bright = thing.fullBright
+                // Spectre (editor 58) is partially invisible: fuzz,
+                // never solid texels (R41 audit — it drew as a plain
+                // demon). Keyed on type, not prefix: a DEH sprite
+                // swap keeps the monster's fuzz. Demon (3002) and
+                // dead-demon decor (21) stay solid.
+                val fuzz = thing.type == 58
                 drawables += Drawable(depth) {
-                    drawSprite(surface, mirrored, depth, lateral, floorZ, light, bright)
+                    drawSprite(surface, mirrored, depth, lateral, floorZ, light, bright, fuzz)
                 }
             }
             drawables.sortByDescending { it.depth }
@@ -812,7 +873,7 @@ object Renderer {
         private fun drawSprite(
             surface: Surface, mirrored: Boolean, depth: Double,
             lateral: Double, floorZ: Double, light: Int,
-            fullBright: Boolean = false,
+            fullBright: Boolean = false, fuzz: Boolean = false,
         ) {
             val scale = focal / depth
             val centerX = width / 2 + focal * lateral / depth
@@ -836,11 +897,31 @@ object Renderer {
                 if (texX !in 0 until surface.width) continue
                 val yStart = max(floor(topY).toInt(), clipTop)
                 val yEnd = min((topY + surface.height * scale).roundToInt() - 1, clipBottom)
+                // Fuzz reads the background it displaces; snapshot
+                // the column first so a displaced write never feeds
+                // the next pixel (no vertical smear cascade).
+                val bgColumn = if (fuzz) IntArray(height) { fb[x, it] } else null
                 for (y in yStart..yEnd) {
                     val texY = floor((y - topY) / scale).toInt()
                     if (texY !in 0 until surface.height) continue
                     if (!surface.isTransparent(texX, texY)) {
-                        fb[x, y] = gfx.shade(surface.pixel(texX, texY), shade)
+                        fb[x, y] = if (bgColumn != null) {
+                            // Documented fuzz shape: background pixel
+                            // displaced vertically by a small
+                            // pseudo-random offset, darkened through
+                            // a fixed dim colormap step (6). Offset is
+                            // a deterministic hash of (x, y, tic) —
+                            // cosmetic only, never playsim RNG — so
+                            // the shimmer animates with tic and a
+                            // given tic always renders identically.
+                            var h = (x * 374761393) xor (y * 668265263) xor (tic * 2246822519.toInt())
+                            h = (h xor (h ushr 13)) * 1274126177
+                            val offset = ((h xor (h ushr 16)) and Int.MAX_VALUE) % 3 - 1
+                            val srcY = (y + offset).coerceIn(0, height - 1)
+                            gfx.shade(bgColumn[srcY], 6)
+                        } else {
+                            gfx.shade(surface.pixel(texX, texY), shade)
+                        }
                     }
                 }
             }

@@ -1242,6 +1242,9 @@ def cmd_check(args):
             if hashlib.sha256(fh.read()).hexdigest() != digest:
                 raise Fail("%s hash mismatch" % name)
     seen_maps, seam_count = [], 0
+    bucket_counts = {b: 0 for b in
+                     ("GREEN", "YELLOW", "YELLOW-AIRLOCK", "RED")}
+    denial_count, cluster_count = 0, 0
     red_by_rule = {}
     red_classes = {"structural": {}, "mainline": {}}
     red_class_counts = {"structural": 0, "mainline": 0}
@@ -1252,6 +1255,50 @@ def cmd_check(args):
         seen_maps.extend(m["id"] for m in doc["maps"])
         for seam in doc["seams"]:
             seam_count += 1
+            if seam["bucket"] not in bucket_counts:
+                raise Fail("%s unknown bucket %r; fail closed"
+                           % (seam["id"], seam["bucket"]))
+            bucket_counts[seam["bucket"]] += 1
+            denial_count += len(seam["denials"])
+            # R41 lane SIGIL: a hard break (secret / secret-
+            # return / skip / chapter / bridge / boss-exit /
+            # master / unverified secret host, e.g. the
+            # SIGIL E5M8>E5M9 leg no plan verifies) or an
+            # Operation-boundary seam is never grafted, never
+            # airlocked, never co-resident -- however the
+            # manifest is edited and re-hashed. Compile has
+            # always bucketed these RED/host; check now says
+            # so directly instead of relying on the denial
+            # report disagreeing.
+            hard_kinds = list(dict.fromkeys(
+                k for k in [seam.get("kind")]
+                + seam.get("kinds", []) if k in HARD_KIND_RULES))
+            if hard_kinds or seam.get("operation_boundary"):
+                if seam["bucket"] != "RED" or \
+                        seam.get("fallback_mode") != "host" or \
+                        seam.get("cluster_join"):
+                    raise Fail(
+                        "%s hard-break/boundary seam (%s) "
+                        "bucketed %s/%s cluster_join=%s; hard "
+                        "breaks stay RED/host, never grafted, "
+                        "never airlocked, never co-resident "
+                        "(no invented secret leg), fail closed"
+                        % (seam["id"],
+                           ",".join(hard_kinds) or "boundary",
+                           seam["bucket"],
+                           seam.get("fallback_mode"),
+                           seam.get("cluster_join")))
+            if seam["bucket"] == "RED" and seam.get("cluster_join"):
+                raise Fail("%s RED with cluster_join; a denied "
+                           "graft never joins a cluster, fail "
+                           "closed" % seam["id"])
+            if seam["bucket"] in ("YELLOW", "RED") and \
+                    seam.get("fallback_mode") != "host":
+                raise Fail("%s %s without host fallback_mode; "
+                           "only GREEN grafts and only "
+                           "YELLOW-AIRLOCK airlocks (NOT "
+                           "GRAFTED), fail closed"
+                           % (seam["id"], seam["bucket"]))
             if seam["bucket"] == "GREEN" and seam["denials"]:
                 raise Fail("%s GREEN with denials" % seam["id"])
             if seam["bucket"] == "GREEN" and \
@@ -1338,6 +1385,60 @@ def cmd_check(args):
                         seam["id"])
                     red_classes[cls].setdefault(
                         rule, set()).add(seam["id"])
+        # R41 lane SIGIL: clusters were unchecked -- a
+        # re-hashed manifest could claim one GREEN cluster
+        # across the SIGIL boss-exit and unverified-secret-
+        # host seams (E5M6..E5M9) and pass. A cluster may
+        # only join consecutive maps over a non-RED seam
+        # that itself records cluster_join, its bucket must
+        # be the one manifests() derives from its inside
+        # seams, and clusters partition the Operation's
+        # maps exactly (no invented or duplicated map).
+        seam_by_pair = {(s["src"], s["dst"]): s
+                        for s in doc["seams"]}
+        clustered = []
+        for cluster in doc["clusters"]:
+            cluster_count += 1
+            origins = cluster["origins"]
+            if not origins:
+                raise Fail("%s empty cluster; fail closed"
+                           % cluster.get("id"))
+            clustered.extend(origins)
+            inside = []
+            for src, dst in zip(origins, origins[1:]):
+                seam = seam_by_pair.get((src, dst))
+                if seam is None or seam["bucket"] == "RED" or \
+                        not seam.get("cluster_join"):
+                    raise Fail(
+                        "%s cluster joins %s>%s over %s; a "
+                        "cluster never crosses a hard break, "
+                        "boundary, or denied seam (no "
+                        "invented secret leg), fail closed"
+                        % (cluster.get("id"), src, dst,
+                           "no seam" if seam is None
+                           else "%s cluster_join=%s"
+                           % (seam["bucket"],
+                              seam.get("cluster_join"))))
+                inside.append(seam)
+            want = ("SINGLETON" if len(origins) == 1 else
+                    "GREEN" if all(s["bucket"] == "GREEN"
+                                   for s in inside)
+                    else "YELLOW-AIRLOCK" if any(
+                        s["bucket"] == "YELLOW-AIRLOCK"
+                        for s in inside)
+                    else "YELLOW")
+            if cluster["bucket"] != want:
+                raise Fail("%s cluster bucket %s != %s derived "
+                           "from its inside seams; GREEN is "
+                           "true-graft-only, airlock NOT "
+                           "GRAFTED, fail closed"
+                           % (cluster.get("id"),
+                              cluster["bucket"], want))
+        if sorted(clustered) != sorted(
+                m["id"] for m in doc["maps"]):
+            raise Fail("%s clusters do not partition the "
+                       "Operation maps exactly; fail closed"
+                       % doc["operation"])
     if len(seen_maps) != 196 or len(set(seen_maps)) != 196:
         raise Fail("manifests cover %d maps (%d unique), want 196"
                    % (len(seen_maps), len(set(seen_maps))))
@@ -1347,6 +1448,15 @@ def cmd_check(args):
     if seam_count != index["totals"]["seams"]:
         raise Fail("seam count %d != index %d"
                    % (seam_count, index["totals"]["seams"]))
+    # R41 lane SIGIL: index totals must match the manifests
+    # they summarise, not merely hash-bind them.
+    if bucket_counts != index["totals"]["seam_buckets"] or \
+            denial_count != index["totals"]["denials"] or \
+            cluster_count != index["totals"]["clusters"]:
+        raise Fail("index totals (buckets %s, denials %d, "
+                   "clusters %d) do not match the manifests; "
+                   "fail closed"
+                   % (bucket_counts, denial_count, cluster_count))
     # R31: denial-report red_groups must match the manifests.
     with open(os.path.join(out, "denial-report.json"),
               encoding="utf-8") as fh:

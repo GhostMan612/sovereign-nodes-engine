@@ -278,3 +278,28 @@ YELLOW-AIRLOCK 111 / RED 117, denials 767, final-4
 RED/host, NOT GRAFTED) stands without re-measurement
 unless the outside-git producer emitted out-of-range
 values, which would now fail closed instead of bucketing.
+
+**SIGIL hard seams stay hard in the manifest (R41 lane
+SIGIL, guards only, schema stays /8, no conversion).**
+E5/E6 lump naming is assumed and no secret leg is
+verified for either chapter, so the boss-exit
+(E5M7→E5M8, E6M7→E6M8), unverified-secret-host
+(E5M8→E5M9, E6M8→E6M9), chapter, and Operation-boundary
+seams are RED/host, never grafted, never airlocked,
+never co-resident however perfect the census geometry
+and airlock claim. Compile already bucketed them so;
+manifest `check` now enforces it directly — previously
+clusters were unchecked, so a re-hashed manifest
+claiming one GREEN cluster across E5M6..E5M9 passed,
+and a hard seam flipped to GREEN was caught only if
+the denial report disagreed. `check` rejects any
+hard-break/boundary seam not RED/host/unjoined, any
+RED seam with `cluster_join`, YELLOW/RED without host
+fallback, a cluster joining over a missing/RED/unjoined
+seam or carrying a bucket its inside seams do not
+derive (GREEN true-graft-only, airlock NOT GRAFTED),
+clusters that do not partition their Operation's maps
+exactly, and index totals that do not match the
+manifests. No census field added, no bucket rule
+changed: the R38 census stands without
+re-measurement.

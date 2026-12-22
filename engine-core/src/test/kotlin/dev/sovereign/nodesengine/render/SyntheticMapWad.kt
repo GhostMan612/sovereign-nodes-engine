@@ -55,9 +55,17 @@ object SyntheticMapWad {
         }
     }
 
-    private fun graphicsLumps(): List<Pair<String, ByteArray>> {
+    private fun graphicsLumps(shadeShift: Boolean = false): List<Pair<String, ByteArray>> {
         val playpal = ByteArray(14 * 768) { (it % 768 / 3).toByte() }
-        val colormap = ByteArray(34 * 256) { (it % 256).toByte() }
+        // Default identity colormaps (shade invisible, goldens hold).
+        // shadeShift (R41 fake-contrast proof): colormap s maps
+        // v -> v + s, so a one-step shade difference is exactly a
+        // one-index pixel difference.
+        val colormap = if (shadeShift) {
+            ByteArray(34 * 256) { ((it % 256) + it / 256).toByte() }
+        } else {
+            ByteArray(34 * 256) { (it % 256).toByte() }
+        }
         val pnames = lump {
             le32(this, 3); name8(this, "WALLP"); name8(this, "MASKP"); name8(this, "SKYP")
         }
@@ -135,6 +143,10 @@ object SyntheticMapWad {
             "TLMPB0" to picture(32, 56, 16, 56) { x, y ->
                 if (x in 4..27 && y in 4..51) 105 else null
             },
+            // Demon/spectre stand-in (R41 fuzz proof): solid 96.
+            "SARGA0" to picture(32, 56, 16, 56) { x, y ->
+                if (x in 4..27 && y in 4..51) 96 else null
+            },
             "S_END" to ByteArray(0),
         )
     }
@@ -196,7 +208,7 @@ object SyntheticMapWad {
     )
 
     /** Square room, walls wound so side0 faces the interior. */
-    fun room(ceiling: Int = 128, eastFlags: Int = 0, floorFlat: String = "FLOOR1", sectorSpecial: Int = 0): ByteArray {
+    fun room(ceiling: Int = 128, eastFlags: Int = 0, floorFlat: String = "FLOOR1", sectorSpecial: Int = 0, light: Int = 255, shadeShift: Boolean = false): ByteArray {
         // v0 NW(-128,128) v1 NE(128,128) v2 SE(128,-128) v3 SW(-128,-128)
         val vertexes = listOf(-128 to 128, 128 to 128, 128 to -128, -128 to -128)
         val lines = listOf(
@@ -208,8 +220,8 @@ object SyntheticMapWad {
         val sides = List(4) { Side(sector = 0) }
         val segs = lines.mapIndexed { i, l -> intArrayOf(l.v1, l.v2, 0, i, 0, 0) }
         return SyntheticWad.build(
-            lumps = graphicsLumps() + mapLumps(
-                vertexes, lines, sides, listOf(Sect(0, ceiling, floorFlat = floorFlat, special = sectorSpecial)),
+            lumps = graphicsLumps(shadeShift) + mapLumps(
+                vertexes, lines, sides, listOf(Sect(0, ceiling, floorFlat = floorFlat, special = sectorSpecial, light = light)),
                 segs, listOf(4 to 0), emptyList(),
                 listOf(intArrayOf(0, 0, 0, 1, 7)),
             )

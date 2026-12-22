@@ -765,6 +765,57 @@ class CensusAuditTest(unittest.TestCase):
             self.assertIn("G-TRIGGER-ASSEMBLY",
                           [d["rule"] for d in seam.denials])
 
+    def test_sigil_hard_seams_never_graft_or_airlock(self):
+        # R41 lane SIGIL: E5/E6 naming is assumed and no
+        # secret leg is verified for either chapter, so
+        # even a perfect census (full geometry + proven
+        # airlock) cannot graft/airlock/join the boss-exit,
+        # unverified-secret-host, chapter, or boundary
+        # seams. Mainline SIGIL seams stay census-eligible
+        # only (GREEN = eligible to attempt, not grafted).
+        hard = [
+            ("E5:E5M7", "E5:E5M8", "H-BOSS-EXIT"),
+            ("E5:E5M8", "E5:E5M9", "A-SECRET-HOST-UNVERIFIED"),
+            ("E5:E5M8", "E6:E6M1", "H-CHAPTER"),
+            ("E5:E5M9", "E6:E6M1", "H-CHAPTER"),
+            ("E5:E5M5", "E5:E5M6", "O-BOUNDARY"),
+            ("E6:E6M7", "E6:E6M8", "H-BOSS-EXIT"),
+            ("E6:E6M8", "E6:E6M9", "A-SECRET-HOST-UNVERIFIED"),
+            ("E6:E6M8", "DOOM2:MAP01", "H-CHAPTER"),
+        ]
+        maps = [{"id": m, "linedefs": 100, "width": 1024,
+                 "height": 1024}
+                for pair in hard + [("E5:E5M1", "E5:E5M2", "")]
+                for m in pair[:2]]
+        census = {
+            "maps": list({m["id"]: m for m in maps}.values()),
+            "seams": [{"src": s, "dst": d, "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True)}
+                      for s, d, _r in hard]
+                     + [{"src": "E5:E5M1", "dst": "E5:E5M2",
+                         "seam_score": 100,
+                         "geometry": good_geometry()}],
+        }
+        _m, _o, _oo, seams, clusters = self.compile_with(census)
+        for src, dst, rule in hard:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertEqual(seam.fallback_mode, "host", seam.id)
+            self.assertFalse(seam.cluster_join, seam.id)
+            self.assertIn(rule, [d["rule"] for d in seam.denials],
+                          seam.id)
+        self.assertEqual(
+            seam_between(seams, "E5:E5M1", "E5:E5M2").bucket,
+            "GREEN")
+        # No cluster joins across a SIGIL hard seam.
+        for op_clusters in clusters:
+            for origins in op_clusters:
+                for src, dst in zip(origins, origins[1:]):
+                    self.assertNotIn(
+                        (src, dst),
+                        [(s, d) for s, d, _r in hard])
+
     def test_unknown_map_or_seam_fails_closed(self):
         with self.assertRaises(az.Fail):
             self.compile_with({"maps": [{"id": "E9:E9M1",
@@ -881,6 +932,101 @@ class ManifestEmitTest(unittest.TestCase):
                 fh.write(data)
             index["files"]["op-01.json"] = \
                 hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 1)
+
+    def test_check_rejects_sigil_hard_seam_and_cluster_claims(self):
+        # R41 lane SIGIL: check validated seams but never
+        # clusters, and hard breaks were caught only when
+        # the denial report disagreed. A re-hashed manifest
+        # claiming one GREEN cluster across the SIGIL
+        # boss-exit + unverified-secret-host seams passed;
+        # flipping E5M8>E5M9 itself to GREEN (report and
+        # totals edited to agree) must also fail: no
+        # invented secret leg, GREEN true-graft-only,
+        # airlock NOT GRAFTED.
+        import hashlib
+
+        def rewrite(out, name, doc):
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, name), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"][name] = hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            return index
+
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            op_path = os.path.join(out, "op-08.json")
+            with open(op_path) as fh:
+                doc = json.load(fh)
+            doc["clusters"] = [{
+                "id": "OP08-C1",
+                "origins": ["E5:E5M6", "E5:E5M7", "E5:E5M8",
+                            "E5:E5M9"],
+                "bucket": "GREEN", "linedefs": 100,
+                "shelf_span_x": 100}]
+            rewrite(out, "op-08.json", doc)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 1)
+
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            op_path = os.path.join(out, "op-08.json")
+            with open(op_path) as fh:
+                doc = json.load(fh)
+            seam = next(x for x in doc["seams"]
+                        if x["id"] == "SEAM:E5:E5M8>E5:E5M9")
+            seam.update(
+                bucket="GREEN", fallback_mode="graft",
+                denials=[], cluster_join=True,
+                sector_exit_triggers=0,
+                trigger_assembly_segments=1,
+                trigger_assembly_grouping="single",
+                airlock_front_min_headroom=128,
+                airlock_trigger_min_unit_max_headroom=128)
+            doc["seam_buckets"]["RED"] -= 1
+            doc["seam_buckets"]["GREEN"] += 1
+            rewrite(out, "op-08.json", doc)
+            # Make report + totals agree, so only the
+            # semantic hard-break gate can catch it.
+            report_path = os.path.join(out, "denial-report.json")
+            with open(report_path) as fh:
+                report = json.load(fh)
+            for group in report["red_groups"]:
+                if seam["id"] in group["seams"]:
+                    group["seams"].remove(seam["id"])
+                    if len(group["seams"]) == 0:
+                        group["sole_rule_seams"] = 0
+            report["red_groups"] = [
+                g for g in report["red_groups"] if g["seams"]]
+            structural = report["red_decomposition"]["structural"]
+            structural["seams"] -= 1
+            for group in structural["rules"]:
+                if seam["id"] in group["seams"]:
+                    group["seams"].remove(seam["id"])
+            structural["rules"] = [
+                g for g in structural["rules"] if g["seams"]]
+            rewrite(out, "denial-report.json", report)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["totals"]["seam_buckets"]["RED"] -= 1
+            index["totals"]["seam_buckets"]["GREEN"] += 1
+            index["totals"]["denials"] -= 1
             with open(index_path, "w") as fh:
                 json.dump(index, fh)
             self.assertEqual(az.main(
