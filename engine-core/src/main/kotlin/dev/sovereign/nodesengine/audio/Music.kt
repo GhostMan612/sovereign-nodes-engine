@@ -79,7 +79,8 @@ object MusParser {
         fun u16(at: Int) = (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8)
         val scoreLen = u16(4); val scoreStart = u16(6)
         val primary = u16(8)
-        if (scoreStart >= data.size) return ScoreResult.Err(ScoreError.Truncated(scoreStart, data.size))
+        if (scoreStart < 16 || scoreStart >= data.size)
+            return ScoreResult.Err(ScoreError.Truncated(scoreStart, data.size))
         val end = minOf(data.size, scoreStart + scoreLen)
         val events = mutableListOf<ScoreEvent>()
         val volumes = IntArray(16) { 100 }
@@ -128,16 +129,24 @@ object MusParser {
                     else -> return ScoreResult.Err(ScoreError.Unsupported("MUS event type $type"))
                 }
             }
-            // Base-128 delay after the group.
+            // Base-128 delay after the group. Cap bytes/value: an
+            // unbounded shift wraps tick negative and events fire
+            // out of order / at negative time.
             var delay = 0L
+            var delayBytes = 0
             while (pos < end) {
                 val b = data[pos++].toInt() and 0xFF
                 delay = (delay shl 7) or (b and 0x7F).toLong()
+                if (++delayBytes > 5 || delay > TICKS_PER_SECOND * 3600) {
+                    return ScoreResult.Err(
+                        ScoreError.Unsupported("MUS delay $delay"))
+                }
                 if (b and 0x80 == 0) break
             }
             tick += delay
         }
-        return ScoreResult.Ok(Score(events, time(), "MUS", maxOf(primary, channelsUsed)))
+        return ScoreResult.Ok(Score(events, time(), "MUS",
+            maxOf(minOf(primary, 16), channelsUsed)))
     }
 }
 
@@ -153,7 +162,11 @@ object MidiParser {
         if (data.size < 14) return ScoreResult.Err(ScoreError.TooSmall(data.size))
         fun u32(at: Int): Long { var v = 0L; for (i in 0..3) v = (v shl 8) or (data[at + i].toLong() and 0xFF); return v }
         fun u16(at: Int) = ((data[at].toInt() and 0xFF) shl 8) or (data[at + 1].toInt() and 0xFF)
-        val headerLen = u32(4).toInt()
+        val headerLenLong = u32(4)
+        if (headerLenLong < 6 || headerLenLong > data.size - 8) {
+            return ScoreResult.Err(ScoreError.Truncated(8, data.size))
+        }
+        val headerLen = headerLenLong.toInt()
         val format = u16(8); val trackCount = u16(10); val division = u16(12)
         if (format !in 0..1) return ScoreResult.Err(ScoreError.Unsupported("MIDI format $format"))
         if (division and 0x8000 != 0) return ScoreResult.Err(ScoreError.Unsupported("SMPTE division"))
@@ -165,24 +178,36 @@ object MidiParser {
         val tempos = mutableListOf(0L to 500_000L) // tick -> microseconds per quarter
         var channelsUsed = 0
         repeat(trackCount) {
-            if (pos + 8 > data.size) return ScoreResult.Err(ScoreError.Truncated(pos, data.size))
-            val trackLen = u32(pos + 4).toInt()
+            if (pos < 0 || pos + 8 > data.size) return ScoreResult.Err(ScoreError.Truncated(pos, data.size))
+            val trackLenLong = u32(pos + 4)
+            if (trackLenLong > data.size - (pos + 8)) {
+                return ScoreResult.Err(ScoreError.Truncated(pos, data.size))
+            }
+            val trackLen = trackLenLong.toInt()
             var p = pos + 8
-            val trackEnd = minOf(data.size, p + trackLen)
-            pos = p + trackLen
+            val trackEnd = p + trackLen
+            pos = trackEnd
             var tick = 0L
             var running = -1
+            // SMF VLQs are at most 4 bytes (28 bits). Longer runs
+            // wrap tick/length negative; a negative meta length
+            // would move p backwards and loop forever. -1 = bad.
             fun vlq(): Long {
                 var v = 0L
+                var bytes = 0
                 while (p < trackEnd) {
                     val b = data[p++].toInt() and 0xFF
+                    if (++bytes > 4) return -1L
                     v = (v shl 7) or (b and 0x7F).toLong()
-                    if (b and 0x80 == 0) break
+                    if (b and 0x80 == 0) return v
                 }
-                return v
+                return -1L // unterminated at track end
             }
             while (p < trackEnd) {
-                tick += vlq()
+                val delta = vlq()
+                if (delta < 0) return ScoreResult.Err(
+                    ScoreError.Truncated(p, trackEnd))
+                tick += delta
                 if (p >= trackEnd) break
                 var status = data[p].toInt() and 0xFF
                 if (status < 0x80) {
@@ -191,25 +216,54 @@ object MidiParser {
                 } else { p++; if (status < 0xF0) running = status }
                 when {
                     status == 0xFF -> { // meta
-                        if (p >= trackEnd) break
+                        if (p >= trackEnd) return ScoreResult.Err(
+                            ScoreError.Truncated(p, trackEnd))
                         val type = data[p++].toInt() and 0xFF
-                        val len = vlq().toInt()
-                        if (type == 0x51 && len == 3 && p + 3 <= trackEnd) {
+                        val lenLong = vlq()
+                        if (lenLong < 0 || lenLong > trackEnd - p) {
+                            return ScoreResult.Err(
+                                ScoreError.Truncated(p, trackEnd))
+                        }
+                        val len = lenLong.toInt()
+                        if (type == 0x51 && len == 3) {
                             val us = ((data[p].toInt() and 0xFF) shl 16) or
                                 ((data[p + 1].toInt() and 0xFF) shl 8) or (data[p + 2].toInt() and 0xFF)
+                            if (us <= 0) return ScoreResult.Err(
+                                ScoreError.Unsupported("zero tempo"))
                             tempos += tick to us.toLong()
                         }
                         p += len
                     }
-                    status == 0xF0 || status == 0xF7 -> { val len = vlq().toInt(); p += len }
+                    status == 0xF0 || status == 0xF7 -> {
+                        val lenLong = vlq()
+                        if (lenLong < 0 || lenLong > trackEnd - p) {
+                            return ScoreResult.Err(
+                                ScoreError.Truncated(p, trackEnd))
+                        }
+                        p += lenLong.toInt()
+                    }
                     status in 0x80..0xEF -> {
                         val kind = status and 0xF0
                         val channel0 = status and 0xF
                         val channel = if (channel0 == 9) 15 else channel0
                         channelsUsed = maxOf(channelsUsed, channel + 1)
-                        val d1 = if (p < trackEnd) data[p++].toInt() and 0x7F else 0
-                        val d2 = if (kind != 0xC0 && kind != 0xD0 && p < trackEnd)
-                            data[p++].toInt() and 0x7F else 0
+                        // Missing/high-bit data bytes are malformed,
+                        // not a fabricated note at velocity 0.
+                        if (p >= trackEnd) return ScoreResult.Err(
+                            ScoreError.Truncated(p, trackEnd))
+                        val d1raw = data[p++].toInt() and 0xFF
+                        if (d1raw >= 0x80) return ScoreResult.Err(
+                            ScoreError.Unsupported("MIDI data byte $d1raw"))
+                        val d1 = d1raw
+                        var d2 = 0
+                        if (kind != 0xC0 && kind != 0xD0) {
+                            if (p >= trackEnd) return ScoreResult.Err(
+                                ScoreError.Truncated(p, trackEnd))
+                            val d2raw = data[p++].toInt() and 0xFF
+                            if (d2raw >= 0x80) return ScoreResult.Err(
+                                ScoreError.Unsupported("MIDI data byte $d2raw"))
+                            d2 = d2raw
+                        }
                         val t = tick
                         when (kind) {
                             0x90 -> if (d2 > 0) raw += Raw(t) { s -> ScoreEvent.NoteOn(s, channel, d1, d2) }
@@ -285,6 +339,10 @@ class SimpleFmVoiceBank : MusicVoiceBank {
     private var noteCounter = 0
 
     override fun noteOn(channel: Int, note: Int, velocity: Int, program: Int) {
+        if (channel !in 0..15) return
+        val note = note.coerceIn(0, 127)
+        val velocity = velocity.coerceIn(0, 127)
+        val program = program.coerceIn(0, 127)
         voices.removeAll { it.channel == channel && it.note == note && !it.drum }
         if (voices.size >= MAX_VOICES) voices.removeAt(0)
         voices += Voice(channel, note, velocity, program, channel == 15,
@@ -295,6 +353,8 @@ class SimpleFmVoiceBank : MusicVoiceBank {
             .forEach { it.releasing = true }
     }
     override fun control(channel: Int, controller: Int, value: Int) {
+        if (channel !in 0..15) return
+        val value = value.coerceIn(0, 127)
         when (controller) {
             7 -> channelVolume[channel] = value / 127.0
             10 -> channelPan[channel] = (value - 64) / 64.0
@@ -302,7 +362,8 @@ class SimpleFmVoiceBank : MusicVoiceBank {
         }
     }
     override fun pitchBend(channel: Int, value: Int) {
-        channelBend[channel] = value / 8192.0 * 2.0 // +/- 2 semitones, documented approx
+        if (channel !in 0..15) return
+        channelBend[channel] = value.coerceIn(-8192, 8191) / 8192.0 * 2.0
     }
     override fun allNotesOff() = voices.clear()
 
@@ -323,6 +384,9 @@ class SimpleFmVoiceBank : MusicVoiceBank {
     }
 
     override fun renderInto(out: FloatArray, frames: Int, sampleRate: Int, gain: Double) {
+        if (sampleRate <= 0) return
+        val frames = frames.coerceIn(0, out.size / 2)
+        val gain = if (gain.isFinite()) gain.coerceIn(0.0, 4.0) else 0.0
         val done = mutableListOf<Voice>()
         for (voice in voices) {
             val pan = channelPan[voice.channel].coerceIn(-1.0, 1.0)
@@ -437,6 +501,9 @@ class MusicPlayer(
     val positionSeconds: Double get() = samplePos.toDouble() / sampleRate
 
     fun renderInto(out: FloatArray, frames: Int, gain: Double) {
+        if (sampleRate <= 0) return
+        val frames = frames.coerceIn(0, out.size / 2)
+        val gain = if (gain.isFinite()) gain else 0.0
         val current = score ?: return
         // Gain 0 still advances position: a ducked/bleed deck must
         // stay in sync so punch-in lands mid-track, not at bar one.
@@ -444,13 +511,15 @@ class MusicPlayer(
         var rendered = 0
         while (rendered < frames) {
             // Fire all events due at current position.
+            fun eventSample(t: Double): Long =
+                if (t.isFinite() && t > 0) (t * sampleRate).toLong() else 0L
             while (eventIndex < current.events.size &&
-                (current.events[eventIndex].timeSeconds * sampleRate).toLong() <= samplePos) {
+                eventSample(current.events[eventIndex].timeSeconds) <= samplePos) {
                 dispatch(current.events[eventIndex++])
             }
             val nextEventSample = if (eventIndex < current.events.size)
-                (current.events[eventIndex].timeSeconds * sampleRate).toLong()
-            else (current.durationSeconds * sampleRate).toLong()
+                eventSample(current.events[eventIndex].timeSeconds)
+            else eventSample(current.durationSeconds)
             val untilNext = (nextEventSample - samplePos).coerceIn(1, (frames - rendered).toLong()).toInt()
             val slice = FloatArray(untilNext * 2)
             voiceBank.renderInto(slice, untilNext, sampleRate, gain)
@@ -458,7 +527,7 @@ class MusicPlayer(
             rendered += untilNext
             samplePos += untilNext
             if (eventIndex >= current.events.size &&
-                samplePos >= (current.durationSeconds * sampleRate).toLong()) {
+                samplePos >= eventSample(current.durationSeconds)) {
                 if (!loopEnabled) {
                     playing = false
                     voiceBank.allNotesOff()
@@ -472,6 +541,16 @@ class MusicPlayer(
     }
 
     private fun dispatch(event: ScoreEvent) {
+        // Parsers guarantee 0..15; a hand-built Score must not
+        // crash the sequencer with an out-of-range channel.
+        val channel = when (event) {
+            is ScoreEvent.NoteOn -> event.channel
+            is ScoreEvent.NoteOff -> event.channel
+            is ScoreEvent.Program -> event.channel
+            is ScoreEvent.Control -> event.channel
+            is ScoreEvent.PitchBend -> event.channel
+        }
+        if (channel !in 0..15) return
         when (event) {
             is ScoreEvent.NoteOn -> voiceBank.noteOn(
                 event.channel, event.note, event.velocity, programs[event.channel])
@@ -631,6 +710,9 @@ class MusicChanger(
             }
         }
         val pending = pendingLump
+        // Backwards tic (map/timeline reset): restart the delay
+        // from now instead of waiting for the old timeline.
+        if (pending != null && tic < pendingSinceTic) pendingSinceTic = tic
         if (pending != null && tic - pendingSinceTic >= MusInfo.DELAY_TICS) {
             pendingLump = null
             currentLump = pending

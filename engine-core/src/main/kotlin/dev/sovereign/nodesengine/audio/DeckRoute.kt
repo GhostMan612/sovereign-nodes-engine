@@ -192,6 +192,12 @@ object OggProbe {
                 var p = at + 27 + nSeg
                 for (i in 0 until nSeg) {
                     val seg = u8(at + 27 + i)
+                    // Same packet cap as the demuxer: a first packet
+                    // spanning pages must not accumulate unbounded.
+                    if (firstPacket.size + seg > 16 * 1024 * 1024) {
+                        return OggResult.Err(OggError.BadVorbisHeader(
+                            "first packet oversize"))
+                    }
                     for (j in 0 until seg) firstPacket += data[p + j]
                     p += seg
                     if (seg < 255) { firstPacketDone = true; break }
@@ -237,20 +243,23 @@ object OggProbe {
  * until the Ops per-map table / Glenn rotation-by-ear lands; the
  * classic side always comes from [MusicCatalog]/UMAPINFO truth.
  */
-class BakedMusicCatalog(private val tracks: Map<String, ByteArray>) {
-    /** lump -> probe result, probed eagerly (bake sizes are small). */
-    val probed: Map<String, OggResult> =
-        tracks.mapKeys { it.key.uppercase() }
-            .mapValues { OggProbe.probe(it.value) }
+class BakedMusicCatalog(tracks: Map<String, ByteArray>) {
+    // Defensive copies: caller mutation of a source array must
+    // not poison the probed cache (probe says Ok, bytes changed).
     private val bytesByLump: Map<String, ByteArray> =
         tracks.mapKeys { it.key.uppercase() }
+            .mapValues { it.value.copyOf() }
+    /** lump -> probe result, probed eagerly (bake sizes are small). */
+    val probed: Map<String, OggResult> =
+        bytesByLump.mapValues { OggProbe.probe(it.value) }
 
     val availableLumps: List<String> =
         probed.filterValues { it is OggResult.Ok }.keys.sorted()
     val unavailableLumps: List<String> =
         probed.filterValues { it is OggResult.Err }.keys.sorted()
 
-    fun bytes(lump: String): ByteArray? = bytesByLump[lump.uppercase()]
+    fun bytes(lump: String): ByteArray? =
+        bytesByLump[lump.uppercase()]?.copyOf()
     fun isAvailable(lump: String): Boolean = lump.uppercase() in availableLumps
 
     /** Deterministic prototype assignment for [mapName]. */
@@ -388,7 +397,8 @@ class DeckRouter(
     fun setOutput(muted: Boolean, paused: Boolean, musicVolume: Double) {
         val pauseChanged = paused != this.paused
         this.muted = muted; this.paused = paused
-        this.musicVolume = musicVolume.coerceIn(0.0, 1.0)
+        this.musicVolume = if (musicVolume.isFinite())
+            musicVolume.coerceIn(0.0, 1.0) else 0.0
         if (pauseChanged) stream?.setPaused(paused)
         applyStreamGain()
     }
@@ -459,7 +469,7 @@ class DeckRouter(
         val g = if (muted || paused) 0.0
             else musicVolume * gainA *
                 if (streamOnBus) 1.0 else STREAM_HEADROOM
-        stream?.setGain(g.coerceIn(0.0, 1.0))
+        stream?.setGain(if (g.isFinite()) g.coerceIn(0.0, 1.0) else 0.0)
     }
 
     companion object {

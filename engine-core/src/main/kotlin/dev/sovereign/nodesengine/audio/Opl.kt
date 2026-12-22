@@ -126,7 +126,10 @@ object GenMidiParser {
             u8(at), u8(at + 1), u8(at + 2), u8(at + 3) and 0x07,
             u8(at + 4) and 0xC0, u8(at + 5) and 0x3F, u8(at + 6) and 0x0F,
         )
-        fun voice(at: Int) = OplVoiceDef(operator(at), operator(at + 7), i16(at + 14))
+        // Base offset is semitones; clamp malformed i16 values so
+        // 2^(offset/12) can never overflow to Inf/NaN in the synth.
+        fun voice(at: Int) = OplVoiceDef(operator(at), operator(at + 7),
+            i16(at + 14).coerceIn(-64, 64))
         val namesBase = 8 + INSTRUMENT_COUNT * 36
         val instruments = (0 until INSTRUMENT_COUNT).map { i ->
             val rec = 8 + i * 36
@@ -275,6 +278,7 @@ class OplOperatorState(val def: OplOperator, private val sampleRate: Int) {
      * outputs, gain doubling per feedback step (nominal base).
      */
     fun sample(freqHz: Double, phaseModCycles: Double, note: Int, held: Boolean): Double {
+        if (!freqHz.isFinite() || freqHz < 0.0 || sampleRate <= 0) return 0.0
         val env = advanceEnvelope(note, held)
         var mod = phaseModCycles
         if (def.feedback > 0) {
@@ -456,13 +460,17 @@ class OplVoiceBank(
     val activeNotes: Int get() = notes.size
 
     override fun noteOn(channel: Int, note: Int, velocity: Int, program: Int) {
+        if (channel !in 0..15) return
+        val note = note.coerceIn(0, 127)
+        val velocity = velocity.coerceIn(0, 127)
         if (velocity <= 0) { noteOff(channel, note); return }
         val percussion = channel == 15
         val instrument = if (percussion) genMidi.percussion(note)
             else genMidi.melodic(program)
         notes.removeAll { it.channel == channel && it.note == note }
         if (notes.size >= MAX_NOTES) notes.removeAt(0)
-        val playNote = if (instrument.fixedPitch) instrument.fixedNote else note
+        val playNote = if (instrument.fixedPitch)
+            instrument.fixedNote.coerceIn(0, 127) else note
         val voices = if (instrument.doubleVoice) listOf(
             OplVoiceState(instrument.voice0, sampleRate),
             OplVoiceState(instrument.voice1, sampleRate, detuneCents = 4.0),
@@ -476,6 +484,8 @@ class OplVoiceBank(
     }
 
     override fun control(channel: Int, controller: Int, value: Int) {
+        if (channel !in 0..15) return
+        val value = value.coerceIn(0, 127)
         when (controller) {
             7 -> channelVolume[channel] = value / 127.0
             10 -> channelPan[channel] = (value - 64) / 64.0
@@ -484,12 +494,16 @@ class OplVoiceBank(
     }
 
     override fun pitchBend(channel: Int, value: Int) {
-        channelBend[channel] = value / 8192.0 * 2.0 // +/-2 semitones, as M5
+        if (channel !in 0..15) return
+        channelBend[channel] = value.coerceIn(-8192, 8191) / 8192.0 * 2.0
     }
 
     override fun allNotesOff() = notes.clear()
 
     override fun renderInto(out: FloatArray, frames: Int, sampleRate: Int, gain: Double) {
+        if (sampleRate <= 0) return
+        val frames = frames.coerceIn(0, out.size / 2)
+        val gain = if (gain.isFinite()) gain.coerceIn(0.0, 4.0) else 0.0
         val done = mutableListOf<NoteVoice>()
         for (nv in notes) {
             val pan = channelPan[nv.channel].coerceIn(-1.0, 1.0)

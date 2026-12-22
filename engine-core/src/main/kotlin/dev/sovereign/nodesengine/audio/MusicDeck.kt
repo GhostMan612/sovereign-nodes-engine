@@ -116,8 +116,21 @@ data class MusicDeckConfig(
 )
 
 class MusicDeckController(
-    private var config: MusicDeckConfig = MusicDeckConfig(),
+    config: MusicDeckConfig = MusicDeckConfig(),
 ) {
+    // Sanitize host config: negative slew rates would drift the
+    // mix out of 0..1000 forever; seam/vista targets are permille.
+    private var config: MusicDeckConfig = config.copy(
+        enterSustainTics = config.enterSustainTics.coerceAtLeast(0),
+        exitSustainTics = config.exitSustainTics.coerceAtLeast(0),
+        hardMinDwellTics = config.hardMinDwellTics.coerceAtLeast(0),
+        attackPermillePerTic = config.attackPermillePerTic.coerceAtLeast(0),
+        releasePermillePerTic = config.releasePermillePerTic.coerceAtLeast(0),
+        seamPermillePerTic = config.seamPermillePerTic.coerceAtLeast(0),
+        seamMixPermille = config.seamMixPermille.coerceIn(0, 1000),
+        vistaMixPermille = config.vistaMixPermille.coerceIn(0, 1000),
+        vistaHoldTics = config.vistaHoldTics.coerceAtLeast(0),
+    )
     var assignment: DeckAssignment? = null; private set
     var tier: MusicTier = MusicTier.NORMAL; private set
     var mixPermille: Int = MusicTier.NORMAL.mixPermille; private set
@@ -139,9 +152,11 @@ class MusicDeckController(
 
     /** Integer intensity score. Awake dominates; pain/kills confirm. */
     fun scoreOf(s: IntensitySample): Int =
-        minOf(s.awakeCount, 12) * 10 +
-            minOf(s.painEventsLastSecond, 4) * 8 +
-            minOf(s.killsLastSecond, 6) * 6
+        // Negative counts clamp to 0 first: Int.MIN_VALUE * 10
+        // would overflow-wrap into a huge positive score.
+        s.awakeCount.coerceIn(0, 12) * 10 +
+            s.painEventsLastSecond.coerceIn(0, 4) * 8 +
+            s.killsLastSecond.coerceIn(0, 6) * 6
 
     /**
      * Map start / seam arrival on a new map. Emits StartDeck for any
@@ -286,9 +301,11 @@ class MusicDeckController(
 
     private fun clampTier(t: MusicTier): MusicTier {
         val a = assignment ?: return t
-        return MusicTier.entries[
-            t.ordinal.coerceIn(a.floorTier.ordinal, a.ceilingTier.ordinal)
-        ]
+        // Inverted floor/ceiling (host data bug) must not throw
+        // from coerceIn(min > max) on map start.
+        val lo = minOf(a.floorTier.ordinal, a.ceilingTier.ordinal)
+        val hi = maxOf(a.floorTier.ordinal, a.ceilingTier.ordinal)
+        return MusicTier.entries[t.ordinal.coerceIn(lo, hi)]
     }
 
     private fun targetPermille(): Int {
@@ -366,7 +383,15 @@ class MusicDeckController(
  *  - [reset] on map start / stop-all: no latch, pending wave, or
  *    pain/kill window leaks across maps.
  */
-class IntensityTracker(private val windowTics: Int = 35) {
+class IntensityTracker(windowTics: Int = 35) {
+    private val windowTics: Int = windowTics.coerceAtLeast(1)
+    /** Highest tic ever seen: a backwards tic (timeline reset)
+     *  must not resurrect aged-out pain/kill/wave signals. */
+    private var lastTic: Int = Int.MIN_VALUE
+    private fun effectiveTic(tic: Int): Int {
+        if (tic > lastTic) lastTic = tic
+        return lastTic
+    }
     private val painTics = ArrayDeque<Int>()
     private val killTics = ArrayDeque<Int>()
     /** (tic, spawned) per Director wave inside the rolling window. */
@@ -374,16 +399,26 @@ class IntensityTracker(private val windowTics: Int = 35) {
     private var heavyWavePending = false
     private var namedElitesActive = 0
 
-    fun onPain(tic: Int) { painTics.addLast(tic) }
-    fun onKill(tic: Int) { killTics.addLast(tic) }
+    fun onPain(tic: Int) {
+        effectiveTic(tic)
+        if (painTics.size < MAX_WINDOW_EVENTS) painTics.addLast(tic)
+    }
+    fun onKill(tic: Int) {
+        effectiveTic(tic)
+        if (killTics.size < MAX_WINDOW_EVENTS) killTics.addLast(tic)
+    }
 
     /** Director wave of [spawned] monsters landing/telegraphed at
      *  [tic]. Heavy (summed in-window) arms the immediate HARD
      *  punch-in for the next sample; light waves arm nothing. */
     fun onDirectorWave(spawned: Int, tic: Int) {
         if (spawned <= 0) return
-        pruneWaves(tic)
-        waveSpawns.addLast(tic to spawned)
+        pruneWaves(effectiveTic(tic))
+        // Only the heavy threshold matters: cap each tranche so
+        // the window sum can never overflow-wrap negative.
+        if (waveSpawns.size < MAX_WINDOW_EVENTS) {
+            waveSpawns.addLast(tic to minOf(spawned, HEAVY_WAVE_SPAWNED))
+        }
         if (waveSpawns.sumOf { it.second } >= HEAVY_WAVE_SPAWNED) {
             heavyWavePending = true
         }
@@ -403,6 +438,7 @@ class IntensityTracker(private val windowTics: Int = 35) {
         painTics.clear(); killTics.clear(); waveSpawns.clear()
         heavyWavePending = false
         namedElitesActive = 0
+        lastTic = Int.MIN_VALUE
     }
 
     private fun pruneWaves(tic: Int) {
@@ -413,13 +449,14 @@ class IntensityTracker(private val windowTics: Int = 35) {
     }
 
     fun sample(tic: Int, awakeCount: Int, bossActive: Boolean = false): IntensitySample {
+        val tic = effectiveTic(tic)
         while (painTics.isNotEmpty() && tic - painTics.first() >= windowTics) painTics.removeFirst()
         while (killTics.isNotEmpty() && tic - killTics.first() >= windowTics) killTics.removeFirst()
         pruneWaves(tic)
         val wave = heavyWavePending
         heavyWavePending = false
         return IntensitySample(
-            awakeCount = awakeCount,
+            awakeCount = awakeCount.coerceAtLeast(0),
             painEventsLastSecond = painTics.size,
             killsLastSecond = killTics.size,
             directorWave = wave,
@@ -430,5 +467,7 @@ class IntensityTracker(private val windowTics: Int = 35) {
     companion object {
         /** Spawns in one window that make a Director wave heavy. */
         const val HEAVY_WAVE_SPAWNED = 6
+        /** Bound window deques if sample() is never called. */
+        private const val MAX_WINDOW_EVENTS = 1024
     }
 }

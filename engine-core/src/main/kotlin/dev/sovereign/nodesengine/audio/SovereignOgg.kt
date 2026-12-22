@@ -573,6 +573,14 @@ object VorbisHeaderParser {
         if (lookupType > 0) {
             minimum = float32Unpack(r.need(32, "lookup minimum").toInt())
             delta = float32Unpack(r.need(32, "lookup delta").toInt())
+            // float32_unpack can yield Inf/huge values; residue
+            // amplitudes are ~unity, anything else is malformed
+            // and would NaN the whole PCM block.
+            if (!minimum.isFinite() || !delta.isFinite() ||
+                kotlin.math.abs(minimum) > 1e4f ||
+                kotlin.math.abs(delta) > 1e4f) {
+                fail("lookup minimum/delta $minimum/$delta")
+            }
             valueBits = r.need(4, "lookup value bits").toInt() + 1
             sequenceP = r.need(1, "lookup sequence") == 1L
             val count = if (lookupType == 1)
@@ -1070,9 +1078,10 @@ class SovereignVorbisDecoder private constructor(
                 var v = book.multiplicands[off] * book.lookupDelta +
                     book.lookupMinimum
                 if (book.lookupSequenceP && j > 0) v += last
+                if (!v.isFinite()) v = 0f
                 last = v
                 val at = base + j * stride
-                if (at < limit) out[at] += v
+                if (at in 0 until limit) out[at] += v
                 divisor *= values
             }
         } else if (book.lookupType == 2) {
@@ -1080,9 +1089,10 @@ class SovereignVorbisDecoder private constructor(
                 var v = book.multiplicands[entry * book.dimensions + j] *
                     book.lookupDelta + book.lookupMinimum
                 if (book.lookupSequenceP && j > 0) v += last
+                if (!v.isFinite()) v = 0f
                 last = v
                 val at = base + j * stride
-                if (at < limit) out[at] += v
+                if (at in 0 until limit) out[at] += v
             }
         }
     }
@@ -1603,6 +1613,11 @@ class SovereignOggDeckPlayer(
 
     override fun start(lump: String, loop: Boolean): Boolean {
         stop()
+        // No stale rate/failure from a previous track may leak
+        // into a refused start (engine checks rate only while
+        // playing, but the contract is 0/false before start).
+        failed = false
+        sampleRate = 0
         val bytes = catalog.bytes(lump)
         if (bytes == null || !catalog.isAvailable(lump)) {
             lastRefusal = OggDecodeError.BadPacketSequence(
@@ -1677,7 +1692,7 @@ class SovereignOggDeckPlayer(
     }
 
     override fun setGain(gain: Double) {
-        this.gain = gain.coerceIn(0.0, 1.0)
+        this.gain = if (gain.isFinite()) gain.coerceIn(0.0, 1.0) else 0.0
     }
 
     override fun setPaused(paused: Boolean) {
@@ -1740,6 +1755,12 @@ class SovereignOggDeckPlayer(
      */
     override fun renderInto(out: FloatArray, frames: Int, gain: Double): Int {
         if (!playing || paused || frames <= 0) return 0
+        // Never write past the caller's buffer, and a short
+        // buffer must advance pending exactly by frames written
+        // (no duplicated audio on the next call). NaN gain = 0.
+        val frames = minOf(frames, out.size / 2)
+        val gain = if (gain.isFinite()) gain.coerceIn(0.0, 1.0) else 0.0
+        if (frames <= 0) return 0
         var written = 0
         while (written < frames) {
             if (pendingAt >= pending.size / pendingChannels) {
@@ -1750,11 +1771,10 @@ class SovereignOggDeckPlayer(
             for (i in 0 until take) {
                 val src = (pendingAt + i) * pendingChannels
                 val dst = (written + i) * 2
-                if (dst + 1 >= out.size) return written + i
                 val l = pending[src]
                 val rgt = if (pendingChannels > 1) pending[src + 1] else l
-                out[dst] += (l * gain).toFloat()
-                out[dst + 1] += (rgt * gain).toFloat()
+                if (l.isFinite()) out[dst] += (l * gain).toFloat()
+                if (rgt.isFinite()) out[dst + 1] += (rgt * gain).toFloat()
             }
             pendingAt += take
             written += take

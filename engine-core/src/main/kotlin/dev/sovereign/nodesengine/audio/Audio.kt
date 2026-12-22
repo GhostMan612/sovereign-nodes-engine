@@ -41,8 +41,12 @@ data class AudioSettings(
     val musicBank: MusicBankKind = MusicBankKind.SIMPLE_FM,
 ) {
     fun clamped(): AudioSettings = copy(
-        musicVolume = musicVolume.coerceIn(0.0, 1.0),
-        sfxVolume = sfxVolume.coerceIn(0.0, 1.0),
+        // NaN coerceIn is NaN in Kotlin: non-finite volume must
+        // fail closed to silence, never poison the limiter bus.
+        musicVolume = if (musicVolume.isFinite())
+            musicVolume.coerceIn(0.0, 1.0) else 0.0,
+        sfxVolume = if (sfxVolume.isFinite())
+            sfxVolume.coerceIn(0.0, 1.0) else 0.0,
     )
 }
 
@@ -59,7 +63,7 @@ class NullAudioSink(override val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RA
     var peak: Float = 0f; private set
     override fun write(interleaved: FloatArray) {
         framesWritten += interleaved.size / 2
-        for (v in interleaved) if (abs(v) > peak) peak = abs(v)
+        for (v in interleaved) if (v.isFinite() && abs(v) > peak) peak = abs(v)
     }
 }
 
@@ -72,9 +76,11 @@ class NullAudioSink(override val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RA
 object Limiter {
     const val CEILING_DBTP = -1.5
     const val CEILING = 0.8414f
-    fun limit(x: Float): Float = CEILING * tanh(x / CEILING)
+    fun limit(x: Float): Float =
+        if (x.isNaN()) 0f else CEILING * tanh(x / CEILING)
     fun peakDbfs(peak: Float): Double =
-        if (peak <= 0f) Double.NEGATIVE_INFINITY else 20.0 * log10(peak.toDouble())
+        if (!peak.isFinite() || peak <= 0f) Double.NEGATIVE_INFINITY
+        else 20.0 * log10(peak.toDouble())
 }
 
 /**
@@ -139,6 +145,10 @@ class TruePeakLimiter {
 
     /** Limit [frames] interleaved stereo frames in place. */
     fun process(interleaved: FloatArray, frames: Int) {
+        // Caller frames beyond the buffer must not crash the bus;
+        // non-finite samples are silenced before history/delay so
+        // Inf*0 gain can never emit NaN past the ceiling.
+        val frames = frames.coerceIn(0, interleaved.size / 2)
         val ceiling = Limiter.CEILING * MARGIN
         // Linear attack reaching any target inside the lookahead
         // (detection lags input by ~TAPS/OVERSAMPLE/2 frames).
@@ -148,7 +158,8 @@ class TruePeakLimiter {
             for (ch in 0..1) {
                 val hist = inHist[ch]
                 hist.copyInto(hist, 1, 0, hist.size - 1)
-                hist[0] = interleaved[f * 2 + ch].toDouble()
+                val raw = interleaved[f * 2 + ch]
+                hist[0] = if (raw.isFinite()) raw.toDouble() else 0.0
                 for (phase in 0 until OVERSAMPLE) {
                     var y = 0.0
                     var tap = phase
@@ -175,7 +186,8 @@ class TruePeakLimiter {
             for (ch in 0..1) {
                 val slot = delayAt * 2 + ch
                 val delayed = delay[slot]
-                delay[slot] = interleaved[f * 2 + ch].toDouble()
+                val raw = interleaved[f * 2 + ch]
+                delay[slot] = if (raw.isFinite()) raw.toDouble() else 0.0
                 interleaved[f * 2 + ch] = (delayed * gain).toFloat()
                     .coerceIn(-Limiter.CEILING, Limiter.CEILING)
             }
@@ -196,6 +208,7 @@ class TruePeakLimiter {
 /** 16-bit PCM stereo WAV encoding (verification renders, tools). */
 object WavEncoder {
     fun encode(interleaved: FloatArray, sampleRate: Int): ByteArray {
+        val sampleRate = sampleRate.coerceIn(1, 384_000)
         val dataBytes = interleaved.size * 2
         val out = ByteArray(44 + dataBytes)
         fun ascii(at: Int, s: String) { s.forEachIndexed { i, c -> out[at + i] = c.code.toByte() } }
@@ -287,7 +300,9 @@ class SoundBank(private val wad: WadFile?) {
         if (lump in parsed) return parsed[lump]
         val data = wad?.lump(lump)?.data
         val sample = data?.let { (DmxSoundParser.parse(it) as? SoundResult.Ok)?.sample }
-        parsed[lump] = sample
+        // Bound the cache: arbitrary lump names must not grow it
+        // without limit (definitions are ~60; 1024 is generous).
+        if (parsed.size < 1024) parsed[lump] = sample
         return sample
     }
 
@@ -400,6 +415,14 @@ class Mixer(val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RATE, val maxVoices
 
     fun play(sample: SoundSample, gain: Double = 1.0, pan: Double = 0.0,
              pitch: Double = 1.0, priority: Int = 64, singularKey: String? = null): Boolean {
+        // Fail closed: NaN gain/pan/pitch (coerceIn keeps NaN) would
+        // make an immortal NaN voice; a bad-rate/empty sample would
+        // step backwards or never finish. Reject, count as dropped.
+        if (!gain.isFinite() || !pan.isFinite() || !pitch.isFinite() ||
+            sample.sampleRate !in 4000..48000 || sample.samples.size < 2 ||
+            maxVoices <= 0) {
+            droppedVoices++; return false
+        }
         if (singularKey != null) voices.removeAll { it.singularKey == singularKey }
         if (voices.size >= maxVoices) {
             val victim = voices.minWithOrNull(
@@ -407,7 +430,8 @@ class Mixer(val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RATE, val maxVoices
             if (priority < victim.priority) { droppedVoices++; return false }
             voices.remove(victim); stolenVoices++
         }
-        voices += Voice(sample, gain.toFloat(), pan.coerceIn(-1.0, 1.0).toFloat(),
+        voices += Voice(sample, gain.coerceIn(0.0, 4.0).toFloat(),
+            pan.coerceIn(-1.0, 1.0).toFloat(),
             pitch.coerceIn(0.25, 4.0), priority, singularKey, clock)
         return true
     }
@@ -416,6 +440,7 @@ class Mixer(val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RATE, val maxVoices
 
     /** Render [frames] stereo frames (interleaved), limiter applied. */
     fun render(frames: Int): FloatArray {
+        val frames = frames.coerceAtLeast(0)
         val out = FloatArray(frames * 2)
         renderInto(out, frames)
         for (i in out.indices) out[i] = Limiter.limit(out[i])
@@ -424,6 +449,7 @@ class Mixer(val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RATE, val maxVoices
 
     /** Mix without limiting (engine sums music first, limits once). */
     fun renderInto(out: FloatArray, frames: Int) {
+        val frames = frames.coerceIn(0, out.size / 2)
         clock += frames
         val done = mutableListOf<Voice>()
         for (voice in voices) {
@@ -439,8 +465,10 @@ class Mixer(val sampleRate: Int = AudioEngine.DEFAULT_SAMPLE_RATE, val maxVoices
                 if (idx >= data.size - 1) { pos = data.size.toDouble(); break }
                 val frac = (pos - idx).toFloat()
                 val s = data[idx] + (data[idx + 1] - data[idx]) * frac
-                out[f * 2] += s * gainL
-                out[f * 2 + 1] += s * gainR
+                if (s.isFinite()) {
+                    out[f * 2] += s * gainL
+                    out[f * 2 + 1] += s * gainR
+                }
                 pos += step
             }
             voice.pos = pos
@@ -467,6 +495,11 @@ object Positional {
     const val MAX_RADIUS = 1200.0
 
     fun gainPan(listener: Listener, x: Double, y: Double, muffle: Double = 0.0): Pair<Double, Double> {
+        // Non-finite geometry fails closed to silence; an infinite
+        // or huge listener angle must never spin a normalize loop.
+        if (!listener.x.isFinite() || !listener.y.isFinite() ||
+            !listener.angleDegrees.isFinite() || !x.isFinite() ||
+            !y.isFinite() || !muffle.isFinite()) return 0.0 to 0.0
         val dx = x - listener.x; val dy = y - listener.y
         val dist = hypot(dx, dy)
         val gain = when {
@@ -475,8 +508,8 @@ object Positional {
             else -> 1.0 - (dist - FULL_RADIUS) / (MAX_RADIUS - FULL_RADIUS)
         } * (1.0 - muffle.coerceIn(0.0, 1.0) * 0.7)
         if (dist < 1.0) return gain to 0.0
-        var rel = Math.toDegrees(atan2(dy, dx)) - listener.angleDegrees
-        while (rel > 180) rel -= 360; while (rel < -180) rel += 360
+        var rel = (Math.toDegrees(atan2(dy, dx)) - listener.angleDegrees) % 360.0
+        if (rel > 180) rel -= 360 else if (rel < -180) rel += 360
         // Right is negative bearing in map coords (angle CCW from east).
         val pan = -sin(Math.toRadians(rel)).coerceIn(-1.0, 1.0)
         return gain to pan
@@ -642,6 +675,9 @@ class AudioEngine(
     /** Drain new simulator events into sounds (positional where the
      *  event carries a thing). Call once per tic after sim.tick. */
     fun consumeSimEvents(sim: Simulator) {
+        // A reset/replaced event list shorter than the drain cursor
+        // (new map/sim) must not mute every later event forever.
+        if (drainedEvents > sim.events.size) drainedEvents = 0
         val listener = Listener(sim.xUnits, sim.yUnits, sim.angleDegrees)
         while (drainedEvents < sim.events.size) {
             when (val e = sim.events[drainedEvents++]) {
@@ -803,6 +839,7 @@ class AudioEngine(
      * silence. Natural end-of-track is not a failure.
      */
     fun render(frames: Int): FloatArray {
+        if (frames <= 0) return FloatArray(0)
         applyMusicBankSelection()
         val s = settings.clamped()
         // Mute/pause/volume must reach Deck A even though this
