@@ -379,6 +379,15 @@ def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _strict_eq(a, b):
+    # R48 hardening: Python bool == int (True == 1,
+    # False == 0), so plain == let a re-hashed manifest
+    # write index=false/true for index 0/1, or
+    # operation_boundary=0/1 for false/true, and pass
+    # exact-match re-derivation. Type must match too.
+    return type(a) is type(b) and a == b
+
+
 def load_census(path, maps):
     """Strict census overlay; returns (map_fields, seam_fields)."""
     if path is None:
@@ -1304,7 +1313,7 @@ def _check_chapter_structure(out, index, chapter):
             fields += ["branch_name", "author", "host_chapter",
                        "host_map", "nested_in"]
         for f in fields:
-            if m.get(f) != want[f]:
+            if not _strict_eq(m.get(f), want[f]):
                 raise Fail("%s %s=%r, want %r; %s role/"
                            "host is plan data, not manifest "
                            "data, fail closed"
@@ -1327,13 +1336,15 @@ def _check_chapter_structure(out, index, chapter):
         want = expected[key]
         op_id, s = seen_seams[key]
         want_op = "OP%02d" % (want.operation + 1)
-        if op_id != want_op or s.get("id") != want.id or \
-                s.get("operation") != want_op or \
-                s.get("dst_operation") != \
-                "OP%02d" % (op_of[want.dst] + 1) or \
-                s.get("kind") != want.kind or \
-                s.get("kinds") != want.kinds or \
-                s.get("operation_boundary") != want.boundary:
+        if op_id != want_op or \
+                not _strict_eq(s.get("id"), want.id) or \
+                not _strict_eq(s.get("operation"), want_op) or \
+                not _strict_eq(s.get("dst_operation"),
+                               "OP%02d" % (op_of[want.dst] + 1)) or \
+                not _strict_eq(s.get("kind"), want.kind) or \
+                not _strict_eq(s.get("kinds"), want.kinds) or \
+                not _strict_eq(s.get("operation_boundary"),
+                               want.boundary):
             raise Fail("%s structure kind=%r kinds=%r "
                        "boundary=%r operation=%r, want %s %s "
                        "boundary=%s in %s; hard seams stay "
@@ -1479,6 +1490,29 @@ def cmd_check(args):
                            % (seam["id"], seam["bucket"]))
             bucket_counts[seam["bucket"]] += 1
             denial_count += len(seam["denials"])
+            # R48 hardening (bool/int equality): generic
+            # check trusted truthiness/equality for seam
+            # bools and numerics, so cluster_join=0,
+            # operation_boundary=1, or (on seams no chapter
+            # guard covers, e.g. E4) sector_exit_triggers=
+            # true / segments=true (== 1) / headroom=false
+            # (== 0) passed a re-hashed manifest. Bools must
+            # be bool, counts/headrooms int-or-null.
+            for f in ("operation_boundary", "cluster_join"):
+                if not isinstance(seam.get(f), bool):
+                    raise Fail("%s %s=%r must be bool "
+                               "(0/1 is not false/true); "
+                               "fail closed"
+                               % (seam["id"], f, seam.get(f)))
+            for f in ("sector_exit_triggers",
+                      "trigger_assembly_segments",
+                      "airlock_front_min_headroom",
+                      "airlock_trigger_min_unit_max_headroom"):
+                v = seam.get(f)
+                if v is not None and not _is_int(v):
+                    raise Fail("%s %s=%r must be an int or "
+                               "null (bool is not a count); "
+                               "fail closed" % (seam["id"], f, v))
             # R41 lane SIGIL: a hard break (secret / secret-
             # return / skip / chapter / bridge / boss-exit /
             # master / unverified secret host, e.g. the
@@ -1664,14 +1698,21 @@ def cmd_check(args):
     if len(index["operations"]) != 30:
         raise Fail("want 30 operations, have %d"
                    % len(index["operations"]))
-    if seam_count != index["totals"]["seams"]:
+    if not _is_int(index["totals"].get("seams")) or \
+            seam_count != index["totals"]["seams"]:
         raise Fail("seam count %d != index %d"
                    % (seam_count, index["totals"]["seams"]))
     # R41 lane SIGIL: index totals must match the manifests
     # they summarise, not merely hash-bind them.
-    if bucket_counts != index["totals"]["seam_buckets"] or \
-            denial_count != index["totals"]["denials"] or \
-            cluster_count != index["totals"]["clusters"]:
+    totals = index["totals"]
+    if not isinstance(totals.get("seam_buckets"), dict) or \
+            any(not _is_int(v)
+                for v in totals["seam_buckets"].values()) or \
+            not _is_int(totals.get("denials")) or \
+            not _is_int(totals.get("clusters")) or \
+            bucket_counts != totals["seam_buckets"] or \
+            denial_count != totals["denials"] or \
+            cluster_count != totals["clusters"]:
         raise Fail("index totals (buckets %s, denials %d, "
                    "clusters %d) do not match the manifests; "
                    "fail closed"
@@ -1693,7 +1734,8 @@ def cmd_check(args):
         raise Fail("denial-report red_decomposition missing "
                    "structural/mainline classes")
     for cls in ("structural", "mainline"):
-        if decomp[cls].get("seams") != red_class_counts[cls]:
+        if not _is_int(decomp[cls].get("seams")) or \
+                decomp[cls].get("seams") != red_class_counts[cls]:
             raise Fail("red_decomposition %s count %s != "
                        "manifests %d"
                        % (cls, decomp[cls].get("seams"),

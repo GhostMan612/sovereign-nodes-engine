@@ -89,7 +89,17 @@ def validate(data, filename="", git_dir=None):
         elif status == "pass" and m.group(1) != m.group(2):
             errs.append(f"status pass but suite {suite!r} is not all-green")
 
-    if data.get("demo_sync_claimed") is True and not (data.get("corpus_gated") or 0) > 0:
+    # bool/int equality: demo_sync_claimed=1 must not slip
+    # past the is-True check, corpus_gated=true is not a count.
+    claimed, gated = data.get("demo_sync_claimed"), data.get("corpus_gated")
+    if claimed is not None and not isinstance(claimed, bool):
+        errs.append(f"demo_sync_claimed {claimed!r} must be bool")
+    if gated is not None and (not isinstance(gated, int)
+                              or isinstance(gated, bool) or gated < 0):
+        errs.append(f"corpus_gated {gated!r} must be a non-negative int")
+    if claimed is True and not (isinstance(gated, int)
+                                and not isinstance(gated, bool)
+                                and gated > 0):
         errs.append("demo_sync_claimed=true with corpus_gated=0 (never claim demo-sync)")
 
     anchor = data.get("anchor")

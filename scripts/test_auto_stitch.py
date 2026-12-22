@@ -2592,5 +2592,128 @@ class SigilGuardsTest(unittest.TestCase):
         self.assertEqual(
             self._tampered_check(negative_segments), 1)
 
+
+class BoolIntHardeningTest(unittest.TestCase):
+    """R48 hardening: bool == int must not pass check.
+
+    At bfbea75 a re-hashed manifest with index=false/true
+    (== 0/1), operation_boundary=0/1, cluster_join=0,
+    E4 seam numerics true/false, or totals GREEN=false
+    (== 0) all passed `check` (9/9 probes rc=0). Exact
+    re-derivation and generic totals now compare types.
+    """
+
+    def _tampered_check(self, mutate, target="op"):
+        import hashlib
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            if target == "index":
+                path = os.path.join(out, "index.json")
+                with open(path) as fh:
+                    doc = json.load(fh)
+                mutate(doc)
+                with open(path, "w") as fh:
+                    json.dump(doc, fh)
+            else:
+                name, doc = mutate(out)
+                data = json.dumps(
+                    doc, sort_keys=True,
+                    separators=(",", ":")).encode()
+                with open(os.path.join(out, name), "wb") as fh:
+                    fh.write(data)
+                index_path = os.path.join(out, "index.json")
+                with open(index_path) as fh:
+                    index = json.load(fh)
+                index["files"][name] = \
+                    hashlib.sha256(data).hexdigest()
+                with open(index_path, "w") as fh:
+                    json.dump(index, fh)
+            return az.main(
+                ["auto_stitch", "check", "--out", out])
+
+    @staticmethod
+    def _find(out, pred):
+        for i in range(1, 31):
+            name = "op-%02d.json" % i
+            with open(os.path.join(out, name)) as fh:
+                doc = json.load(fh)
+            if pred(doc):
+                return name, doc
+        raise KeyError("no op doc matches")
+
+    def test_check_rejects_bool_index_and_int_boundary(self):
+        def index_false(out):
+            name, doc = self._find(out, lambda d: any(
+                m["id"] == "E1:E1M1" for m in d["maps"]))
+            next(m for m in doc["maps"]
+                 if m["id"] == "E1:E1M1")["index"] = False
+            return name, doc
+        self.assertEqual(self._tampered_check(index_false), 1)
+
+        def index_true(out):
+            name, doc = self._find(out, lambda d: any(
+                m["id"] == "E1:E1M2" for m in d["maps"]))
+            next(m for m in doc["maps"]
+                 if m["id"] == "E1:E1M2")["index"] = True
+            return name, doc
+        self.assertEqual(self._tampered_check(index_true), 1)
+
+        for value in (0, 1):
+            def boundary(out, value=value):
+                name, doc = self._find(out, lambda d: any(
+                    s["operation_boundary"] is bool(value)
+                    for s in d["seams"]))
+                seam = next(
+                    s for s in doc["seams"]
+                    if s["operation_boundary"] is bool(value))
+                seam["operation_boundary"] = value
+                return name, doc
+            self.assertEqual(
+                self._tampered_check(boundary), 1, value)
+
+    def test_check_rejects_int_cluster_join_and_bool_numerics(self):
+        def cluster_join(out):
+            name, doc = self._find(out, lambda d: any(
+                s["bucket"] == "RED"
+                and s["cluster_join"] is False
+                for s in d["seams"]))
+            seam = next(s for s in doc["seams"]
+                        if s["bucket"] == "RED"
+                        and s["cluster_join"] is False)
+            seam["cluster_join"] = 0
+            return name, doc
+        self.assertEqual(self._tampered_check(cluster_join), 1)
+
+        # E4 has no chapter-structure guard; generic check
+        # must still reject bool numerics on its seams.
+        for field, value in (
+                ("sector_exit_triggers", True),
+                ("trigger_assembly_segments", True),
+                ("airlock_front_min_headroom", False)):
+            def numeric(out, field=field, value=value):
+                name, doc = self._find(out, lambda d: any(
+                    s["src"].startswith("E4:")
+                    for s in d["seams"]))
+                seam = next(s for s in doc["seams"]
+                            if s["src"].startswith("E4:"))
+                seam[field] = value
+                if field == "airlock_front_min_headroom":
+                    seam["airlock_trigger_min_unit_max_"
+                         "headroom"] = False
+                return name, doc
+            self.assertEqual(
+                self._tampered_check(numeric), 1, field)
+
+    def test_check_rejects_bool_totals(self):
+        def totals(index):
+            index["totals"]["seam_buckets"]["GREEN"] = False
+        self.assertEqual(
+            self._tampered_check(totals, target="index"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

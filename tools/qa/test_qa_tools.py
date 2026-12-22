@@ -60,6 +60,14 @@ class QaValidate(unittest.TestCase):
         d = copy.deepcopy(GOOD); d["suite"] = "421/422"
         self.assertTrue(self.errs(d))
 
+    def test_bool_int_demo_sync_fields_rejected(self):
+        # R48: demo_sync_claimed=1 slipped past `is True`;
+        # corpus_gated=true is not a count.
+        d = copy.deepcopy(GOOD); d["demo_sync_claimed"] = 1
+        self.assertTrue(any("must be bool" in e for e in self.errs(d)))
+        d = copy.deepcopy(GOOD); d["corpus_gated"] = True
+        self.assertTrue(any("corpus_gated" in e for e in self.errs(d)))
+
     def test_demo_sync_without_corpus_rejected(self):
         d = copy.deepcopy(GOOD); d["demo_sync_claimed"] = True
         self.assertTrue(any("demo-sync" in e for e in self.errs(d)))
@@ -146,6 +154,22 @@ class ManifestVerify(unittest.TestCase):
                    os.path.join(self.root, "link.txt"))
         with self.assertRaises(ValueError):
             mv.create_manifest(self.root)
+
+    def test_bool_bytes_and_counts_rejected(self):
+        # R48: True == 1 must not pass as bytes/file_count/
+        # total_bytes in a tampered manifest.
+        single = os.path.join(self.tmp.name, "single")
+        os.makedirs(single)
+        with open(os.path.join(single, "one.txt"), "wb") as fh:
+            fh.write(b"x")
+        m = mv.create_manifest(single)  # 1 file, 1 byte
+        for mutate in (
+                lambda b: b["entries"][0].update(bytes=True),
+                lambda b: b.update(file_count=True),
+                lambda b: b.update(total_bytes=True)):
+            bad = copy.deepcopy(m); mutate(bad)
+            with self.assertRaises(ValueError):
+                mv.verify(single, bad)
 
     def test_cli_roundtrip(self):
         man = os.path.join(self.tmp.name, "m.json")

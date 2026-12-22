@@ -76,16 +76,22 @@ def _check_manifest(m):
         if p in seen:
             raise ValueError(f"duplicate manifest path: {p!r}")
         seen.add(p)
-        if not isinstance(e.get("bytes"), int) or e["bytes"] < 0:
+        # bool is not a byte count (True == 1).
+        if not isinstance(e.get("bytes"), int) or \
+                isinstance(e.get("bytes"), bool) or e["bytes"] < 0:
             raise ValueError(f"{p}: bytes must be a non-negative int")
         s = e.get("sha256", "")
         if len(s) != 64 or any(c not in "0123456789abcdef" for c in s):
             raise ValueError(f"{p}: sha256 must be 64 lowercase hex")
     if [e["path"] for e in entries] != sorted(seen):
         raise ValueError("manifest entries must be sorted by path")
-    if m.get("file_count") != len(entries):
+    if not isinstance(m.get("file_count"), int) or \
+            isinstance(m.get("file_count"), bool) or \
+            m.get("file_count") != len(entries):
         raise ValueError("manifest file_count != len(entries)")
-    if m.get("total_bytes") != sum(e["bytes"] for e in entries):
+    if not isinstance(m.get("total_bytes"), int) or \
+            isinstance(m.get("total_bytes"), bool) or \
+            m.get("total_bytes") != sum(e["bytes"] for e in entries):
         raise ValueError("manifest total_bytes != sum of entry bytes")
     if m.get("root_sha256") != _root_hash(entries):
         raise ValueError("manifest root_sha256 does not match entries (tampered?)")
