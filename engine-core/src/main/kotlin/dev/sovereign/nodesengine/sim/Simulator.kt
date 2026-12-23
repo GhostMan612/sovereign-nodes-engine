@@ -2140,17 +2140,17 @@ class Simulator(
         if (mode == 3) state.special = modelState.special
     }
 
-    /** Boom stairs: chain through adjacent sectors sharing the floor
-     *  texture (unless ignore-texture), each step [def.amount];
-     *  repeatable stairs alternate direction (documented). */
+    /** Stairs (vanilla 7/8/100/127 and Boom generalized/extended):
+     *  chain through adjacent sectors sharing the first step's
+     *  floor texture (Boom ignore-texture lifts that), each step
+     *  rising [def.amount] more than the previous; repeatable Boom
+     *  stairs alternate direction (documented). Vanilla types
+     *  previously raised only the tagged sector, leaving flights
+     *  whose exit sits up the chain (E1M3 special 8) unfinishable
+     *  outside generalized specials. */
     private fun startStairs(lineIndex: Int, sector: Int, def: LinedefSpecial) {
-        if (!boomActive || def.boom == null) {
-            addMover(Mover(sector, false, sectors[sector].floorRaw + (def.amount shl 16),
-                def.speedRaw, -1, null))
-            return
-        }
         var amount = def.amount
-        if (def.repeatable) {
+        if (boomActive && def.boom != null && def.repeatable) {
             val dir = stairsDirection[lineIndex] ?: 1
             amount *= dir
             stairsDirection[lineIndex] = -dir
@@ -2164,10 +2164,10 @@ class Simulator(
             for (current in frontier) {
                 addMover(Mover(current, false,
                     sectors[current].floorRaw + (amount * (stepIndex + 1) shl 16),
-                    def.speedRaw, -1, null, crush = def.boom.crush))
+                    def.speedRaw, -1, null, crush = def.boom?.crush == true))
                 for (neighbor in neighborSectors(current)) {
                     if (neighbor in visited) continue
-                    if (!def.boom.ignoreTexture &&
+                    if (def.boom?.ignoreTexture != true &&
                         sectors[neighbor].floorFlat != baseFlat
                     ) continue
                     visited += neighbor

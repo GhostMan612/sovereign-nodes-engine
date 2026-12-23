@@ -439,9 +439,21 @@ object Renderer {
 
             // Lane09 perf: resolve textures once per seg, not once per
             // column (each lookup uppercases + HashMap-hits).
-            val closedTexName = if (sidedef.middleTexture.isNotEmpty() &&
-                sidedef.middleTexture != "-"
-            ) sidedef.middleTexture else sidedef.upperTexture
+            // Closed-face texture: floor behind at/above the front
+            // ceiling (raised lift) shows the LOWER texture — middle/
+            // upper are "-" there and drew the missing-texture
+            // checkerboard. Other closed faces (one-sided, door shut
+            // by ceiling) keep middle-then-upper. Missing authored
+            // texture falls back through the rest, never straight
+            // to the checker.
+            fun authored(name: String) = name.isNotEmpty() && name != "-"
+            val closedTexName = when {
+                back != null && back.floorHeight >= front.ceilingHeight &&
+                    authored(sidedef.lowerTexture) -> sidedef.lowerTexture
+                authored(sidedef.middleTexture) -> sidedef.middleTexture
+                authored(sidedef.upperTexture) -> sidedef.upperTexture
+                else -> sidedef.lowerTexture
+            }
             val closedTex = if (back == null || closed) gfx.texture(closedTexName) else null
             // Sky-to-sky (documented): both ceilings F_SKY1 -> no
             // upper texture, sky shows through the height step;

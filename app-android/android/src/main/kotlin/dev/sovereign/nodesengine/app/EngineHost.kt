@@ -48,6 +48,8 @@ import dev.sovereign.nodesengine.game.SeamHostEvent
 import dev.sovereign.nodesengine.game.SeamHostMode
 import dev.sovereign.nodesengine.game.SeamHostPrepareResult
 import dev.sovereign.nodesengine.game.SeamHostSession
+import dev.sovereign.nodesengine.game.Op1MergedHost
+import dev.sovereign.nodesengine.math.Angles
 import dev.sovereign.nodesengine.game.SeamPhase
 import dev.sovereign.nodesengine.game.SeamReadoutScroll
 import dev.sovereign.nodesengine.game.StitchBake
@@ -205,6 +207,22 @@ class EngineHost(
      *  checkpoint saving itself stays an explicit host action. */
     var seamCheckpointOrigin: String? = null
         private set
+    /** Merged Op1 lump host state: per-origin first-entry tracker
+     *  (key-clear by merged sector range) + snapshot held across
+     *  the E1M9 secret detour. Inert unless the merged cluster
+     *  (E1M1..E1M5) is the active cluster. */
+    private val op1Tracker = Op1MergedHost.Tracker()
+    private val op1SnapshotVault =
+        Op1MergedHost.SnapshotVault<Simulator.Snapshot>()
+
+    /** Drop merged-Op1 host state (pack install, direct map
+     *  start, save load): a stale tracker would suppress key-clear
+     *  on a fresh run or wipe a loaded save's keys, a stale vault
+     *  would hijack a later E1M4 boundary into an old restore. */
+    private fun resetOp1MergedHost() {
+        op1Tracker.reset()
+        op1SnapshotVault.clear()
+    }
     private var lastRegistries: EngineRegistries? = null
     /** ArenaPad trials by padId (Round3 production caller). Owned
      *  here, not by registries: registries rebuild per map, trial
@@ -397,6 +415,7 @@ class EngineHost(
         seam = null
         seamHosts = emptyMap()
         seamCheckpointOrigin = null
+        resetOp1MergedHost()
         shell.endCluster()
         automap.stitch = null
         lastRegistries = null
@@ -621,6 +640,22 @@ class EngineHost(
         }
         ProductionSaveLoad.commit(shell, prepared)
         commitSimulator(candidate)
+        resetOp1MergedHost()
+        // Mid-lump save: seed entered origins up to the player's
+        // origin so load does not key-clear the save's held keys;
+        // later first entries still clear.
+        if (clusterSession != null &&
+            Op1MergedHost.isMergedCluster(
+                clusterSession.baked.spec.origins)) {
+            val here = Op1MergedHost.originForSector(
+                candidate.simulator.playerSector)
+            if (here != null) {
+                op1Tracker.markEntered(
+                    *Op1MergedHost.origins
+                        .take(Op1MergedHost.origins.indexOf(here) + 1)
+                        .toTypedArray())
+            }
+        }
         // Rebind the cluster only if the restored position is its
         // first origin (mid-cluster save); an intermission save
         // taken after the cluster exit stays unbound, its boundary
@@ -909,6 +944,11 @@ class EngineHost(
             )
         ) {
             shell.endCluster()
+        } else if (Op1MergedHost.isMergedCluster(
+                session.baked.spec.origins) &&
+            shell.position.mapIndex == 0) {
+            // Fresh merged run: first-entry duties start over.
+            resetOp1MergedHost()
         }
         applySeamHostEvents(
             built.simulator,
@@ -952,6 +992,11 @@ class EngineHost(
                     simulator.yRaw = ly shl 16
                     simulator.momXRaw = 0
                     simulator.momYRaw = 0
+                    // Virtual crossings set facing too (secret
+                    // exit/return landings carry landingAngle).
+                    event.landingAngle?.let {
+                        simulator.angle = Angles.fromDegrees(it.toDouble())
+                    }
                     applySeamHostEvents(
                         simulator,
                         session.onPlayerAt(lx, ly, simulator.health))
@@ -969,6 +1014,22 @@ class EngineHost(
                 SeamHostEvent.Kind.SEAM_APPROACHED,
                 SeamHostEvent.Kind.CORRIDOR_ENTERED -> Unit
             }
+        }
+    }
+
+    /** Merged Op1 first-entry duties by merged sector range:
+     *  key-clear + checkpoint exactly once per origin; hall
+     *  sectors belong to no origin (tracker keeps previous). */
+    private fun applyOp1MergedSector(simulator: Simulator) {
+        if (!Op1MergedHost.isMergedCluster(shell.activeClusterOrigins)) return
+        val event = op1Tracker.onSector(simulator.playerSector) ?: return
+        if (event.keyClear) {
+            simulator.keysHeld.clear()
+            simulator.keyKindsHeld.clear()
+        }
+        if (event.checkpoint) {
+            seamCheckpointOrigin = event.origin
+            status = "Seam checkpoint: ${event.origin}"
         }
     }
 
@@ -1048,6 +1109,7 @@ class EngineHost(
             ?: return false
         commitSimulator(built)
         shell.endCluster()
+        resetOp1MergedHost()
         // A direct map start is not a seam entry: any pending
         // transit belongs to the previous boundary and is dropped
         // only once the new map is actually running.
@@ -1084,6 +1146,12 @@ class EngineHost(
             PlayerCarryover.PISTOL_START else PlayerCarryover.from(simulator)
         val fromMap = simulator.map.name
         val exitHash = simulator.stateHash()
+        // Merged Op1 secret exit: hold the lump snapshot across
+        // the E1M9 detour so the return restores E1M1..E1M3 state.
+        if (simulator.secretExit &&
+            Op1MergedHost.isMergedCluster(shell.activeClusterOrigins)) {
+            op1SnapshotVault.store(simulator.snapshot())
+        }
         val result = shell.onLevelComplete(simulator)
         // Repeated cluster-exit event: boundary already advanced
         // and tolled exactly once; leave seam/carryover untouched.
@@ -1135,7 +1203,16 @@ class EngineHost(
         }
         val cp = transit.enterNext()
         shell.adoptCarryover(cp.carryover, cp.directorCarryIn)
-        val session = preparedClusterFor(shell.position)
+        // Merged Op1 secret return: boundary lands on E1M4 but the
+        // lump to re-enter is the merged E1M1..E1M5 session (its
+        // snapshot is in the vault); otherwise cluster-at-position.
+        val mergedReturn = if (cp.toMap == "E1M4" &&
+            op1SnapshotVault.hasSnapshot) {
+            seamHosts.values.firstOrNull {
+                Op1MergedHost.isMergedCluster(it.baked.spec.origins)
+            }
+        } else null
+        val session = mergedReturn ?: preparedClusterFor(shell.position)
             ?.takeIf { it.baked.spec.origins.first() == cp.toMap }
         val clusterBuilt = session?.let {
             buildSimulatorForMap(
@@ -1149,6 +1226,7 @@ class EngineHost(
             cp.toMap, cp.seed.toInt(), shell.config, shell.position,
             cp.carryover, directorCarryIn = cp.directorCarryIn)
         if (built == null) {
+            if (mergedReturn != null) resetOp1MergedHost()
             seam = VirtualSeamTransit.restored(
                 cp, rideTics = transit.rideTics,
                 streamedTics = transit.rideTics)
@@ -1164,6 +1242,47 @@ class EngineHost(
                 session.baked.spec.origins, session.baked.map.name,
             )
         ) {
+            if (mergedReturn != null) {
+                // Restore merged-lump state, then land at the E1M4
+                // start (2256, 4512) facing 0; key-clear for E1M4
+                // fires through the sector tracker below.
+                val snap = op1SnapshotVault.take()
+                val restored = snap != null &&
+                    built.simulator.restore(snap)
+                if (restored) {
+                    built.simulator.levelComplete = false
+                    built.simulator.secretExit = false
+                    // World state is the snapshot's; player state
+                    // is the E1M9 exit carryover (loot/damage from
+                    // the secret level must not be erased).
+                    built.simulator.applyCarryover(
+                        cp.carryover.health, cp.carryover.armor,
+                        cp.carryover.armorType, cp.carryover.backpack,
+                        cp.carryover.ammo, cp.carryover.weapons,
+                        cp.carryover.currentWeapon,
+                    )
+                } else {
+                    // Fail closed visibly: fresh lump at E1M4 start,
+                    // no stale entered-marking beyond E1M4 itself.
+                    status = "Merged return snapshot restore failed; " +
+                        "fresh lump at E1M4"
+                }
+                built.simulator.xRaw = Op1MergedHost.RETURN_LANDING_X shl 16
+                built.simulator.yRaw = Op1MergedHost.RETURN_LANDING_Y shl 16
+                built.simulator.momXRaw = 0
+                built.simulator.momYRaw = 0
+                built.simulator.momZRaw = 0
+                built.simulator.sectors.getOrNull(
+                    built.simulator.playerSector)?.let {
+                    built.simulator.zRaw = it.floorRaw
+                }
+                built.simulator.angle = Angles.fromDegrees(
+                    Op1MergedHost.RETURN_LANDING_ANGLE.toDouble())
+                if (restored) {
+                    op1Tracker.markEntered("E1M1", "E1M2", "E1M3")
+                }
+                applyOp1MergedSector(built.simulator)
+            }
             applySeamHostEvents(
                 built.simulator,
                 session.onPlayerAt(
@@ -1227,6 +1346,7 @@ class EngineHost(
                         engine.renderToSink(
                             engine.sampleRate / Simulator.TICS_PER_SECOND, audioSink)
                     }
+                    applyOp1MergedSector(simulator)
                     seamHostForLump(simulator.map.name)?.let { session ->
                         applySeamHostEvents(
                             simulator,

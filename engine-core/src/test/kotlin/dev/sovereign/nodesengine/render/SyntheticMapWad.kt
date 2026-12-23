@@ -326,6 +326,7 @@ object SyntheticMapWad {
         eastDividerSpecial: Int = 0, eastDividerTag: Int = 0,
         eastTag: Int = 0, eastWallSpecial: Int = 0,
         extraThings: List<IntArray> = emptyList(),
+        westFlat: String = "FLOOR1",
     ): ByteArray {
         val vertexes = listOf(
             -128 to 128, 128 to 128, 160 to 128, 384 to 128,
@@ -349,7 +350,7 @@ object SyntheticMapWad {
             Side(sector = 2), Side(sector = 2), Side(sector = 2), Side(sector = 1),
         )
         val sectors = listOf(
-            Sect(0, 128),
+            Sect(0, 128, floorFlat = westFlat),
             Sect(midFloor, midCeil, tag = midTag),
             Sect(0, 128, tag = eastTag),
         )
@@ -386,6 +387,15 @@ object SyntheticMapWad {
     fun lift(): ByteArray = threeRoom(
         midFloor = 64, midCeil = 128, midTag = 1,
         dividerSpecial = 62, dividerTag = 1,
+    )
+
+    /** Stair chain: divider carries [special] tag 1; mid (tagged,
+     *  FLOOR1) + east (FLOOR1) chain, west flat differs so the
+     *  chain cannot run backwards into the start room. */
+    fun stairsChain(special: Int): ByteArray = threeRoom(
+        midCeil = 128, midTag = 1,
+        dividerSpecial = special, dividerTag = 1,
+        westFlat = "CEIL1",
     )
 
     /** Walk-over teleport (39, tag 7) to dest thing in east sector;

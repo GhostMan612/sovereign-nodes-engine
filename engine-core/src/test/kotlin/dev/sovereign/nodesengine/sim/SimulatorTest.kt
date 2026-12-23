@@ -30,16 +30,20 @@ class SimulatorTest {
         fun reg(
             n: Int, trigger: SpecialTrigger, kind: SpecialKind, repeatable: Boolean,
             speed: Int = 2 shl 16, wait: Int = -1, tagged: Boolean = true,
-            key: KeyColor? = null,
+            key: KeyColor? = null, amount: Int = 0,
         ) = r.linedefSpecials.register(
             LinedefSpecial(n, "test$n", false, trigger, kind, repeatable, key,
-                speed, wait, tagged = tagged)
+                speed, wait, tagged = tagged, amount = amount)
         )
         reg(1, SpecialTrigger.USE, SpecialKind.DOOR, true, wait = 150, tagged = false)
         reg(26, SpecialTrigger.USE, SpecialKind.DOOR, true, wait = 150, tagged = false, key = KeyColor.BLUE)
         reg(62, SpecialTrigger.USE, SpecialKind.LIFT, true, speed = 4 shl 16, wait = 105)
         reg(39, SpecialTrigger.WALK, SpecialKind.TELEPORT, false)
         reg(11, SpecialTrigger.USE, SpecialKind.EXIT_NORMAL, false)
+        reg(7, SpecialTrigger.USE, SpecialKind.STAIRS, false, amount = 8)
+        reg(8, SpecialTrigger.WALK, SpecialKind.STAIRS, false, amount = 8)
+        reg(100, SpecialTrigger.WALK, SpecialKind.STAIRS, false, amount = 16)
+        reg(127, SpecialTrigger.USE, SpecialKind.STAIRS, false, amount = 16)
         return r
     }
 
@@ -326,5 +330,27 @@ class SimulatorTest {
         repeat(20) { s.tick(TicCmd.EMPTY) }
         assertEquals(0.0, s.zUnits, 0.001,
             "supported by too-low opening: z ${s.zUnits}")
+    }
+
+    @Test
+    fun `vanilla stair types 7 8 100 127 build the whole chain`() {
+        for ((special, amount) in listOf(7 to 8, 8 to 8, 100 to 16, 127 to 16)) {
+            val s = sim(SyntheticMapWad.stairsChain(special))
+            // Walk east across/near the divider, pressing use for
+            // switch types; then let movers settle.
+            repeat(12) { s.tick(TicCmd(forward = 50)) }
+            repeat(60) { i ->
+                s.tick(TicCmd(
+                    buttons = if (i % 2 == 0) TicCmd.BUTTON_USE else 0,
+                ))
+            }
+            repeat(200) { s.tick(TicCmd()) }
+            assertEquals(amount, s.sectors[1].floorRaw shr 16,
+                "special $special first step")
+            assertEquals(2 * amount, s.sectors[2].floorRaw shr 16,
+                "special $special second step (chain, not just tagged)")
+            assertEquals(0, s.sectors[0].floorRaw shr 16,
+                "special $special must not chain into diff-flat west")
+        }
     }
 }

@@ -432,7 +432,15 @@ class GameStateMachine(
      * [AdvanceResult.AlreadyAdvanced] by the previous boundary.
      */
     fun beginCluster(origins: List<String>, lumpName: String): Boolean {
-        if (!SeamCaller.isConsecutiveCluster(position, origins)) {
+        // Merged Op1 secret return re-enters the lump at campaign
+        // position E1M4 (origins start E1M1): bind it too, exit
+        // advance rebases by exit origin (Op1MergedHost).
+        val mergedReturn = Op1MergedHost.isMergedCluster(origins) &&
+            position.mapIndex == Op1MergedHost.origins.indexOf("E1M4") &&
+            SeamCaller.isConsecutiveCluster(
+                position.copy(mapIndex = 0), origins)
+        if (!mergedReturn &&
+            !SeamCaller.isConsecutiveCluster(position, origins)) {
             endCluster()
             return false
         }
@@ -468,7 +476,14 @@ class GameStateMachine(
             return AdvanceResult.AlreadyAdvanced
         }
         val cluster = activeClusterOrigins
-        val exitPosition = cluster?.let {
+        // Merged Op1 lump: the live secret exit is internal (E1M3)
+        // and the live normal exit is E1M5's, while position still
+        // names E1M1 -- advance from the exit's origin, not the
+        // cluster-final origin for both (that sent secret exits
+        // past E1M9 and normal exits to E1M2's successor logic).
+        val exitPosition = Op1MergedHost.exitAdvancePosition(
+            position, cluster, sim.secretExit,
+        ) ?: cluster?.let {
             SeamCaller.clusterExitPosition(position, it)
         } ?: position
         lastIntermission = IntermissionStats.from(sim, exitPosition.mapLumpName())
@@ -490,7 +505,9 @@ class GameStateMachine(
         }
         // Re-derive from the trophy-merged position so the rebase
         // carries trophies/branch state into the advance.
-        val advanceFrom = cluster?.let {
+        val advanceFrom = Op1MergedHost.exitAdvancePosition(
+            position, cluster, sim.secretExit,
+        ) ?: cluster?.let {
             SeamCaller.clusterExitPosition(position, it)
         } ?: position
         val result = CampaignAdvance.advance(advanceFrom, sim.secretExit)
