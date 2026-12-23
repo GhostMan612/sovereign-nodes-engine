@@ -83,3 +83,7 @@ stands. PR #11 merge remains Glenn's call — not merged.
   `5eefbb22` unchanged, D5 FULL 10823 parked.
 - Head device-UNTESTED. Rollback: revert feat +
   docs commits.
+
+CI fix-forward: android-compile failed on private-set
+levelComplete/secretExit writes in EngineHost restore;
+added Simulator.clearLevelComplete() and used it.

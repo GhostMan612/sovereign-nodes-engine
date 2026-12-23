@@ -1250,8 +1250,7 @@ class EngineHost(
                 val restored = snap != null &&
                     built.simulator.restore(snap)
                 if (restored) {
-                    built.simulator.levelComplete = false
-                    built.simulator.secretExit = false
+                    built.simulator.clearLevelComplete()
                     // World state is the snapshot's; player state
                     // is the E1M9 exit carryover (loot/damage from
                     // the secret level must not be erased).

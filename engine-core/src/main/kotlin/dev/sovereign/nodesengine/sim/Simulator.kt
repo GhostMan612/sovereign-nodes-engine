@@ -905,6 +905,14 @@ class Simulator(
         private set
     var secretExit: Boolean = false
         private set
+
+    /** Host restore (merged-lump secret return): snapshot taken at
+     *  secret exit carries levelComplete/secretExit set; clearing
+     *  lets the restored lump keep playing. */
+    fun clearLevelComplete() {
+        levelComplete = false
+        secretExit = false
+    }
     // ---- M4 HUD/automap state (cosmetic; excluded from state hash) ----
     var damageFlashTics: Int = 0; private set
     var pickupFlashTics: Int = 0; private set
