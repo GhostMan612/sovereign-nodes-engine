@@ -30,7 +30,7 @@ IMPASS, NOMON, TWOSIDED, UPPER_UNPEG, LOWER_UNPEG, SECRET, SOUNDBLOCK = 1, 2, 4,
 EXIT_NORMAL, EXIT_SECRET = {11, 52, 197}, {51, 124, 198}
 # Specials that act on the line itself or its back sector, so tag 0 is right.
 TAGLESS = {0, 1, 26, 27, 28, 31, 32, 33, 34, 117, 118, 48, 85, 255, 11, 51, 52, 124, 197, 198, 9999, 138}
-S_OPEN, W_CLOSE = 115, 107
+S_OPEN, W_OPEN = 115, 106  # switch opens outer; entry threshold re-opens its door: joins are two-way, nothing shuts behind the player (soft-lock fix)
 MAP_LUMPS = ["THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP"]
 RUN = 583.0         # map units a running player covers in a second
 STEP, HEAD = 24, 56  # what a player can step up, and stand under
@@ -386,10 +386,13 @@ class Join:
         self.beside = [op.line_base[self.ka] + i for i in sp["from"].get("with", [])]
         self.check_beside(door)
         opens = {door: "door", ent: "door", **{li: "door" for li in self.beside}}
-        op.lines[ent][3], op.lines[ent][4] = W_CLOSE, self.tag(sp["to"].get("shuts", "entry"))
+        op.lines[ent][3], op.lines[ent][4] = W_OPEN, self.tag(sp["to"].get("opens", "entry"))
         for o in sp.get("opens", []):
             opens[op.line_base[op.index(o["map"])] + o["line"]] = "mouth"
         self.opens = opens
+        for t in sp.get("trips", []):
+            if t["special"] == 107:
+                raise PlanError("%s: a join trip must not shut a door behind the player (107 close-stay soft-locks backtracking); use 106 open-stay" % self.name)
         self.edges(opens)
         self.check_rooms()
         self.check_route()

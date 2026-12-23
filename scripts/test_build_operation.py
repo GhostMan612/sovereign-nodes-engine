@@ -86,7 +86,7 @@ def join(i, f0, f1, x0=None, name=None, wide=(96, 160)):
         {"id": "hall", "rect": [x + 192 + 16 * n, wide[0] - 32, x + GAP - 16, wide[1] + 32], "floor": f1, "ceiling": max(f0, f1) + 96},
         {"id": "entry", "door": "entry", "rect": [x + GAP - 16, wide[0], x + GAP, wide[1]], "floor": f1}]
     return {"name": name or "J%d" % i, "from": {"map": "E1M%d" % (i + 1), "line": 6}, "to": {"map": "E1M%d" % (i + 2), "line": 1}, "rooms": rooms,
-            "trips": [{"from": [x + 64, 64], "to": [x + 64, 192], "special": 107, "tag": "outer"},
+            "trips": [{"from": [x + 64, 64], "to": [x + 64, 192], "special": 106, "tag": "outer"},
                       {"from": [x + 80, 64], "to": [x + 80, 192], "special": 106, "tag": "inner"},
                       {"from": [x + GAP - 64, wide[0] - 32], "to": [x + GAP - 64, wide[1] + 32], "special": 106, "tag": "entry"}],
             "route": [[x, 128], [x + GAP, 128]]}
@@ -147,7 +147,7 @@ class BuildTest(unittest.TestCase):
         info = json.loads(l["OPSEAMS"]); lines = lines_of(l); j = info["joins"][0]
         self.assertEqual(lines[j["switch_line"]][3:5], (115, 30000))
         self.assertEqual(j["switch_line"], j["exit_line"])
-        self.assertEqual(lines[j["entry_line"]][3:5], (107, 30002))
+        self.assertEqual(lines[j["entry_line"]][3:5], (106, 30002))  # entry threshold re-opens: two-way join, no seal-behind soft-lock
         self.assertEqual([lines[e["merged_line"]][3] for e in info["exits"]], [11])
         self.assertEqual([lines[t["line"]][3:5] for t in j["trips"] if t["tag"] == 30001], [(106, 30001)] * 3)  # cut in three by the lamp
 
@@ -168,10 +168,20 @@ class BuildTest(unittest.TestCase):
         """two maps with nothing but one door between them"""
         p = plan((0, 0)); p["maps"][1]["at"] = [576, 0]
         p["joins"][0].update(rooms=[{"id": "door", "door": "outer", "rect": [512, 96, 576, 160], "floor": 0}], trips=[], route=[[512, 128], [576, 128]])
-        p["joins"][0]["to"]["shuts"] = "outer"
+        p["joins"][0]["to"]["opens"] = "outer"
         op, _, l = self.run_build(p, self.source((0, 0)))
         self.assertEqual(op.log["joins"][0]["length"], 64)
-        self.assertEqual(lines_of(l)[json.loads(l["OPSEAMS"])["joins"][0]["entry_line"]][3:5], (107, 30000))
+        self.assertEqual(lines_of(l)[json.loads(l["OPSEAMS"])["joins"][0]["entry_line"]][3:5], (106, 30000))
+
+    def test_join_never_shuts_behind_player(self):
+        """soft-lock regression: no close-stay (107) action on any join tag, and a plan asking for one is refused"""
+        _, _, l = self.run_build(plan(), self.source())
+        info = json.loads(l["OPSEAMS"]); lines = lines_of(l)
+        tags = {t for j in info["joins"] for t in j["tags"].values()}
+        self.assertEqual([li for li in lines if li[4] in tags and li[3] == 107], [])
+        p = plan(); p["joins"][0]["trips"][0]["special"] = 107
+        with self.assertRaises(bo.PlanError):
+            bo.build(p, bo.Wad(self.source()))
 
     def test_way_through_part_of_a_wall(self):
         """a doorway narrower than the map wall it opens"""
@@ -191,7 +201,7 @@ class BuildTest(unittest.TestCase):
     def close_plan(self, **join_over):
         """door to door, with the whole east wall lifting: the walls beside the switch go up with it"""
         p = plan((0, 0)); p["maps"][1]["at"] = [576, 0]; j = p["joins"][0]
-        j["from"]["with"] = [5, 7]; j["to"]["shuts"] = "outer"
+        j["from"]["with"] = [5, 7]; j["to"]["opens"] = "outer"
         j.update(rooms=[{"id": "door", "door": "outer", "poly": [[512, 0], [512, 256], [576, 160], [576, 96]], "floor": 0}], trips=[], route=[[512, 128], [576, 128]])
         j.update(join_over)
         return p

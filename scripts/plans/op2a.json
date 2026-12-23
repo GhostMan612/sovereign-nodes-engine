@@ -7,7 +7,7 @@
   {"name": "E1M7", "turn": 180, "at": [-1792, 2944], "raise": -24, "tag_base": 1000}
  ],
  "styles": {
-  "default": {"light": 160, "wall": "TEKWALL1", "floor_flat": "FLOOR5_1", "ceiling_flat": "CEIL5_1", "riser": "STEP6", "track": "DOORTRAK", "door_face": "DOOR3", "door_floor": "FLAT20", "door_ceiling": "FLAT20"}
+  "default": {"light": 128, "wall": "TEKWALL1", "floor_flat": "FLOOR5_1", "ceiling_flat": "CEIL5_1", "riser": "STEP6", "track": "DOORTRAK", "door_face": "DOOR3", "door_floor": "FLAT20", "door_ceiling": "FLAT20"}
  },
  "joins": [
   {
@@ -16,12 +16,12 @@
    "from": {"map": "E1M6", "line": 627, "door": 1338},
    "to": {"map": "E1M7", "line": 336},
    "rooms": [
-    {"id": "outer", "door": "outer", "rect": [-2048, 2112, -1976, 2128], "floor": -24, "light": 255, "door_face": "SHAWN2"},
+    {"id": "outer", "door": "outer", "rect": [-2048, 2112, -1976, 2128], "floor": -24, "light": 208, "door_face": "SHAWN2"},
     {"id": "room", "rect": [-2080, 2128, -1888, 2304], "floor": -24, "ceiling": 72, "base": -24},
-    {"id": "lamp", "inside": "room", "rect": [-2016, 2176, -1952, 2240], "floor": -24, "ceiling": 80, "wall": "SHAWN2", "ceiling_flat": "TLITE6_5", "light": 224},
-    {"id": "west", "rect": [-2112, 2152, -2080, 2280], "floor": 16, "ceiling": 72, "wall": "SHAWN2", "riser": "COMPUTE2", "floor_flat": "CONS1_5", "light": 192},
-    {"id": "east", "rect": [-1888, 2152, -1856, 2280], "floor": 16, "ceiling": 72, "wall": "SHAWN2", "riser": "COMPUTE2", "floor_flat": "CONS1_5", "light": 192},
-    {"id": "frame", "rect": [-2016, 2304, -1952, 2320], "floor": -24, "ceiling": 48, "wall": "LITE4", "head": "TEKWALL1", "floor_flat": "FLAT5_4", "ceiling_flat": "CEIL3_5", "light": 224},
+    {"id": "lamp", "inside": "room", "rect": [-2016, 2176, -1952, 2240], "floor": -24, "ceiling": 80, "wall": "SHAWN2", "ceiling_flat": "TLITE6_5", "light": 176},
+    {"id": "west", "rect": [-2112, 2152, -2080, 2280], "floor": 16, "ceiling": 72, "wall": "SHAWN2", "riser": "COMPUTE2", "floor_flat": "CONS1_5", "light": 160},
+    {"id": "east", "rect": [-1888, 2152, -1856, 2280], "floor": 16, "ceiling": 72, "wall": "SHAWN2", "riser": "COMPUTE2", "floor_flat": "CONS1_5", "light": 160},
+    {"id": "frame", "rect": [-2016, 2304, -1952, 2320], "floor": -24, "ceiling": 48, "wall": "LITE4", "head": "TEKWALL1", "floor_flat": "FLAT5_4", "ceiling_flat": "CEIL3_5", "light": 176},
     {"id": "entry", "door": "entry", "rect": [-2016, 2320, -1952, 2336], "floor": -24}
    ],
    "faces": [
@@ -31,12 +31,15 @@
     {"room": "room", "from": [-1952, 2304], "to": [-1888, 2304], "x": 24}
    ],
    "trips": [
-    {"from": [-2080, 2160], "to": [-1888, 2160], "special": 107, "tag": "outer", "does": "shut the wall behind the player"},
+    {"from": [-2080, 2160], "to": [-1888, 2160], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
     {"from": [-2080, 2168], "to": [-1888, 2168], "special": 106, "tag": "entry", "does": "open the door into E1M7"}
    ],
    "things": [
     {"type": 2011, "at": [-2060, 2216]},
-    {"type": 2008, "at": [-1908, 2216]}
+    {"type": 2008, "at": [-1908, 2216]},
+    {"type": 3004, "at": [-2040, 2168], "angle": 270, "flags": 15},
+    {"type": 3001, "at": [-1928, 2168], "angle": 270, "flags": 14},
+    {"type": 2015, "at": [-2048, 2272]}
    ],
    "route": [[-2012, 2112], [-2012, 2208], [-1984, 2208], [-1984, 2336]]
   }
