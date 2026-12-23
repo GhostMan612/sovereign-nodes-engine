@@ -188,6 +188,45 @@ class BuildTest(unittest.TestCase):
         o = next(o for o in json.loads(l["OPSEAMS"])["joins"][0]["opened"] if o["line"] == 4)
         self.assertEqual(len(o["pieces"]), 2)
 
+    def close_plan(self, **join_over):
+        """door to door, with the whole east wall lifting: the walls beside the switch go up with it"""
+        p = plan((0, 0)); p["maps"][1]["at"] = [576, 0]; j = p["joins"][0]
+        j["from"]["with"] = [5, 7]; j["to"]["shuts"] = "outer"
+        j.update(rooms=[{"id": "door", "door": "outer", "poly": [[512, 0], [512, 256], [576, 160], [576, 96]], "floor": 0}], trips=[], route=[[512, 128], [576, 128]])
+        j.update(join_over)
+        return p
+
+    def test_walls_beside_the_switch_lift_with_it(self):
+        _, _, l = self.run_build(self.close_plan(), self.source((0, 0)))
+        lines, s = lines_of(l), list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"]))
+        self.assertEqual([lines[i][3:5] for i in (5, 6, 7)], [(0, 0), (115, 30000), (0, 0)])
+        self.assertEqual({rooms_of(l)[s[lines[i][6]][5]][6] for i in (5, 6, 7)}, {30000})   # one door behind all three
+
+    def test_walls_that_cannot_lift_together_are_refused(self):
+        p = self.close_plan(); p["joins"][0]["from"]["with"] = [5, 3]
+        self.refused(p, self.source((0, 0)), "must join up with it")
+        p = self.close_plan(); p["joins"][0]["from"]["with"] = [5, 4]; p["exits_kept"] += [{"map": "E1M1", "line": 4}, {"map": "E1M2", "line": 4}]
+        self.refused(p, self.source((0, 0), extra_exit=51), "does something of its own")
+
+    def test_picture_rides_up_with_the_door(self):
+        """the wall looks the same while the door is shut, and its picture goes up with the door"""
+        seen = []
+        for ride in (False, True):
+            _, _, l = self.run_build(self.close_plan(pictures_ride=ride), self.source((0, 0)))
+            q = lines_of(l)[6]; s = list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"])); rooms = rooms_of(l)
+            front, behind = rooms[s[q[5]][5]], rooms[s[q[6]][5]]
+            hangs = bool(q[2] & 8); self.assertEqual(hangs, not ride)
+            # top edge of the picture: hung from the room's ceiling, or standing on the bottom of the door
+            seen.append(((front[1] if hangs else behind[1] + 128) + s[q[5]][1]) % 128)
+        self.assertEqual(seen[0], seen[1])
+
+    def test_a_point_inside_a_bent_room(self):
+        for pts in ([(0, 0), (64, 0), (64, 64), (0, 64)], [(0, 0), (512, 0), (512, 16), (16, 16), (16, 512), (0, 512)],
+                    [(800, -6800), (752, -6832), (720, -6832), (672, -6800), (704, -6848), (768, -6848)]):
+            for q in (pts, pts[::-1]):
+                if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, q[1:] + q[:1])) < 0:       # rooms run clockwise, as the builder keeps them
+                    self.assertTrue(bo.in_poly(bo.spot(q), q), q)
+
     # ---- maps turned, raised, reshaped
     def test_every_turn(self):
         for turn, at, wall, y in ((0, [1024, 0], 1, (96, 160)), (90, [1280, 0], 3, (0, 256)), (180, [1536, 320], 5, (64, 160)), (270, [1024, 256], 9, (0, 256))):
@@ -225,6 +264,23 @@ class BuildTest(unittest.TestCase):
     def test_only_first_map_keeps_starts(self):
         _, r, _ = self.run_build(plan((0, 0, 0)), self.source((0, 0, 0)))
         self.assertEqual(r["starts"]["count_by_type"][1], 1)
+
+    def test_wide_number_blocks(self):
+        """a map that uses numbers above 999 gets a wider block; blocks may not run into each other"""
+        src = self.source((0, 40), inner_special=88, inner_tag=1044, room_tag=1044); p = plan()
+        self.refused(p, src, "set tag_width")
+        for m in p["maps"]: m["tag_width"] = 2000
+        self.refused(p, src, "overlaps the one of E1M1")
+        p["maps"][1]["tag_base"] = 2000
+        _, r, l = self.run_build(p, src)
+        self.assertEqual([s[6] for s in rooms_of(l)][:4], [0, 1044, 0, 3044])
+        self.assertEqual(r["numbers"]["shared"], {})
+        p["maps"][1]["tag_base"] = 28500
+        self.refused(p, src, "runs into the tags of the joins")
+
+    def test_facts_lump_can_have_its_own_name(self):
+        _, _, l = self.run_build(plan(info_lump="OPSEAM2"), self.source())
+        self.assertNotIn("OPSEAMS", l); self.assertEqual(json.loads(l["OPSEAM2"])["map"], "E9M1")
 
     # ---- wall pictures
     def faces_of(self, l, texture, lo):

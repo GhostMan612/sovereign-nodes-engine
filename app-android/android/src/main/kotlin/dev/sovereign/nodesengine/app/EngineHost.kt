@@ -49,6 +49,7 @@ import dev.sovereign.nodesengine.game.SeamHostMode
 import dev.sovereign.nodesengine.game.SeamHostPrepareResult
 import dev.sovereign.nodesengine.game.SeamHostSession
 import dev.sovereign.nodesengine.game.Op1MergedHost
+import dev.sovereign.nodesengine.game.MergedOperationHost
 import dev.sovereign.nodesengine.math.Angles
 import dev.sovereign.nodesengine.game.SeamPhase
 import dev.sovereign.nodesengine.game.SeamReadoutScroll
@@ -222,6 +223,7 @@ class EngineHost(
     private fun resetOp1MergedHost() {
         op1Tracker.reset()
         op1SnapshotVault.clear()
+        mergedTracker = null
     }
 
     /** Validated OPSEAMS registration of the installed pack's
@@ -267,6 +269,79 @@ class EngineHost(
             simulator.map, spec, enteredOrigins)
         return true
     }
+    /** Merged Op2 lumps (E9M2/E9M3): validated OPSEAM2/OPSEAM3
+     *  registrations parsed once per pack install, plus the
+     *  active lump's first-entry tracker. Null spec = lump not
+     *  registered in this pack: it plays as a plain single map
+     *  and campaign boundaries enter the single origins. */
+    private var mergedSpecs: Map<String, MergedOperationHost.Spec?> =
+        emptyMap()
+    private var mergedSpecsParsedFor: WadFile? = null
+    private var mergedTracker: MergedOperationHost.Tracker? = null
+
+    private fun mergedSpec(
+        definition: MergedOperationHost.Definition,
+    ): MergedOperationHost.Spec? {
+        val currentWad = wad ?: return null
+        if (mergedSpecsParsedFor !== currentWad) {
+            mergedSpecsParsedFor = currentWad
+            mergedSpecs = MergedOperationHost.definitions.associate {
+                it.mapName to currentWad.lump(it.infoLump)?.data
+                    ?.let { bytes ->
+                        MergedOperationHost.parseFacts(bytes, it)
+                    }
+            }
+        }
+        return mergedSpecs[definition.mapName]
+    }
+
+    /** Registered merged lump for [mapName] (E9M2/E9M3), or null. */
+    private fun mergedDefinitionForMap(
+        mapName: String,
+    ): MergedOperationHost.Definition? =
+        MergedOperationHost.definitionForMap(mapName)
+            ?.takeIf { mergedSpec(it) != null }
+
+    /** Registered merged lump starting at origin [mapName]
+     *  (E1M6 -> E9M2, E2M1 -> E9M3), or null. */
+    private fun mergedDefinitionForFirstOrigin(
+        mapName: String,
+    ): MergedOperationHost.Definition? =
+        MergedOperationHost.definitionForFirstOrigin(mapName)
+            ?.takeIf { mergedSpec(it) != null }
+
+    /** First origin whose music plays through a merged lump
+     *  (E9M1 -> E1M1, E9M2 -> E1M6, E9M3 -> E2M1), or null when
+     *  [mapName] is not a registered merged lump. */
+    private fun mergedMusicOrigin(mapName: String): String? = when {
+        isOp1MergedMap(mapName) -> Op1MergedHost.origins.first()
+        else -> mergedDefinitionForMap(mapName)?.origins?.first()
+    }
+
+    /**
+     * Bind a running merged Op2 lump as the active cluster and
+     * attach its automap masking; campaign position must be the
+     * lump's first origin ([GameShell.beginCluster] refuses
+     * anything else and the lump then plays unbound).
+     * [enteredOrigins] seeds tracker + automap reveal.
+     */
+    private fun bindMergedMap(
+        simulator: Simulator,
+        definition: MergedOperationHost.Definition,
+        enteredOrigins: Collection<String> = emptyList(),
+    ): Boolean {
+        val spec = mergedSpec(definition) ?: return false
+        if (!shell.beginCluster(definition.origins, definition.mapName)) {
+            return false
+        }
+        mergedTracker = MergedOperationHost.Tracker(definition).also {
+            it.markEntered(*enteredOrigins.toTypedArray())
+        }
+        automap.stitch = MergedOperationHost.automapBinding(
+            simulator.map, spec, enteredOrigins)
+        return true
+    }
+
     private var lastRegistries: EngineRegistries? = null
     /** ArenaPad trials by padId (Round3 production caller). Owned
      *  here, not by registries: registries rebuild per map, trial
@@ -705,7 +780,27 @@ class EngineHost(
         // entered origins up to the player's origin, same
         // no-key-clear-on-load rule as the session path above.
         var mergedBound = false
-        if (clusterSession == null && isOp1MergedMap(save.mapName)) {
+        // Mid-merged-lump save (E9M2/E9M3 in the pack directory):
+        // same rebind + seed-entered rule as E9M1 below.
+        val mergedSaveDef = if (clusterSession == null) {
+            mergedDefinitionForMap(save.mapName)
+        } else {
+            null
+        }
+        if (mergedSaveDef != null) {
+            val here = mergedSaveDef.originForSector(
+                candidate.simulator.playerSector)
+            val entered = if (here != null) {
+                mergedSaveDef.origins.take(
+                    mergedSaveDef.origins.indexOf(here) + 1)
+            } else {
+                emptyList()
+            }
+            mergedBound = bindMergedMap(
+                candidate.simulator, mergedSaveDef, entered)
+        }
+        if (!mergedBound && clusterSession == null &&
+            isOp1MergedMap(save.mapName)) {
             val here = Op1MergedHost.originForSector(
                 candidate.simulator.playerSector)
             val entered = if (here != null) {
@@ -854,11 +949,7 @@ class EngineHost(
                     // commitSimulator); MUSINFO return-to-default
                     // must land on the same existing lump.
                     defaultMusicLump = MusicCatalog.lumpForMap(
-                        if (isOp1MergedMap(map.name)) {
-                            Op1MergedHost.origins.first()
-                        } else {
-                            mapName
-                        }),
+                        mergedMusicOrigin(map.name) ?: mapName),
                     musicLumpExists = { name -> currentWad.has(name) },
                     genealogyState = genealogyState,
                     // DirectorZones production path: brutal-but-fair
@@ -884,11 +975,7 @@ class EngineHost(
                 // M5/M7: map music from catalog; MUSINFO changers
                 // (14100+) switch after the documented 30-tic delay.
                 val defaultLump = MusicCatalog.lumpForMap(
-                    if (isOp1MergedMap(map.name)) {
-                        Op1MergedHost.origins.first()
-                    } else {
-                        mapName
-                    })
+                    mergedMusicOrigin(map.name) ?: mapName)
                 val musInfo = (MusInfo.fromWad(currentWad) as? MusInfoResult.Ok)?.info
                 BuiltMap(simulator, regs, MusicChanger(
                     musInfo, mapName, defaultLump, simulator.musicChangersBySector,
@@ -1099,6 +1186,39 @@ class EngineHost(
      *  previous). Music is not changed here: one track (E1M1's)
      *  plays through the whole merged lump. */
     private fun applyOp1MergedSector(simulator: Simulator) {
+        // Merged Op2 lump: same first-entry duties by its own
+        // sector ranges (key-clear + checkpoint + automap
+        // reveal once per origin; join sectors keep origin).
+        // Map-name check too: stitch clusters share these origin
+        // lists, and their duties belong to the seam host.
+        val mergedDef = MergedOperationHost.definitionForOrigins(
+            shell.activeClusterOrigins)?.takeIf {
+            simulator.map.name.equals(it.mapName, ignoreCase = true)
+        }
+        if (mergedDef != null) {
+            val tracker = mergedTracker?.takeIf {
+                it.definition == mergedDef
+            } ?: return
+            val event = tracker.onSector(simulator.playerSector)
+                ?: return
+            if (event.keyClear) {
+                simulator.keysHeld.clear()
+                simulator.keyKindsHeld.clear()
+            }
+            automap.stitch?.state?.let { mask ->
+                mask.enterOrigin(event.origin)
+                val joins = mergedSpec(mergedDef)?.joins.orEmpty()
+                for (join in joins.take(
+                    mergedDef.origins.indexOf(event.origin))) {
+                    mask.seamsApproached += join.seamId
+                }
+            }
+            if (event.checkpoint) {
+                seamCheckpointOrigin = event.origin
+                status = "Seam checkpoint: ${event.origin}"
+            }
+            return
+        }
         if (!Op1MergedHost.isMergedCluster(shell.activeClusterOrigins)) return
         val event = op1Tracker.onSector(simulator.playerSector) ?: return
         if (event.keyClear) {
@@ -1143,14 +1263,11 @@ class EngineHost(
         automap.stitch = seamHostForLump(built.simulator.map.name)?.binding
         val currentWad = wad
         if (currentWad != null) {
-            // Merged Op1 lump: D_E9M1 does not exist; E1M1's
-            // track plays through the whole lump (host list 5).
+            // Merged lump: D_E9M1/D_E9M2/D_E9M3 do not exist;
+            // the first origin's track plays through the lump.
             val defaultLump = MusicCatalog.lumpForMap(
-                if (isOp1MergedMap(built.simulator.map.name)) {
-                    Op1MergedHost.origins.first()
-                } else {
-                    built.mapName
-                })
+                mergedMusicOrigin(built.simulator.map.name)
+                    ?: built.mapName)
             val catalog = musicCatalog
             if (catalog != null && audio?.deckRouter != null) {
                 audio?.startDeckMap(
@@ -1180,6 +1297,21 @@ class EngineHost(
      */
     fun startCampaignEntry(): Boolean {
         val seed = packManifest?.seed ?: 1
+        // Merged Op2 lump at this position (E1M6 -> E9M2,
+        // E2M1 -> E9M3) wins over the stitch cluster/single
+        // map when the pack carries it registered. Continuation
+        // positions are authoritative; a fresh entry still
+        // honours the manifest (E9M2/E9M3 never start a game).
+        val mergedDef = mergedDefinitionForFirstOrigin(
+            shell.position.mapLumpName())
+        if (mergedDef != null &&
+            shell.position.chapterIndex ==
+                mergedDef.entryChapterIndex &&
+            shell.position.mapIndex == mergedDef.entryMapIndex &&
+            startMap(mergedDef.mapName, seed)
+        ) {
+            return true
+        }
         val session = preparedClusterFor(shell.position)
         if (session != null &&
             SeamCaller.mayStitchEntry(
@@ -1217,6 +1349,20 @@ class EngineHost(
             applyOp1MergedSector(built.simulator)
             status = "Playing ${Op1MergedHost.MERGED_MAP_NAME} " +
                 "(merged E1M1-E1M5)"
+        }
+        // Merged Op2 lump (E9M2/E9M3 pack entry): bind at its
+        // first-origin campaign position (E1M6 / E2M1) so
+        // first-entry duties and final-origin exit advance
+        // activate; a direct start elsewhere plays unbound.
+        val mergedDef = mergedDefinitionForMap(mapName)
+        if (mergedDef != null &&
+            shell.position.chapterIndex ==
+                mergedDef.entryChapterIndex &&
+            shell.position.mapIndex == mergedDef.entryMapIndex &&
+            bindMergedMap(built.simulator, mergedDef)) {
+            applyOp1MergedSector(built.simulator)
+            status = "Playing ${mergedDef.mapName} (merged " +
+                mergedDef.origins.joinToString("-") + ")"
         }
         // A direct map start is not a seam entry: any pending
         // transit belongs to the previous boundary and is dropped
@@ -1326,7 +1472,17 @@ class EngineHost(
         val mergedMapReturn = mergedReturn == null &&
             cp.toMap == "E1M4" && op1SnapshotVault.hasSnapshot &&
             isOp1MergedMap(Op1MergedHost.MERGED_MAP_NAME)
-        val session = if (mergedMapReturn) {
+        // Boundary lands on a merged Op2 lump's first origin
+        // (E1M5 exit -> E1M6/E9M2, E1M8 bridge -> E2M1/E9M3):
+        // enter the merged lump, not the stitch cluster or
+        // single map, when the pack carries it registered.
+        val mergedNextDef = if (mergedReturn == null &&
+            !mergedMapReturn) {
+            mergedDefinitionForFirstOrigin(cp.toMap)
+        } else {
+            null
+        }
+        val session = if (mergedMapReturn || mergedNextDef != null) {
             null
         } else {
             mergedReturn ?: preparedClusterFor(shell.position)
@@ -1341,10 +1497,10 @@ class EngineHost(
             )
         }
         val built = clusterBuilt ?: buildSimulator(
-            if (mergedMapReturn) {
-                Op1MergedHost.MERGED_MAP_NAME
-            } else {
-                cp.toMap
+            when {
+                mergedMapReturn -> Op1MergedHost.MERGED_MAP_NAME
+                mergedNextDef != null -> mergedNextDef.mapName
+                else -> cp.toMap
             },
             cp.seed.toInt(), shell.config, shell.position,
             cp.carryover, directorCarryIn = cp.directorCarryIn)
@@ -1366,6 +1522,8 @@ class EngineHost(
                     session.baked.spec.origins, session.baked.map.name)
             mergedMapReturn -> bindOp1MergedMap(
                 built.simulator, listOf("E1M1", "E1M2", "E1M3"))
+            mergedNextDef != null -> bindMergedMap(
+                built.simulator, mergedNextDef)
             else -> false
         }
         if (bound) {
@@ -1428,6 +1586,10 @@ class EngineHost(
                             "(seam host-driven fallback)"
                     }
                 logSeamStatus("seam-enter-next")
+            } else if (mergedNextDef != null) {
+                applyOp1MergedSector(built.simulator)
+                status = "Playing ${mergedNextDef.mapName} (merged " +
+                    mergedNextDef.origins.joinToString("-") + ")"
             } else {
                 status = "Playing ${Op1MergedHost.MERGED_MAP_NAME} " +
                     "(merged E1M1-E1M5, secret return)"

@@ -232,10 +232,15 @@ class Operation:
             vb, sb, cb = len(self.verts), len(self.sides), len(self.sectors)
             self.line_base.append(len(self.lines)); self.sector_base.append(cb)
             self.verts += [put(v) for v in m.verts]
-            base = spec["tag_base"]
+            base, width = spec["tag_base"], spec.get("tag_width", 1000)
             mt = lambda t: 0 if t == 0 else t + base
-            if max([s[6] for s in m.sectors] + [l[4] for l in m.lines] + [0]) >= 1000:
-                raise PlanError("%s: the tag blocks are 1000 wide and this map needs more" % m.name)
+            if max([s[6] for s in m.sectors] + [l[4] for l in m.lines] + [0]) >= width:
+                raise PlanError("%s: its tag block is %d wide and this map needs more: set tag_width" % (m.name, width))
+            for other in self.plan["maps"][:k]:
+                if base < other["tag_base"] + other.get("tag_width", 1000) and other["tag_base"] < base + width:
+                    raise PlanError("%s: its tag block overlaps the one of %s" % (m.name, other["name"]))
+            if base + width > self.plan["seam_tag_base"]:
+                raise PlanError("%s: its tag block runs into the tags of the joins" % m.name)
             for l in m.lines:
                 self.lines.append([l[0] + vb, l[1] + vb, l[2], l[3], mt(l[4]), l[5] + sb, NONE if l[6] == NONE else l[6] + sb])
             self.sides += [s[:5] + [s[5] + cb] for s in m.sides]
@@ -378,7 +383,9 @@ class Join:
         op.lines[sw][3], op.lines[sw][4] = sp["from"].get("special", S_OPEN), self.tag("outer")
         if op.lines[sw][0:2] and sw != door and op.lines[sw][3] == S_OPEN and op.lines[sw][6] != NONE:
             raise PlanError("%s: the switch must be a wall" % self.name)
-        opens = {door: "door", ent: "door"}
+        self.beside = [op.line_base[self.ka] + i for i in sp["from"].get("with", [])]
+        self.check_beside(door)
+        opens = {door: "door", ent: "door", **{li: "door" for li in self.beside}}
         op.lines[ent][3], op.lines[ent][4] = W_CLOSE, self.tag(sp["to"].get("shuts", "entry"))
         for o in sp.get("opens", []):
             opens[op.line_base[op.index(o["map"])] + o["line"]] = "mouth"
@@ -393,12 +400,35 @@ class Join:
         op.log["joins"].append({"name": self.name, "about": sp.get("about", ""), "length": round(n), "run_seconds": round(n / RUN, 1),
                                 "floor_from": op.sectors[op.sides[op.lines[door][5]][5]][0], "floor_to": op.sectors[op.sides[op.lines[ent][5]][5]][0], "tags": self.tags})
 
+    def check_beside(self, door):
+        """the walls named in `with` lift as one door with the exit wall: they have to be plain walls in one row with it"""
+        op = self.op; row = [door] + self.beside
+        for li in self.beside:
+            l = op.lines[li]
+            if l[3] or l[4]:
+                raise PlanError("%s: line %d lifts with the exit wall but does something of its own" % (self.name, li - op.line_base[self.ka]))
+        seen, todo = {door}, [door]
+        while todo:
+            ends = set(op.lines[todo.pop()][:2])
+            for li in row:
+                if li not in seen and ends & set(op.lines[li][:2]):
+                    seen.add(li); todo.append(li)
+        if len(seen) != len(row) or len({op.sides[op.lines[li][5]][5] for li in row}) != 1:
+            raise PlanError("%s: the walls that lift with the exit wall must join up with it, in one room" % self.name)
+        n = {}
+        for li in row:
+            for v in op.lines[li][:2]: n[v] = n.get(v, 0) + 1
+        ends = [op.verts[v] for v, c in n.items() if c == 1]
+        self.gap = math.dist(*ends) if len(ends) == 2 else 0    # how wide a gap they leave when they are up
+
     # ---- rooms to lines
     def edges(self, opens):
         op = self.op
         faces, trips = self.spec.get("faces", []), self.spec.get("trips", [])
         trips = [dict(t, **{"from": a, "to": b}) for t in trips for a, b in self.pieces(tuple(t["from"]), tuple(t["to"]))]
         pts = {p for r in self.rooms for p in r.pts} | {tuple(p) for f in faces + trips for p in (f["from"], f["to"])}
+        if self.beside:                                     # several walls lift as one, so the edge behind them is cut where they meet
+            pts |= {op.verts[v] for li in [self.exit_wall] + self.beside for v in op.lines[li][:2]}
         E = {}
         for r in self.rooms:
             for a, b in zip(r.pts, r.pts[1:] + r.pts[:1]):
@@ -536,6 +566,9 @@ class Join:
         if s > 0: extra.append(piece(a, p, s * 0))
         side = list(M); side[0] = int(M[0] + s)
         peg = LOWER_UNPEG if old[2] & LOWER_UNPEG and how == "door" else UPPER_UNPEG | (0 if how == "door" else LOWER_UNPEG)
+        if how == "door" and self.spec.get("pictures_ride") and peg == UPPER_UNPEG and r.door and ms[0] == r.floor and tex in op.tex:
+            peg, H = 0, op.tex[tex][1]                      # looks the same while shut, then goes up with the door
+            side[1] = (side[1] + ms[1] - ms[0] - H) % H
         side[2] = tex if (r.door or ms[1] > r.ceil) and not (ms[3] == "F_SKY1" and r.sky) else "-"
         side[3] = tex if ms[0] < r.floor else "-"
         side[4] = "-"; op.sides.append(side)
@@ -574,7 +607,8 @@ class Join:
             if l[6] == NONE or l[2] & IMPASS:
                 continue
             a, b = op.sides[l[5]][5], op.sides[l[6]][5]
-            if a == b or a not in node or b not in node or math.dist(op.verts[l[0]], op.verts[l[1]]) < 33:
+            wide = self.gap if li == self.exit_wall or li in self.beside else math.dist(op.verts[l[0]], op.verts[l[1]])
+            if a == b or a not in node or b not in node or wide < 33:
                 continue
             for u, v in ((a, b), (b, a)):
                 for fu in node[u][0]:
@@ -598,6 +632,15 @@ def in_poly(p, pts):
         if (a[1] < p[1]) != (b[1] < p[1]) and a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) > p[0]:
             c = not c
     return c
+
+
+def spot(pts):
+    """a point inside a room: its middle, or just behind its longest wall when the middle falls outside"""
+    x, y = sum(p[0] for p in pts) / len(pts) + .137, sum(p[1] for p in pts) / len(pts) + .211
+    if not in_poly((x, y), pts):
+        a, b = max(zip(pts, pts[1:] + pts[:1]), key=lambda e: math.dist(*e)); L = math.dist(a, b)
+        x, y = (a[0] + b[0]) / 2 + 3 * (b[1] - a[1]) / L, (a[1] + b[1]) / 2 - 3 * (b[0] - a[0]) / L
+    return x, y
 
 
 # ---------------------------------------------------------- checks on geometry
@@ -637,7 +680,7 @@ def check_apart(op, joins, margin=4.0):
     for name, r in rows.items():
         for j in joins:
             for q in j.rooms:
-                x, y = sum(p[0] for p in q.pts) / len(q.pts) + .137, sum(p[1] for p in q.pts) / len(q.pts) + .211
+                x, y = spot(q.pts)
                 if hit(r, x, y):
                     raise PlanError("%s: room %s sits inside %s" % (j.name, q.id, name))
         for k, m in enumerate(op.maps):
@@ -853,7 +896,7 @@ def build(plan, wad):
     lumps = [(plan["output_map"], b"")] + L
     if plan.get("umapinfo"):
         lumps.append(("UMAPINFO", "\n".join(plan["umapinfo"]).encode("ascii") + b"\n"))
-    lumps.append(("OPSEAMS", json.dumps(info, indent=1).encode("ascii")))
+    lumps.append((plan.get("info_lump", "OPSEAMS"), json.dumps(info, indent=1).encode("ascii")))
     op.log["info"] = info
     return lumps, op, joins, t
 
@@ -877,7 +920,7 @@ def describe(op, joins, exits):
     """What an engine host needs: which lines and sectors belong to which map."""
     maps = []
     for k, m in enumerate(op.maps):
-        maps.append({"map": m.name, "turn": 90 * op.turn[k], "raise": op.plan["maps"][k].get("raise", 0), "offset": list(op.off[k]), "box": list(op.box[k]), "tag_base": op.plan["maps"][k]["tag_base"],
+        maps.append({"map": m.name, "turn": 90 * op.turn[k], "raise": op.plan["maps"][k].get("raise", 0), "offset": list(op.off[k]), "box": list(op.box[k]), "tag_base": op.plan["maps"][k]["tag_base"], **({"tag_width": op.plan["maps"][k]["tag_width"]} if "tag_width" in op.plan["maps"][k] else {}),
                      "lines": [op.line_base[k], op.line_base[k] + len(m.lines)], "sectors": [op.sector_base[k], op.sector_base[k] + len(m.sectors)], "start": m.start,
                      "fixed_lines": [f["line"] for f in op.plan["maps"][k].get("fixes", [])], "moved_corners": (op.plan["maps"][k].get("scenery") or {}).get("move", [])})
     J = []

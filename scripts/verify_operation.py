@@ -91,7 +91,7 @@ def dist(p, a, b):
 
 
 def check(path, src, samples=60000):
-    out, lumps = load(path); info = json.loads(lumps["OPSEAMS"]); m = out[info["map"]]; S, _ = load(src)
+    out, lumps = load(path); info = json.loads(next(d for n, d in lumps.items() if n.startswith("OPSEAM"))); m = out[info["map"]]; S, _ = load(src)
     res = {}; rnd = random.Random(7); V = m["verts"]
     rows = Rows(m)
     # 1 lookups: random points, plus points hugging both sides of every line
@@ -220,7 +220,7 @@ def check(path, src, samples=60000):
         elif l[3] and l[3] not in TAGLESS: stray.append((i, l[3], 0, "needs a number and has none"))
         if l[3] in TELEPORT: table.setdefault(w, [set(), set(), 0, 0])[3] += 1
     shared = {t: sorted(map(str, w)) for t, w in users.items() if len(w) > 1}
-    outside = [(M["map"], t) for M in info["maps"] for t in table.get(M["map"], [set(), set()])[0] | table.get(M["map"], [set(), set()])[1] if not M["tag_base"] < t < M["tag_base"] + 1000]
+    outside = [(M["map"], t) for M in info["maps"] for t in table.get(M["map"], [set(), set()])[0] | table.get(M["map"], [set(), set()])[1] if not M["tag_base"] < t < M["tag_base"] + M.get("tag_width", 1000)]
     pads = {}
     for t in m["things"]:
         if t[3] == 14:
