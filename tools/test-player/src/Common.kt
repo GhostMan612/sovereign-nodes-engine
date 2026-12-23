@@ -1,0 +1,161 @@
+package testplayer
+
+import dev.sovereign.nodesengine.core.CompatLevel
+import dev.sovereign.nodesengine.core.EngineProfile
+import dev.sovereign.nodesengine.core.Id24Result
+import dev.sovereign.nodesengine.core.JsonParser
+import dev.sovereign.nodesengine.core.JsonValue
+import dev.sovereign.nodesengine.core.LinedefSpecial
+import dev.sovereign.nodesengine.core.ThingId
+import dev.sovereign.nodesengine.sim.Simulator
+import dev.sovereign.nodesengine.sim.TicCmd
+import dev.sovereign.nodesengine.tools.Walk
+import dev.sovereign.nodesengine.wad.MapData
+import dev.sovereign.nodesengine.wad.MapLoader
+import dev.sovereign.nodesengine.wad.MapResult
+import dev.sovereign.nodesengine.wad.Thing
+import dev.sovereign.nodesengine.wad.WadFile
+import dev.sovereign.nodesengine.wad.WadParser
+import dev.sovereign.nodesengine.wad.WadResult
+import java.io.File
+
+/** Something the caller has to put right. Shown as one line, without a stack trace. */
+class Stop(message: String) : Exception(message)
+
+/** WADs, maps and simulators, and the two engine internals the checks need. */
+object Common {
+    fun wad(paths: List<String>): WadFile = WadParser.merge(paths.map {
+        if (!File(it).isFile) throw Stop("no such WAD: $it")
+        when (val r = WadParser.parse(File(it).readBytes())) {
+            is WadResult.Ok -> r.wad
+            is WadResult.Err -> throw Stop("$it can't be read as a WAD: ${r.error}")
+        }
+    })
+
+    fun map(w: WadFile, name: String): MapData = when (val r = MapLoader.load(w, name)) {
+        is MapResult.Ok -> r.map
+        is MapResult.Err -> throw Stop("map $name can't be loaded from the WADs given: ${r.error}")
+    }
+
+    val registries by lazy { Walk.registries() }
+
+    private fun isMonster(type: Int) = registries.things[ThingId(type)]?.monster == true
+
+    fun noMonsters(m: MapData): MapData {
+        val things: List<Thing> = m.things.filter { !isMonster(it.type) }
+        return MapData(m.name, things, m.linedefs, m.sidedefs, m.vertexes, m.segs, m.subsectors, m.nodes,
+            m.sectors, m.rejectSize, m.blockmap, m.reject)
+    }
+
+    /** A new game on the map. Same random seed every time, so the same input gives the same game. */
+    fun sim(m: MapData, classic: Boolean = false, skill: Int = 4) = Simulator(
+        m, registries, 42, skill,
+        if (classic) EngineProfile.VANILLA_STRICT else EngineProfile.SOVEREIGN_EXTENDED,
+        compatLevel = if (classic) CompatLevel.BOOM else CompatLevel.ID24)
+
+    /** The engine keeps these two private. A rename there stops the tools here, with a line that says so. */
+    private val specials = Simulator::class.java.declaredFields.firstOrNull { it.name == "lineSpecials" }
+        ?.also { it.isAccessible = true }
+    private val activate = Simulator::class.java.declaredMethods.firstOrNull { it.name == "activate" && it.parameterCount == 3 }
+        ?.also { it.isAccessible = true }
+
+    /** What every line does right now. Lines that work once drop to 0 after use. */
+    fun lineSpecials(s: Simulator): IntArray = (specials ?: throw Stop(
+        "Simulator.lineSpecials is gone or renamed in this engine: fix src/Common.kt")).get(s) as IntArray
+
+    /** Works a line as if the player had, wherever the player stands. */
+    fun activate(s: Simulator, line: Int, def: LinedefSpecial) {
+        (activate ?: throw Stop("Simulator.activate(line, special, actor) is gone or changed in this engine: fix src/Common.kt"))
+            .invoke(s, line, def, null)
+    }
+}
+
+/** One original map inside a joined map. Sector and line ranges: first included, last not. */
+class Origin(
+    val name: String, val sector0: Int, val sector1: Int, val line0: Int,
+    private val offsetX: Int, private val offsetY: Int, val turn: Int, val raise: Int,
+) {
+    /** Where a point of the original map, in 1/65536 units, lies in the joined map. */
+    fun moved(x: Int, y: Int): Pair<Int, Int> = when (turn) {
+        90 -> (offsetX shl 16) - y to (offsetY shl 16) + x
+        180 -> (offsetX shl 16) - x to (offsetY shl 16) - y
+        270 -> (offsetX shl 16) + y to (offsetY shl 16) - x
+        else -> (offsetX shl 16) + x to (offsetY shl 16) + y
+    }
+}
+
+/** The rooms and numbers between two maps. */
+class Join(val name: String, val sector0: Int, val sector1: Int, val tags: Set<Int>, val rooms: Map<Int, String>) {
+    operator fun contains(sector: Int) = sector in sector0 until sector1
+}
+
+/** What build_operation.py wrote into a joined map: which part is which map. Null for an ordinary map. */
+class Facts(val lump: String, val maps: List<Origin>, val joins: List<Join>) {
+    fun mapOf(sector: Int) = maps.firstOrNull { sector in it.sector0 until it.sector1 }
+    fun joinOf(sector: Int) = joins.firstOrNull { sector in it }
+    val joinTags: Set<Int> = joins.flatMap { it.tags }.toSet()
+
+    companion object {
+        /** Lumps OPSEAMS, OPSEAM2, OPSEAM3 and so on. The one that names this map counts. */
+        fun of(w: WadFile, map: String): Facts? = w.lumps.filter { it.name.startsWith("OPSEAM") }.mapNotNull { lump ->
+            val root = (JsonParser.parse(lump.data) as? Id24Result.Ok)?.value as? JsonValue.Obj
+                ?: throw Stop("lump ${lump.name} is not readable JSON")
+            if (root.text("map") == map) read(lump.name, root) else null
+        }.lastOrNull()
+
+        private fun read(lump: String, root: JsonValue.Obj) = Facts(lump,
+            root.list("maps").map { v -> val m = v as JsonValue.Obj
+                val sectors = m.ints("sectors"); val offset = m.ints("offset")
+                Origin(m.text("map"), sectors[0], sectors[1], m.ints("lines")[0], offset[0], offset[1], m.int("turn"), m.int("raise")) },
+            root.list("joins").map { v -> val j = v as JsonValue.Obj; val sectors = j.ints("sectors")
+                Join(j.text("name"), sectors[0], sectors[1], j.numbers("tags").values.toSet(),
+                    j.numbers("rooms").entries.associate { it.value to it.key.substringBefore(".") }) })
+
+        private fun JsonValue.Obj.text(k: String) = (fields[k] as? JsonValue.Str)?.value ?: throw Stop("the facts lump has no text \"$k\"")
+        private fun JsonValue.Obj.list(k: String) = (fields[k] as? JsonValue.Arr)?.items ?: throw Stop("the facts lump has no list \"$k\"")
+        private fun JsonValue.Obj.int(k: String) = (fields[k] as? JsonValue.Num)?.value?.toInt() ?: throw Stop("the facts lump has no number \"$k\"")
+        private fun JsonValue.Obj.ints(k: String) = list(k).map { (it as JsonValue.Num).value.toInt() }
+        private fun JsonValue.Obj.numbers(k: String): Map<String, Int> = (fields[k] as? JsonValue.Obj)?.fields.orEmpty()
+            .mapNotNull { (n, v) -> (v as? JsonValue.Num)?.let { n to it.value.toInt() } }.toMap()
+    }
+}
+
+/** The input of a finished walk, one line a tic: forward, side, turn, buttons. */
+class Route(val header: String, val cmds: List<TicCmd>) {
+    fun save(f: File) = f.writeText((listOf(header) + cmds.map { "${it.forward} ${it.side} ${it.turn} ${it.buttons}" }).joinToString("\n") + "\n")
+
+    companion object {
+        fun header(map: String, lines: Int) = "# test-player route 1 map=$map lines=$lines"
+
+        fun load(f: File, map: String, lines: Int): Route {
+            if (!f.isFile) throw Stop("no route yet: run the walk for $map first (without monsters, without classic). Looked for $f")
+            val all = f.readLines(); val want = header(map, lines)
+            if (all.firstOrNull() != want) throw Stop("$f belongs to another map or an older build of it: run the walk for $map again")
+            return Route(want, all.drop(1).filter { it.isNotBlank() }.map { l -> val p = l.split(" ").map { it.toInt() }; TicCmd(p[0], p[1], p[2], p[3]) })
+        }
+    }
+}
+
+/** Plays a route again. Keys are cleared on entering each map of a joined map, as the app's host does. */
+class Replay(val sim: Simulator, private val facts: Facts?, val route: Route) {
+    var tic = 0
+    private var current = ""
+    private val seen = HashSet<String>()
+    val left get() = route.cmds.size - tic
+
+    fun next() {
+        Rules.protect(sim)
+        sim.tick(route.cmds[tic++])
+        val o = facts?.mapOf(sim.playerSector) ?: return
+        if (o.name != current) { current = o.name; if (seen.add(o.name)) Rules.clearKeys(sim) }
+    }
+
+    /** The same point of the same route, on another copy of the game. */
+    fun on(other: Simulator) = Replay(other, facts, route).also { it.tic = tic; it.current = current; it.seen.addAll(seen) }
+}
+
+object Rules {
+    /** The test player can't be hurt. It shows that the way is open, not how hard it is. */
+    fun protect(s: Simulator) { s.powerupTics["invulnerability"] = 99999; s.powerupTics["radsuit"] = 99999 }
+    fun clearKeys(s: Simulator) { s.keysHeld.clear(); s.keyKindsHeld.clear() }
+}

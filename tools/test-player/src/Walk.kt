@@ -1,0 +1,53 @@
+package testplayer
+
+import dev.sovereign.nodesengine.sim.Simulator
+import java.io.File
+import kotlin.math.hypot
+
+/** Plays the map from its start to its exit. True when the exit was reached, through every map of a joined map. */
+fun walk(ask: Ask): Boolean {
+    val w = Common.wad(ask.wads); val raw = Common.map(w, ask.map); val facts = Facts.of(w, ask.map)
+    val monsters = ask.has("monsters"); val classic = ask.has("classic"); val keepKeys = ask.has("keepkeys")
+    val map = if (monsters) raw else Common.noMonsters(raw)
+    val sim = Common.sim(map, classic)
+    val kind = listOfNotNull("walk", "monsters".takeIf { monsters }, "classic".takeIf { classic }, "keepkeys".takeIf { keepKeys }).joinToString("-")
+    val logFile = File(ask.out, "$kind.txt")
+    val ok = logFile.printWriter().use { log ->
+        fun both(s: String) { log.println(s); println(s) }
+        // the switches that open the way into the next map come first; secret exits are left alone
+        val onward = map.linedefs.indices.filter { map.linedefs[it].special == 115 && map.linedefs[it].tag in facts?.joinTags.orEmpty() }.toSet()
+        val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }.toSet()
+        val bot = Bot(sim, map, secretExits, onward, log::println, ask.has("verbose"))
+
+        var current = ""; val entered = LinkedHashMap<String, Int>(); val early = ArrayList<String>(); var event = 0; var cleared = 0
+        fun mapAt(x: Int, y: Int) = facts?.mapOf(sim.sectorIndexAt(x, y))?.name
+        bot.onTic = {
+            val here = facts?.mapOf(sim.playerSector)?.name
+            if (here != null && here != current) {
+                current = here
+                log.println("== tic ${bot.cmds.size}: ${if (here in entered) "back in" else "entered"} $here with keys ${sim.keysHeld}")
+                if (here !in entered) { entered[here] = bot.cmds.size; if (!keepKeys) Rules.clearKeys(sim) }
+            }
+            while (event < sim.events.size) {
+                val e = sim.events[event++]
+                if (e is Simulator.Event.MonsterWoke) sim.things.first { it.id == e.thingId }.let { t ->
+                    val home = mapAt(t.xRaw, t.yRaw); if (home != null && home !in entered) early += "tic ${bot.cmds.size}: ${t.definition?.name} in $home" }
+            }
+            // stands in for a player who shoots: clears what stands in the way, nothing further off
+            if (monsters) for (t in sim.things.toList()) if (t.isMonster && t.alive &&
+                hypot((t.xRaw - sim.xRaw) / 65536.0, (t.yRaw - sim.yRaw) / 65536.0) < 110 && mapAt(t.xRaw, t.yRaw).let { it == null || it == current }
+            ) { sim.damageThing(t, 10000, -2); cleared++ }
+        }
+
+        val done = bot.play(ask.number("maxtics") ?: 200000); val all = facts == null || facts.maps.all { it.name in entered }
+        both("${if (done && all) "FINISHED" else "NOT FINISHED"} ${ask.map}: ${bot.cmds.size} tics, ${bot.cmds.size / 35} s of game time, " +
+            "at ${sim.xUnits.toInt()},${sim.yUnits.toInt()}, keys ${sim.keysHeld}")
+        if (facts != null) both("route: " + entered.entries.joinToString(" > ") { "${it.key} at ${it.value}" })
+        if (monsters) both("monsters: ${sim.totalMonsters}, cleared $cleared, woke before their map was entered: ${early.size}${early.take(5).joinToString("") { "\n  $it" }}")
+        if (!done) both("where it stopped, and what it still tried: see the end of $logFile")
+        if (done && all && !monsters && !classic && !keepKeys)
+            Route(Route.header(ask.map, map.linedefs.size), bot.cmds).save(File(ask.out, "route.txt"))
+        done && all
+    }
+    return ok
+}

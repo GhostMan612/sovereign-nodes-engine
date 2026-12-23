@@ -1,0 +1,136 @@
+# Test player for UltraDooM maps
+
+It plays a map from start to exit on its own, through the engine's real simulator, and it checks joined maps (several maps built into one by `scripts/build_operation.py`). It runs on any computer with Java. No screen, phone or Android build is needed.
+
+Nothing from any WAD is in this folder. You bring your own DOOM.WAD.
+
+## What each tool proves, and what it doesn't
+
+| Tool | It proves | It doesn't prove |
+|---|---|---|
+| `walk` | There is a way from the start to the exit that the engine lets a player walk, using the ordinary controls: keys, switches, doors, lifts, teleporters. In a joined map, that the way leads through every map | How hard the map is. **The test player can't be hurt**, and with `monsters` it clears whatever comes within 110 units of it. It also doesn't prove that a map is broken when it says NOT FINISHED: it may only have failed to find the way |
+| `switches` | In a joined map, every switch, door, lift and teleporter line does exactly what it did in its original map, and moves nothing in another map | Anything about a single map. It has nothing to compare one with, so it stops and says so |
+| `saves` | A save made in each room of each join, or every so many tics, loads and then runs exactly like the game it was saved from, for 30 seconds of the same input | The app's own save files and menus. It uses the engine's save code only |
+| `shots` | Nothing by itself. It takes pictures from the running game for you to look at | |
+| `view` | Which walls of a join have pictures that break at a corner (`check`). It also lets you stand in a plan, look around and change a join | Anything about play. It has its own small renderer |
+
+None of them tests the Android app: its touch controls, its sound, or what it does between maps.
+
+## What it needs
+
+- Linux, WSL or macOS with `bash` and `git` (git is how the output guard recognises a repository; without it the guard scans by hand and still refuses). Tested on Linux only.
+- Java 21 or newer.
+- A checkout of the engine's repo. Nothing in it is changed.
+- The Kotlin compiler jars. If you have run `./gradlew` once, you have them already.
+- For `view` only: Python 3 with `numpy` and `Pillow`.
+- About 3 GB of free memory for the first build.
+
+## Settings
+
+All of them are environment variables. A missing one stops the tool with a line that names it.
+
+| Name | What it is |
+|---|---|
+| `SNE_ROOT` | your checkout of sovereign-nodes-engine |
+| `DOOM_WAD` | your own DOOM.WAD |
+| `TEST_PLAYER_OUT` | folder for results. It has to lie outside every git repository, because pictures and walks come from your WAD |
+| `SNE_JAVA` | optional: which `java` to use |
+| `SNE_KOTLIN_LIB` | optional: folder with `kotlin-compiler-embeddable-*.jar` and the jars it needs |
+
+```bash
+export SNE_ROOT="$HOME/sovereign-nodes-engine"
+export DOOM_WAD="$HOME/wads/DOOM.WAD"
+export TEST_PLAYER_OUT="$HOME/test-player-out"
+```
+
+## Worked example: a single map
+
+```bash
+bash test-player.sh walk E2M3
+```
+
+Expected with DOOM.WAD at round 53 (`910aa16`), after about a minute of compiling the first time:
+
+```
+FINISHED E2M3: 1834 tics, 52 s of game time, at 1310,1632, keys [BLUE]
+```
+
+Then, if you like:
+
+```bash
+bash test-player.sh saves E2M3 every=350
+bash test-player.sh shots E2M3 1=start 900=halfway
+```
+
+## Worked example: an Operation map
+
+Build the map first, outside the repo, then walk it and check it:
+
+```bash
+mkdir -p "$TEST_PLAYER_OUT"
+python3 -I "$SNE_ROOT/scripts/build_operation.py" "$SNE_ROOT/scripts/plans/op1.json" "$DOOM_WAD" "$TEST_PLAYER_OUT/op1.wad"
+bash test-player.sh walk     E9M1 "$TEST_PLAYER_OUT/op1.wad"
+bash test-player.sh switches E9M1 "$TEST_PLAYER_OUT/op1.wad"
+bash test-player.sh saves    E9M1 "$TEST_PLAYER_OUT/op1.wad"
+bash test-player.sh shots    E9M1 "$TEST_PLAYER_OUT/op1.wad"
+bash test-player.sh view     op1.json "at 640 -420 135" "shot view.png ids" "check"
+```
+
+Run `walk` before `saves` and `shots`, because those two play the recorded walk again. Operation 2 works the same way with `op2a.json` and E9M2, and `op2b.json` and E9M3. It needs round 53 (`910aa16`) or newer: that round brought the plans, and the four engine fixes without which neither map can be finished.
+
+What they print at `910aa16`:
+
+| Map | Walk | Switches |
+|---|---|---|
+| E9M1 (Operation 1) | FINISHED, 34,763 tics | 218 the same, 0 not; 10 of 10 teleporter lines land right |
+| E9M2 (Operation 2, first map) | FINISHED, 16,679 tics | 115 the same, 0 not |
+| E9M3 (Operation 2, second map) | FINISHED, 35,636 tics | 204 the same, 0 not; 30 of 30 teleporter lines land right |
+
+Tics change when the engine's movement changes. FINISHED and the zeros should not.
+
+## Options
+
+- `walk`: `monsters` leaves them in. `classic` uses Classic mode. `keepkeys` keeps keys from map to map; without it they are cleared on entering each map of a joined map, as the app does. `verbose` writes more into the log. `maxtics=N` gives up after N tics.
+- `switches`: `classic`.
+- `saves`: `every=N` also saves every N tics along the way. A single map gets `every=350` by itself.
+- `shots`: with nothing named, three pictures for each join. `TIC=NAME` is what the player sees at that tic. `TIC:X,Y,ANGLE=NAME` puts the camera somewhere else.
+- `view`: every command is listed at the top of `viewer/mapcam.py`. It works on a copy of the plan in `$TEST_PLAYER_OUT/view`, so your repo stays as it is.
+
+Only a plain `walk`, without `monsters`, `classic` or `keepkeys`, records the route that `saves` and `shots` need.
+
+## Results
+
+Everything lands in `$TEST_PLAYER_OUT/MAP/`: `walk.txt` (every step it took, and why it stopped), `route.txt`, `switches.txt`, `saves.txt` and `shots/`. The compiled engine is in `$TEST_PLAYER_OUT/classes/`, one folder for each version of the sources. Delete it whenever you like.
+
+A tool ends with 0 when its check passed, 1 when it did not, and 2 when something was missing.
+
+## When a walk says NOT FINISHED
+
+1. Read the end of `walk.txt`. It names the last lines it tried, the doors nearby and the rooms that moved.
+2. Walk the original single map. If that stops at the same place, the join isn't the cause.
+3. Try it by hand before you call the map broken.
+
+Known ones in DOOM.WAD: E1M9, where it doesn't find the last switch, and E1M8, which has no exit line because it ends when its bosses die.
+
+## Do not
+
+- Do not commit a WAD, a built map, a route or a picture. They come from a WAD you own.
+- Do not point `TEST_PLAYER_OUT` into a repo. The script refuses that.
+- Do not read a FINISHED as "plays well". Someone still has to play it.
+- Do not add fixed paths. New settings go in as environment variables and stop with a clear line when they're missing.
+
+## If the engine changes
+
+The tools are compiled together with the engine's sources, so a renamed class shows up as a compile error. Two private things in `Simulator` are reached by name: `lineSpecials` and `activate`. If either is renamed, the tool stops and points to `src/Common.kt`.
+
+## What is in here
+
+| File | Does |
+|---|---|
+| `test-player.sh` | the one command, its settings and its checks |
+| `src/Bot.kt` | the player: plans on an 8-unit grid with the player's own size and step height, then steers with ordinary controls |
+| `src/Walk.kt`, `Switches.kt`, `Saves.kt`, `Shots.kt` | the four tools |
+| `src/Common.kt`, `Main.kt` | loading, the facts lump of joined maps, routes, options |
+| `viewer/mapcam.py` | the map viewer and join editor |
+
+All of it is original work. No other Doom engine, editor or node builder was read for it.
