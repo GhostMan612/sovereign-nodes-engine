@@ -66,18 +66,20 @@ Device walk UNTESTED.
   (D_E1M6 / D_E2M1), no per-origin change.
 - `Op2MergedHostTest` +6 tests.
 
-## Pending: four engine faults (separate patch)
+## Four engine faults (separate patch, integrated)
 
-NOT in this round: specials 16/76 timed doors shut for
-good (E1M6 red key room), teleporter lines fire from
-both sides (E2M1/E2M4), restarted crusher stays down
-(E2M2), multi-step stairs upside down (E2M4). Glenn
-approved attaching the tested engine-fixes patch
-(+6 tests); it was not in the handover resources at
-integration time, checked again before finishing.
-Until it lands neither merged map can be finished, and
-neither can E1M6/E2M1/E2M2/E2M4 as single maps. No
-engine code for these four was improvised here.
+Engine-fixes patch attached after builder/host landed
+(Glenn yes on record), applied clean, integrated at
+`7c0342c` with reviewer findings gated: specials 16/76
+close, wait 30 s, reopen to lowest-neighbor-ceiling-4,
+stay-open-on-player-block gated to 16/76 movers only
+(snapshot moverExtra bit), monsters inert on 16/76;
+teleporter lines front-side only; crusher restart
+keeps its top (Boom-gated, vanilla keeps stopped
+height); stairs skip already-moving sectors.
+`Operation2SpecialsTest` +6, SOURCE-LOG rows. Demo
+corpus traces may move on these paths — corpus stays
+0/8 parked, not re-baselined here.
 
 ## Verification
 
