@@ -29,9 +29,23 @@ SeamCorridor.planSeam gates):
          linedef census, or extents missing. Host-driven fallback
          until a real-pack census audit supplies them.
   RED    graft denied by rule: hard break (secret / secret-return /
-         skip / chapter / bridge / boss-exit / master branch),
+         chapter / bridge / boss-exit / master branch),
          Operation boundary, a failed geometry gate, seam score
          below the planner floor, or a cluster cap exceeded.
+  Skip seams (R49, Glenn 22 Dec 2026 lifted H-SKIP): the normal
+  exit of a verified secret host past its secret map
+  (E1M3->E1M4, E2M5->E2M6, MAP15->MAP16 in DOOM2/PLUTONIA/TNT)
+  is ordinary mainline progression, not a hard break. It buckets
+  exactly like a mainline seam -- same geometry gates, score
+  floor, cluster caps, Operation-boundary denial -- and may
+  cluster_join host and return map into one mainline cluster.
+  The secret leg and its return stay hard breaks (H-SECRET /
+  H-SECRET-RETURN, verbatim), the secret map stays a singleton
+  cluster, never co-resident, and the return arrival stays
+  virtual: secrecy is protected by those two breaks, not by
+  splitting the mainline. Only verified SECRET_LEGS hosts get a
+  skip seam; a nested secret host (MAP31) has none, its normal
+  exit is the secret-return. Kind stays "skip" for audit.
   YELLOW-AIRLOCK (R29) graft denied/deferred but a host-assisted
          void airlock is census-proven (airlock_proven): one
          chosen trigger assembly, non-secret front/entry sectors,
@@ -202,10 +216,11 @@ SECRET_LEGS = {
     "TNT": [(14, 30, 15), (30, 31, 15)],
 }
 
+# R49: "skip" is deliberately absent -- H-SKIP lifted (see
+# module docstring). Secret / secret-return stay hard.
 HARD_KIND_RULES = {
     "secret": "H-SECRET",
     "secret-return": "H-SECRET-RETURN",
-    "skip": "H-SKIP",
     "chapter": "H-CHAPTER",
     "bridge": "H-BRIDGE",
     "boss-exit": "H-BOSS-EXIT",
@@ -586,8 +601,13 @@ def build_seams(maps, chapter_route, ops, op_of):
             # host is itself a secret map (MAP31); its normal exit
             # is the secret-return below, not a skip.
             if host not in secret_indices(chapter, len(by_index)):
+                # R49: skip is mainline, but a skip crossing an
+                # Operation boundary still denies O-BOUNDARY and
+                # never cluster-joins across manifests.
                 add(by_index[host], by_index[ret], "skip",
-                    op_of[by_index[host]])
+                    op_of[by_index[host]],
+                    boundary=op_of[by_index[host]]
+                    != op_of[by_index[ret]])
             add(by_index[sec], by_index[ret], "secret-return",
                 op_of[by_index[sec]])
     # Finale chapter-exit seams not already present (finale followed
@@ -913,15 +933,24 @@ def compile_all(census_path=None):
         else:
             seam.bucket = "YELLOW"
 
-    # Candidate clusters: greedy route grouping inside each Operation,
-    # splitting on RED seams and on proven cap overflow.
+    # Candidate clusters: greedy grouping over the Operation's
+    # mainline sequence (route order minus secret-role maps),
+    # splitting on RED seams and on proven cap overflow. R49:
+    # secret maps are always singleton clusters, never
+    # co-resident; removing them from the sequence is what lets
+    # a lifted skip seam (host -> return) join the mainline
+    # cluster around the secret singleton. Adjacency with no
+    # seam at all splits fail-closed -- no join is invented.
+    # Order: mainline clusters in sequence order, then secret
+    # singletons in route order, then branch singletons.
     clusters_by_op = []
     for oi, route in enumerate(ops):
-        clusters = [[route[0]]]
-        for src, dst in zip(route, route[1:]):
-            seam = seams[(src, dst)]
+        mainline = [m for m in route if maps[m]["role"] != "secret"]
+        clusters = [[mainline[0]]] if mainline else []
+        for src, dst in zip(mainline, mainline[1:]):
+            seam = seams.get((src, dst))
             joined = clusters[-1] + [dst]
-            if seam.bucket == "RED":
+            if seam is None or seam.bucket == "RED":
                 clusters.append([dst])
                 continue
             lines = [maps[m]["linedefs"] for m in joined]
@@ -958,6 +987,10 @@ def compile_all(census_path=None):
                     continue
             seam.cluster_join = True
             clusters[-1] = joined
+        # Secret maps are always singleton clusters in their
+        # host op (never co-resident, R49 secret leg virtual).
+        clusters.extend([m] for m in route
+                        if maps[m]["role"] == "secret")
         # Branch maps are always singleton clusters in their host op.
         branches = [m["id"] for m in maps.values()
                     if m["index"] is None and op_of[m["id"]] == oi]
@@ -1514,7 +1547,8 @@ def cmd_check(args):
                                "null (bool is not a count); "
                                "fail closed" % (seam["id"], f, v))
             # R41 lane SIGIL: a hard break (secret / secret-
-            # return / skip / chapter / bridge / boss-exit /
+            # return / chapter / bridge / boss-exit /
+            # R49: skip is mainline, not a hard break;
             # master / unverified secret host, e.g. the
             # SIGIL E5M8>E5M9 leg no plan verifies) or an
             # Operation-boundary seam is never grafted, never

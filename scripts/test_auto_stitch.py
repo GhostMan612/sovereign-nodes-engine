@@ -73,16 +73,22 @@ class DefaultCensusTest(unittest.TestCase):
                                        "E3:E3M2"])
 
     def test_op1_op3_clusters_match_existing_units(self):
+        # R49 H-SKIP lifted: one 5-map mainline cluster +
+        # E1M9 secret singleton (never co-resident).
         self.assertEqual(self.clusters[0],
-                         [["E1:E1M1", "E1:E1M2", "E1:E1M3"],
-                          ["E1:E1M9"], ["E1:E1M4", "E1:E1M5"]])
+                         [["E1:E1M1", "E1:E1M2", "E1:E1M3",
+                           "E1:E1M4", "E1:E1M5"],
+                          ["E1:E1M9"]])
         self.assertEqual(self.clusters[1],
                          [["E1:E1M6", "E1:E1M7"], ["E1:E1M8"],
                           ["E2:E2M1", "E2:E2M2", "E2:E2M3", "E2:E2M4"]])
+        # R49: E2 skip joins host E2M5 to E2M6+E2M7 around
+        # the E2M9 singleton (secret singletons list after
+        # the mainline clusters).
         self.assertEqual(self.clusters[2],
-                         [["E2:E2M5"], ["E2:E2M9"],
-                          ["E2:E2M6", "E2:E2M7"], ["E2:E2M8"],
-                          ["E3:E3M1", "E3:E3M2"]])
+                         [["E2:E2M5", "E2:E2M6", "E2:E2M7"],
+                          ["E2:E2M8"],
+                          ["E3:E3M1", "E3:E3M2"], ["E2:E2M9"]])
 
     def test_default_buckets_zero_green_exact_counts(self):
         buckets = {b: sum(1 for s in self.seams.values()
@@ -90,9 +96,12 @@ class DefaultCensusTest(unittest.TestCase):
                    for b in ("GREEN", "YELLOW", "YELLOW-AIRLOCK",
                              "RED")}
         self.assertEqual(len(self.seams), 228)
-        self.assertEqual(buckets, {"GREEN": 0, "YELLOW": 115,
+        # R49: 5 skip seams RED/H-SKIP -> YELLOW mainline
+        # (built-in no-geometry compile; official census
+        # not re-measured, stands until real-pack audit).
+        self.assertEqual(buckets, {"GREEN": 0, "YELLOW": 120,
                                    "YELLOW-AIRLOCK": 0,
-                                   "RED": 113})
+                                   "RED": 108})
 
     def test_every_denied_seam_has_rule_and_reason(self):
         for seam in self.seams.values():
@@ -106,14 +115,12 @@ class DefaultCensusTest(unittest.TestCase):
         cases = [
             ("E1:E1M3", "E1:E1M9", "H-SECRET"),
             ("E1:E1M9", "E1:E1M4", "H-SECRET-RETURN"),
-            ("E1:E1M3", "E1:E1M4", "H-SKIP"),
             ("E1:E1M7", "E1:E1M8", "H-BOSS-EXIT"),
             ("E1:E1M8", "E2:E2M1", "H-BRIDGE"),
             ("DOOM2:MAP15", "DOOM2:MAP31", "H-SECRET"),
             ("DOOM2:MAP31", "DOOM2:MAP32", "H-SECRET"),
             ("DOOM2:MAP32", "DOOM2:MAP16", "H-SECRET-RETURN"),
             ("DOOM2:MAP31", "DOOM2:MAP16", "H-SECRET-RETURN"),
-            ("DOOM2:MAP15", "DOOM2:MAP16", "H-SKIP"),
             ("DOOM2:MAP02", "BRANCH:Attack", "H-MASTER"),
             ("BRANCH:Attack", "DOOM2:MAP03", "H-MASTER-RETURN"),
             ("E3:E3M8", "E3:E3M9", "A-SECRET-HOST-UNVERIFIED"),
@@ -610,13 +617,14 @@ class CensusAuditTest(unittest.TestCase):
                 self.compile_with(self.green_census(claimed))
 
     def test_red_decomposition_partitions_structural_mainline(self):
-        # R37: default census RED is exactly the 113
-        # structural seams; a synthetic sub-56 mainline seam
+        # R37/R49: default census RED is exactly the 108
+        # structural seams (113 pre-R49; 5 skip seams are
+        # mainline now); a synthetic sub-56 mainline seam
         # lands in mainline under its exact rule, and the
-        # classes partition RED (113 + 1, disjoint).
+        # classes partition RED (108 + 1, disjoint).
         docs, denial_doc = az.manifests()
         decomp = denial_doc["red_decomposition"]
-        self.assertEqual(decomp["structural"]["seams"], 113)
+        self.assertEqual(decomp["structural"]["seams"], 108)
         self.assertEqual(decomp["mainline"]["seams"], 0)
         self.assertEqual(decomp["mainline"]["rules"], [])
         path = census_file(self, self.green_census(
@@ -627,7 +635,7 @@ class CensusAuditTest(unittest.TestCase):
                 airlock_trigger_min_unit_max_headroom=52)))
         docs, denial_doc = az.manifests(path)
         decomp = denial_doc["red_decomposition"]
-        self.assertEqual(decomp["structural"]["seams"], 113)
+        self.assertEqual(decomp["structural"]["seams"], 108)
         self.assertEqual(decomp["mainline"]["seams"], 1)
         self.assertEqual(
             decomp["structural"]["seams"]
@@ -645,7 +653,7 @@ class CensusAuditTest(unittest.TestCase):
         for g in decomp["structural"]["rules"]:
             structural_ids.update(g["seams"])
         self.assertNotIn("SEAM:E1:E1M1>E1:E1M2", structural_ids)
-        self.assertEqual(len(structural_ids), 113)
+        self.assertEqual(len(structural_ids), 108)  # R49
 
     def test_unknown_grouping_value_fails_closed(self):
         geom = good_geometry(trigger_assembly_grouping="nearest")
@@ -687,8 +695,9 @@ class CensusAuditTest(unittest.TestCase):
         self.assertNotEqual(seam.bucket, "RED")
         self.assertNotIn("C-LINEDEF-CAP",
                          [d["rule"] for d in seam.denials])
-        self.assertIn(["E1:E1M1", "E1:E1M2", "E1:E1M3"],
-                      clusters[0])
+        # R49: the joined cluster is the 5-map mainline.
+        self.assertIn(["E1:E1M1", "E1:E1M2", "E1:E1M3",
+                       "E1:E1M4", "E1:E1M5"], clusters[0])
 
     def test_linedef_cap_splits_cluster_red(self):
         data = self.green_census()
@@ -701,7 +710,9 @@ class CensusAuditTest(unittest.TestCase):
                       if d["rule"] == "C-LINEDEF-CAP")
         self.assertEqual(denial["evidence"]["cluster_linedefs"], 70000)
         self.assertIn(["E1:E1M1"], clusters[0])
-        self.assertIn(["E1:E1M2", "E1:E1M3"], clusters[0])
+        # R49: remainder still joins over the lifted skip.
+        self.assertIn(["E1:E1M2", "E1:E1M3", "E1:E1M4",
+                       "E1:E1M5"], clusters[0])
 
     def test_shelf_span_splits_cluster_red(self):
         data = self.green_census()
@@ -856,7 +867,7 @@ class ManifestEmitTest(unittest.TestCase):
                 report = json.load(fh)
             grouped = sum(g["count"] for g in report["groups"])
             self.assertEqual(grouped, index["totals"]["denials"])
-            # R31 RED-by-rule grouping, default census: 113
+            # R31 RED-by-rule grouping, default census: 108 (R49)
             # structural RED, overlap explicit (29 boundary
             # seams, 21 sole-rule; 8 also carry a hard break).
             red = {g["rule"]: g for g in report["red_groups"]}
@@ -868,9 +879,9 @@ class ManifestEmitTest(unittest.TestCase):
             red_ids = set()
             for g in report["red_groups"]:
                 red_ids.update(g["seams"])
-            self.assertEqual(len(red_ids), 113)
+            self.assertEqual(len(red_ids), 108)
             decomp = report["red_decomposition"]
-            self.assertEqual(decomp["structural"]["seams"], 113)
+            self.assertEqual(decomp["structural"]["seams"], 108)
             self.assertEqual(decomp["mainline"]["seams"], 0)
 
     def test_check_rejects_airlock_without_unit_max_proof(self):
@@ -1248,7 +1259,6 @@ class Doom2GuardsTest(unittest.TestCase):
         ("DOOM2:MAP31", "DOOM2:MAP32", "H-SECRET"),
         ("DOOM2:MAP32", "DOOM2:MAP16", "H-SECRET-RETURN"),
         ("DOOM2:MAP31", "DOOM2:MAP16", "H-SECRET-RETURN"),
-        ("DOOM2:MAP15", "DOOM2:MAP16", "H-SKIP"),
         ("DOOM2:MAP02", "BRANCH:Attack", "H-MASTER"),
         ("BRANCH:Attack", "DOOM2:MAP03", "H-MASTER-RETURN"),
         ("DOOM2:MAP29", "DOOM2:MAP30", "H-BOSS-EXIT"),
@@ -1460,7 +1470,6 @@ class PlutoniaGuardsTest(unittest.TestCase):
         ("PLUTONIA:MAP31", "PLUTONIA:MAP32", "H-SECRET"),
         ("PLUTONIA:MAP32", "PLUTONIA:MAP16", "H-SECRET-RETURN"),
         ("PLUTONIA:MAP31", "PLUTONIA:MAP16", "H-SECRET-RETURN"),
-        ("PLUTONIA:MAP15", "PLUTONIA:MAP16", "H-SKIP"),
         ("PLUTONIA:MAP29", "BRANCH:Black Tower", "H-MASTER"),
         ("BRANCH:Black Tower", "PLUTONIA:MAP30",
          "H-MASTER-RETURN"),
@@ -1700,7 +1709,6 @@ class TntGuardsTest(unittest.TestCase):
         ("TNT:MAP31", "TNT:MAP32", "H-SECRET"),
         ("TNT:MAP32", "TNT:MAP16", "H-SECRET-RETURN"),
         ("TNT:MAP31", "TNT:MAP16", "H-SECRET-RETURN"),
-        ("TNT:MAP15", "TNT:MAP16", "H-SKIP"),
         ("TNT:MAP20", "BRANCH:Titan Manor", "H-MASTER"),
         ("BRANCH:Titan Manor", "TNT:MAP21",
          "H-MASTER-RETURN"),
@@ -1920,14 +1928,12 @@ class E1E3GuardsTest(unittest.TestCase):
     HARD = [
         ("E1:E1M3", "E1:E1M9", "H-SECRET"),
         ("E1:E1M9", "E1:E1M4", "H-SECRET-RETURN"),
-        ("E1:E1M3", "E1:E1M4", "H-SKIP"),
         ("E1:E1M5", "E1:E1M6", "O-BOUNDARY"),
         ("E1:E1M7", "E1:E1M8", "H-BOSS-EXIT"),
         ("E1:E1M8", "E2:E2M1", "H-BRIDGE"),
         ("E2:E2M4", "E2:E2M5", "O-BOUNDARY"),
         ("E2:E2M5", "E2:E2M9", "H-SECRET"),
         ("E2:E2M9", "E2:E2M6", "H-SECRET-RETURN"),
-        ("E2:E2M5", "E2:E2M6", "H-SKIP"),
         ("E2:E2M7", "E2:E2M8", "H-BOSS-EXIT"),
         ("E2:E2M8", "E3:E3M1", "H-BRIDGE"),
         ("E3:E3M2", "E3:E3M3", "O-BOUNDARY"),
@@ -2713,6 +2719,202 @@ class BoolIntHardeningTest(unittest.TestCase):
             index["totals"]["seam_buckets"]["GREEN"] = False
         self.assertEqual(
             self._tampered_check(totals, target="index"), 1)
+
+
+
+class SkipLiftTest(unittest.TestCase):
+    """R49: Glenn lifted H-SKIP (22 Dec 2026).
+
+    The normal exit of a verified secret host past its
+    secret map is mainline: E1M3->E1M4, E2M5->E2M6 and
+    MAP15->MAP16 (DOOM2/PLUTONIA/TNT) -- exactly the five
+    skip seams SECRET_LEGS derives. They bucket like
+    mainline seams (geometry/score/caps/boundary gates)
+    and cluster-join host to return around the secret
+    singleton. Secret leg + return stay hard breaks,
+    secret map never co-resident. Hallway geometry was
+    measured for E1M3->E1M4 only; the other four are
+    unverified YELLOW until a real-pack census audit,
+    same as every mainline seam -- no GREEN is claimed.
+    """
+
+    SKIPS = [("E1:E1M3", "E1:E1M4", "E1:E1M9"),
+             ("E2:E2M5", "E2:E2M6", "E2:E2M9"),
+             ("DOOM2:MAP15", "DOOM2:MAP16", "DOOM2:MAP31"),
+             ("PLUTONIA:MAP15", "PLUTONIA:MAP16",
+              "PLUTONIA:MAP31"),
+             ("TNT:MAP15", "TNT:MAP16", "TNT:MAP31")]
+
+    def compile_with(self, data):
+        return az.compile_all(census_file(self, data))
+
+    def test_all_five_skips_mainline_yellow_cluster_join(self):
+        _m, _o, op_of, seams, clusters = az.compile_all()
+        skips = [s for s in seams.values() if s.kind == "skip"]
+        self.assertEqual(
+            sorted((s.src, s.dst) for s in skips),
+            sorted((a, b) for a, b, _sec in self.SKIPS))
+        for src, dst, secret in self.SKIPS:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.kinds, ["skip"], seam.id)
+            self.assertEqual(seam.bucket, "YELLOW", seam.id)
+            self.assertTrue(seam.cluster_join, seam.id)
+            self.assertNotIn(
+                "H-SKIP", [d["rule"] for d in seam.denials],
+                seam.id)
+            self.assertIn(
+                "A-GEOMETRY-UNVERIFIED",
+                [d["rule"] for d in seam.denials], seam.id)
+            op_clusters = clusters[op_of[src]]
+            joined = [c for c in op_clusters if src in c]
+            self.assertEqual(len(joined), 1, seam.id)
+            self.assertIn(dst, joined[0], seam.id)
+            self.assertNotIn(secret, joined[0], seam.id)
+            self.assertIn([secret], clusters[op_of[secret]],
+                          secret)
+        # Nested secret host MAP31 gets no skip: its normal
+        # exit is the secret-return, still hard.
+        nested = seam_between(seams, "DOOM2:MAP31",
+                              "DOOM2:MAP16")
+        self.assertEqual(nested.kind, "secret-return")
+        self.assertEqual(nested.bucket, "RED")
+
+    def test_secret_and_return_still_hard_with_good_geometry(self):
+        pairs = [("E1:E1M3", "E1:E1M9", "H-SECRET"),
+                 ("E1:E1M9", "E1:E1M4", "H-SECRET-RETURN"),
+                 ("DOOM2:MAP15", "DOOM2:MAP31", "H-SECRET"),
+                 ("DOOM2:MAP32", "DOOM2:MAP16",
+                  "H-SECRET-RETURN")]
+        census = {
+            "maps": [{"id": m, "linedefs": 100, "width": 1024,
+                      "height": 1024}
+                     for m in sorted({x for p in pairs
+                                      for x in p[:2]})],
+            "seams": [{"src": a, "dst": b, "seam_score": 100,
+                       "geometry": good_geometry(
+                           airlock_proven=True)}
+                      for a, b, _r in pairs],
+        }
+        _m, _o, _oo, seams, _c = self.compile_with(census)
+        for src, dst, rule in pairs:
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.bucket, "RED", seam.id)
+            self.assertEqual(seam.fallback_mode, "host",
+                             seam.id)
+            self.assertFalse(seam.cluster_join, seam.id)
+            denial = next(d for d in seam.denials
+                          if d["rule"] == rule)
+            self.assertIn("never grafted, never co-resident",
+                          denial["reason"], seam.id)
+
+    def test_skip_buckets_like_mainline_geometry_and_caps(self):
+        def census(geom, lines=100):
+            return {
+                "maps": [{"id": m, "linedefs": lines,
+                          "width": 1024, "height": 1024}
+                         for m in ("E1:E1M3", "E1:E1M4")],
+                "seams": [{"src": "E1:E1M3", "dst": "E1:E1M4",
+                           "seam_score": 100,
+                           "geometry": geom}],
+            }
+        # Proven geometry: GREEN-eligible, graft fallback.
+        _m, _o, _oo, seams, clusters = self.compile_with(
+            census(good_geometry()))
+        seam = seam_between(seams, "E1:E1M3", "E1:E1M4")
+        self.assertEqual(seam.bucket, "GREEN")
+        self.assertEqual(seam.fallback_mode, "graft")
+        self.assertTrue(seam.cluster_join)
+        # Failed geometry gate, no airlock: RED, split.
+        _m, _o, _oo, seams, clusters = self.compile_with(
+            census(good_geometry(
+                trigger_east_edge_vertical_one_sided=False)))
+        seam = seam_between(seams, "E1:E1M3", "E1:E1M4")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertFalse(seam.cluster_join)
+        self.assertIn("G-TRIGGER-EDGE",
+                      [d["rule"] for d in seam.denials])
+        self.assertNotIn("E1:E1M4",
+                         next(c for c in clusters[0]
+                              if "E1:E1M3" in c))
+        # Cluster cap overflow: RED C-LINEDEF-CAP, split.
+        # All five mainline maps censused at 20000: joins
+        # reach 60000 at E1M3, the skip join to E1M4 would
+        # take the cluster to 80000 over the 65535 cap.
+        cap_census = census(good_geometry(), lines=20000)
+        cap_census["maps"] = [
+            {"id": m, "linedefs": 20000, "width": 1024,
+             "height": 1024}
+            for m in ("E1:E1M1", "E1:E1M2", "E1:E1M3",
+                      "E1:E1M4", "E1:E1M5")]
+        _m, _o, _oo, seams, clusters = self.compile_with(
+            cap_census)
+        seam = seam_between(seams, "E1:E1M3", "E1:E1M4")
+        self.assertEqual(seam.bucket, "RED")
+        self.assertIn("C-LINEDEF-CAP",
+                      [d["rule"] for d in seam.denials])
+        self.assertFalse(seam.cluster_join)
+
+    def test_tampered_skip_secret_labels_fail_closed(self):
+        import hashlib
+
+        def tampered(mutate):
+            with tempfile.TemporaryDirectory() as td:
+                out = os.path.join(td, "a")
+                self.assertEqual(az.main(
+                    ["auto_stitch", "compile", "--out", out]), 0)
+                self.assertEqual(az.main(
+                    ["auto_stitch", "check", "--out", out]), 0)
+                path = os.path.join(out, "op-01.json")
+                with open(path) as fh:
+                    doc = json.load(fh)
+                mutate(doc)
+                data = json.dumps(
+                    doc, sort_keys=True,
+                    separators=(",", ":")).encode()
+                with open(path, "wb") as fh:
+                    fh.write(data)
+                index_path = os.path.join(out, "index.json")
+                with open(index_path) as fh:
+                    index = json.load(fh)
+                index["files"]["op-01.json"] = \
+                    hashlib.sha256(data).hexdigest()
+                with open(index_path, "w") as fh:
+                    json.dump(index, fh)
+                return az.main(
+                    ["auto_stitch", "check", "--out", out])
+
+        def relabel_secret_as_skip(doc):
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:E1:E1M3>E1:E1M9")
+            seam.update(kind="skip", kinds=["skip"],
+                        bucket="YELLOW", cluster_join=True)
+
+        def relabel_skip_as_secret(doc):
+            seam = next(x for x in doc["seams"] if x["id"] ==
+                        "SEAM:E1:E1M3>E1:E1M4")
+            seam.update(kind="secret", kinds=["secret"])
+
+        def secret_co_resident(doc):
+            doc["clusters"] = [{
+                "id": "OP01-C1",
+                "origins": ["E1:E1M1", "E1:E1M2", "E1:E1M3",
+                            "E1:E1M9", "E1:E1M4", "E1:E1M5"],
+                "bucket": "YELLOW", "linedefs": None,
+                "shelf_span_x": None}]
+
+        def invented_skip(doc):
+            seam = dict(next(x for x in doc["seams"]
+                             if x["id"] ==
+                             "SEAM:E1:E1M3>E1:E1M4"))
+            seam.update(id="SEAM:E1:E1M3>E1:E1M5",
+                        dst="E1:E1M5")
+            doc["seams"].append(seam)
+
+        for mutate in (relabel_secret_as_skip,
+                       relabel_skip_as_secret,
+                       secret_co_resident, invented_skip):
+            self.assertEqual(tampered(mutate), 1,
+                             mutate.__name__)
 
 
 if __name__ == "__main__":

@@ -403,17 +403,29 @@ class StitchMaskE1M1E1M3Test {
             Op1StitchPlan.roster.toSet(), Op1StitchPlan.units.flatten().toSet(),
         )
         assertEquals(6, Op1StitchPlan.units.flatten().size) // no duplicates
+        // R49 merged mainline: internal seams first (incl.
+        // the physical skip hallway), then the virtual
+        // secret leg, secret return and chapter exit.
         assertEquals(
             listOf(
-                "E1M1" to "E1M2", "E1M2" to "E1M3", "E1M3" to "E1M9",
-                "E1M9" to "E1M4", "E1M3" to "E1M4", "E1M4" to "E1M5",
+                "E1M1" to "E1M2", "E1M2" to "E1M3",
+                "E1M3" to "E1M4", "E1M4" to "E1M5",
+                "E1M3" to "E1M9", "E1M9" to "E1M4",
                 "E1M5" to "E1M6",
             ),
             Op1StitchPlan.routeSeams.map { it.src to it.dst },
         )
-        // Maximal physical stitch, hard breaks virtual: exactly the
-        // three internal grafts are physical in the whole Operation.
-        assertEquals(3, Op1StitchPlan.routeSeams.count { it.physical })
+        assertEquals(
+            listOf(
+                listOf("E1M1", "E1M2", "E1M3", "E1M4", "E1M5"),
+                listOf("E1M9"),
+            ),
+            Op1StitchPlan.units,
+        )
+        // Maximal physical stitch, hard breaks virtual: the
+        // four internal seams are physical; secret, return
+        // and chapter stay virtual.
+        assertEquals(4, Op1StitchPlan.routeSeams.count { it.physical })
         assertTrue(Op1StitchPlan.routeSeams.filter { it.physical }.all { it.vista })
         // E1M6/E1M8 belong to Op2 and are not Op1 roster maps.
         assertFalse("E1M6" in Op1StitchPlan.roster)
@@ -434,7 +446,7 @@ class StitchMaskE1M1E1M3Test {
     // ---- Validator negatives ----
 
     @Test
-    fun `validator rejects grafting E1M9 or the skip exit into this cluster`() {
+    fun `validator rejects grafting E1M9, allows skip hallway graft`() {
         val secretGraft = ClusterPlan.validate(
             origins = E1M1E1M3Cluster.origins + "E1M9",
             linedefs = E1M1E1M3Cluster.LINEDEFS + 653,
@@ -447,6 +459,8 @@ class StitchMaskE1M1E1M3Test {
         assertTrue(secretGraft.any { it.contains("secret map E1M9") }, "$secretGraft")
         assertTrue(secretGraft.any { it.contains("vista on secret") }, "$secretGraft")
 
+        // R49 H-SKIP lifted: a physical skip seam inside its
+        // cluster is plan-valid (bake geometry still gates).
         val skipGraft = ClusterPlan.validate(
             origins = E1M1E1M3Cluster.origins + "E1M4",
             linedefs = E1M1E1M3Cluster.LINEDEFS + 830,
@@ -455,7 +469,18 @@ class StitchMaskE1M1E1M3Test {
                 ClusterSeam("E1M3", "E1M4", kind = "skip", physical = true, vista = true),
             ),
         )
-        assertTrue(skipGraft.any { it.contains("hard break") }, "$skipGraft")
+        assertEquals(emptyList<String>(), skipGraft)
+        // Secret-return graft stays a hard break.
+        val returnGraft = ClusterPlan.validate(
+            origins = listOf("E1M9", "E1M4"),
+            linedefs = 653 + 830,
+            shelfSpanX = 0, shelfSpanY = 0,
+            seams = listOf(
+                ClusterSeam("E1M9", "E1M4", kind = "secret-return", physical = true),
+            ),
+            secretMaps = setOf("E1M9"),
+        )
+        assertTrue(returnGraft.any { it.contains("hard break") }, "$returnGraft")
     }
 
     @Test
@@ -476,5 +501,104 @@ class StitchMaskE1M1E1M3Test {
         assertTrue(unguarded.any { it.contains("keys not reset") }, "$unguarded")
         assertTrue(unguarded.any { it.contains("no destination checkpoint") }, "$unguarded")
         assertTrue(unguarded.any { it.contains("director spawn in seam") }, "$unguarded")
+    }
+
+    // ---- R49 merged E1M1-E1M5 mainline cluster ----
+
+    @Test
+    fun `merged cluster shape validates, secret singleton separate`() {
+        assertEquals(
+            listOf("E1M1", "E1M2", "E1M3", "E1M4", "E1M5"),
+            E1M1E1M5Cluster.origins,
+        )
+        assertEquals(4200, E1M1E1M5Cluster.LINEDEFS)
+        assertEquals(747, E1M1E1M5Cluster.SECTORS)
+        assertEquals(emptyList<String>(), E1M1E1M5Cluster.validate())
+        assertTrue(E1M1E1M5Cluster.skipSeam.physical)
+        assertEquals("skip", E1M1E1M5Cluster.skipSeam.kind)
+        assertFalse(E1M1E1M5Cluster.secretExitSeam.physical)
+        assertFalse(E1M1E1M5Cluster.secretExitSeam.vista)
+        assertFalse(E1M1E1M5Cluster.secretReturnSeam.physical)
+        assertFalse("E1M9" in E1M1E1M5Cluster.origins)
+    }
+
+    @Test
+    fun `merged crossings sequential incl skip, exits gated by origin`() {
+        val state = MaskState()
+        val entry = E1M1E1M5Cluster.enterCluster(state, false)
+        assertTrue(entry!!.firstEntry)
+        assertFalse(E1M1E1M5Cluster.secretExitEligible(state))
+        // Cannot cross the skip hallway before entering E1M3.
+        assertNull(
+            E1M1E1M5Cluster.crossInternalSeam(
+                state, E1M1E1M5Cluster.skipSeam, false,
+            ),
+        )
+        for (seam in E1M1E1M5Cluster.internalSeams) {
+            val crossed = E1M1E1M5Cluster.crossInternalSeam(
+                state, seam, false,
+            )
+            assertTrue(crossed!!.firstEntry, seam.id)
+            assertTrue(crossed.keyReset, seam.id)
+            if (seam.dst == "E1M3") {
+                assertTrue(E1M1E1M5Cluster.secretExitEligible(state))
+            }
+            if (seam.dst == "E1M4") {
+                // Past the host: secret exit no longer arms.
+                assertFalse(E1M1E1M5Cluster.secretExitEligible(state))
+            }
+        }
+        assertEquals("E1M5", state.currentOrigin)
+        assertTrue(E1M1E1M5Cluster.chapterExitEligible(state))
+    }
+
+    @Test
+    fun `secret return arrival idempotent, no double checkpoint`() {
+        // Path A: hallway first, then backtrack + secret +
+        // return -- E1M4 checkpoint must not re-arm.
+        val state = MaskState()
+        E1M1E1M5Cluster.enterCluster(state, false)
+        for (seam in E1M1E1M5Cluster.internalSeams.take(3)) {
+            E1M1E1M5Cluster.crossInternalSeam(state, seam, false)
+        }
+        assertEquals("E1M4", state.currentOrigin)
+        val again = E1M1E1M5Cluster.enterViaSecretReturn(
+            state, E1M1E1M5Cluster.secretReturnSeam, false,
+        )
+        assertFalse(again!!.firstEntry)
+        assertFalse(again.checkpointArmed)
+        assertTrue(again.keyReset)
+        // Path B: secret first -- return is the first E1M4
+        // entry and arms exactly once; a repeat does not.
+        val fresh = MaskState()
+        E1M1E1M5Cluster.enterCluster(fresh, false)
+        for (seam in E1M1E1M5Cluster.internalSeams.take(2)) {
+            E1M1E1M5Cluster.crossInternalSeam(fresh, seam, false)
+        }
+        assertTrue(E1M1E1M5Cluster.secretExitEligible(fresh))
+        val first = E1M1E1M5Cluster.enterViaSecretReturn(
+            fresh, E1M1E1M5Cluster.secretReturnSeam, false,
+        )
+        assertTrue(first!!.firstEntry)
+        assertTrue(first.checkpointArmed)
+        val repeat = E1M1E1M5Cluster.enterViaSecretReturn(
+            fresh, E1M1E1M5Cluster.secretReturnSeam, true,
+        )
+        assertFalse(repeat!!.firstEntry)
+        assertFalse(repeat.checkpointArmed)
+        // Wrong seam and foreign (E1M9) state refused whole.
+        assertNull(
+            E1M1E1M5Cluster.enterViaSecretReturn(
+                fresh, E1M1E1M5Cluster.skipSeam, false,
+            ),
+        )
+        val foreign = MaskState()
+        foreign.enterOrigin("E1M9")
+        assertNull(E1M1E1M5Cluster.enterCluster(foreign, false))
+        assertNull(
+            E1M1E1M5Cluster.enterViaSecretReturn(
+                foreign, E1M1E1M5Cluster.secretReturnSeam, false,
+            ),
+        )
     }
 }

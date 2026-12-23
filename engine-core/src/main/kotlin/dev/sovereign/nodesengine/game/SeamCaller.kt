@@ -73,7 +73,11 @@ object SeamCaller {
      * route order (Round 19; E1M6+E1M7 added Round 21;
      * E2M1-E2M4 added Round 23; E2M6+E2M7 added Round 25;
      * E3M1+E3M2 added Round 26): the
-     * Op1 opening E1M1+E1M2+E1M3, the rejoin E1M4+E1M5, the Op2
+     * Op1 opening E1M1+E1M2+E1M3, the rejoin E1M4+E1M5
+     * (R49: plan definition merged to the E1M1-E1M5 mainline
+     * cluster, H-SKIP lifted; runtime preparation stays on
+     * the two sub-units until the hallway bake proof, so
+     * E1M9 secret routing E1M3->E1M9->E1M4 is unchanged), the Op2
      * E1M6+E1M7 and E2M1+E2M2+E2M3+E2M4 grafts, and the Op3
      * E2M6+E2M7 and E3M1+E3M2 grafts. The hard-break singletons
      * are deliberately

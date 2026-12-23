@@ -309,12 +309,20 @@ class StitchMaskE2M6E2M7Test {
             ).any { "E2M8" in it },
         )
         // Grafted boss-exit / secret / secret-return seams are
-        // hard breaks even inside a legal origin list.
+        // hard breaks even inside a legal origin list. R49:
+        // the skip entry seam (entrySeams[0], E2M5->E2M6) is
+        // mainline now -- grafting it is plan-valid.
+        assertEquals(
+            emptyList<String>(),
+            validate(
+                listOf("E2M5", "E2M6"),
+                listOf(E2M6E2M7Cluster.entrySeams[0].copy(physical = true)),
+            ),
+        )
         for (grafted in listOf(
             E2M6E2M7Cluster.exitSeam.copy(physical = true),
             E2M5E2M8E2M9Plan.E2M9Secret.entrySeam.copy(physical = true),
             E2M6E2M7Cluster.entrySeams[1].copy(physical = true),
-            E2M6E2M7Cluster.entrySeams[0].copy(physical = true),
         )) {
             val origins = listOf(grafted.src, grafted.dst)
             assertTrue(

@@ -930,7 +930,13 @@ object StitchBake {
     )
 
     /**
-     * Bake all of Op1 as its three units, in route order. The
+     * Bake Op1 as its three runtime sub-units, in route order
+     * (R49: the plan definition is now the merged
+     * [E1M1E1M5Cluster] mainline + E1M9 singleton, but the
+     * merged lump is not baked until the hallway corridor +
+     * mid-cluster secret-exit proof; opening/rejoin sub-units
+     * remain the runtime bake so the secret route is never
+     * destroyed by an unproven lump). The
      * aggregate [Op1StitchPlan] gate runs first; if it fails, every
      * unit is denied with those reasons and nothing is baked.
      * Maps are looked up by origin name in [maps]; a missing origin
