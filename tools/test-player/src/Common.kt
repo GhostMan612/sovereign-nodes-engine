@@ -85,7 +85,7 @@ class Origin(
 }
 
 /** The rooms and numbers between two maps. */
-class Join(val name: String, val sector0: Int, val sector1: Int, val tags: Set<Int>, val rooms: Map<Int, String>) {
+class Join(val name: String, val sector0: Int, val sector1: Int, val tags: Set<Int>, val rooms: Map<Int, String>, val entryLine: Int) {
     operator fun contains(sector: Int) = sector in sector0 until sector1
 }
 
@@ -109,7 +109,7 @@ class Facts(val lump: String, val maps: List<Origin>, val joins: List<Join>) {
                 Origin(m.text("map"), sectors[0], sectors[1], m.ints("lines")[0], offset[0], offset[1], m.int("turn"), m.int("raise")) },
             root.list("joins").map { v -> val j = v as JsonValue.Obj; val sectors = j.ints("sectors")
                 Join(j.text("name"), sectors[0], sectors[1], j.numbers("tags").values.toSet(),
-                    j.numbers("rooms").entries.associate { it.value to it.key.substringBefore(".") }) })
+                    j.numbers("rooms").entries.associate { it.value to it.key.substringBefore(".") }, j.int("entry_line")) })
 
         private fun JsonValue.Obj.text(k: String) = (fields[k] as? JsonValue.Str)?.value ?: throw Stop("the facts lump has no text \"$k\"")
         private fun JsonValue.Obj.list(k: String) = (fields[k] as? JsonValue.Arr)?.items ?: throw Stop("the facts lump has no list \"$k\"")

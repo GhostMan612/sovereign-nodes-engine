@@ -17,7 +17,9 @@ fun walk(ask: Ask): Boolean {
         // the switches that open the way into the next map come first; secret exits are left alone
         val onward = map.linedefs.indices.filter { map.linedefs[it].special == 115 && map.linedefs[it].tag in facts?.joinTags.orEmpty() }.toSet()
         val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }.toSet()
-        val bot = Bot(sim, map, secretExits, onward, log::println, ask.has("verbose"))
+        // the line on the far side of a join only holds the door open for the way back; it is not a way forward
+        val wayBack = facts?.joins.orEmpty().map { it.entryLine }.toSet()
+        val bot = Bot(sim, map, secretExits + wayBack, onward, log::println, ask.has("verbose"))
 
         var current = ""; val entered = LinkedHashMap<String, Int>(); val early = ArrayList<String>(); var event = 0; var cleared = 0
         fun mapAt(x: Int, y: Int) = facts?.mapOf(sim.sectorIndexAt(x, y))?.name
