@@ -330,15 +330,19 @@ object VanillaContent {
         // Tagged doors.
         for ((n, trig, rep, wait) in listOf(
             DoorSpec(2, walk, false, -1), DoorSpec(3, walk, false, -2),
-            DoorSpec(4, walk, false, 150), DoorSpec(16, walk, false, -2),
+            DoorSpec(4, walk, false, 150), DoorSpec(16, walk, false, -3),
             DoorSpec(29, use, false, 150), DoorSpec(42, use, true, -2),
             DoorSpec(50, use, false, -2), DoorSpec(61, use, true, -1),
             DoorSpec(63, use, true, 150), DoorSpec(75, walk, true, -2),
-            DoorSpec(76, walk, true, -2), DoorSpec(86, walk, true, -1),
+            DoorSpec(76, walk, true, -3), DoorSpec(86, walk, true, -1),
             DoorSpec(90, walk, true, 150), DoorSpec(103, use, false, -1),
         )) {
             // wait -2 encodes close-stay: ceiling to floor, no return.
-            if (wait == -2) reg(n, "door close stay", trig, SpecialKind.CEILING_MOVE, rep, door, -1,
+            // wait -3 encodes close, 30 s shut, open again (documented
+            // for 16 and 76): a door mover that starts downward.
+            if (wait == -3) reg(n, "door close wait open", trig, SpecialKind.DOOR, rep, door, 30 * 35,
+                amount = LinedefSpecial.CLOSE_WAIT_OPEN)
+            else if (wait == -2) reg(n, "door close stay", trig, SpecialKind.CEILING_MOVE, rep, door, -1,
                 MoveTarget.LOWEST_NEIGHBOR_FLOOR)
             else reg(n, "door", trig, SpecialKind.DOOR, rep, door, wait)
         }

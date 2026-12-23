@@ -330,7 +330,13 @@ data class LinedefSpecial(
     val monstersOnly: Boolean = false,
     /** M7 Boom parameters; null = vanilla special. */
     val boom: BoomParams? = null,
-)
+) {
+    companion object {
+        /** [amount] of a DOOR that shuts first, waits [waitTics] and
+         *  opens again (specials 16 and 76). */
+        const val CLOSE_WAIT_OPEN = -9997
+    }
+}
 data class SectorSpecial(val number: Int, val name: String)
 
 /** Boom generalized sector special decode (documented bitfields):

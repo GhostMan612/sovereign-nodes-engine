@@ -456,6 +456,9 @@ class Simulator(
         val isDoor: Boolean = false,
         val crush: Boolean = false,
         val silent: Boolean = false,
+        /** Specials 16/76 close-wait-open door (stay-open on
+         *  player block is this family's own choice only). */
+        val closeWaitOpen: Boolean = false,
         /** Elevator pairing: other mover moves by same delta. */
         var pairedSector: Int = -1,
     )
@@ -1429,17 +1432,33 @@ class Simulator(
                 // player-only kinds (exits, switches via walk,
                 // floor traps) stay player-only. Boom generalized
                 // lines keep their monsterActivate flag.
-                val vanillaMonsterKind = def.boom == null && def.kind in setOf(
+                val vanillaMonsterKind = def.boom == null &&
+                    def.amount != LinedefSpecial.CLOSE_WAIT_OPEN &&
+                    def.kind in setOf(
                     SpecialKind.DOOR, SpecialKind.LIFT,
                     SpecialKind.TELEPORT, SpecialKind.TELEPORT_SILENT,
                 )
                 if (!monstersOnly && def.boom?.monsterActivate != true &&
                     !vanillaMonsterKind) continue
             } else if (monstersOnly) continue
+            // Teleporters work from the front (right) side only, so
+            // whoever lands on a pad can step off it again
+            // (documented; every other walk line works both ways).
+            if ((def.kind == SpecialKind.TELEPORT ||
+                    def.kind == SpecialKind.TELEPORT_SILENT) &&
+                !onFrontSide(oldX, oldY, lineIndex)) continue
             if (segmentsCross(oldX, oldY, newX, newY, lineIndex)) {
                 activate(lineIndex, def, actor)
             }
         }
+    }
+
+    /** Is the point (raw units) on the right of the line's direction? */
+    private fun onFrontSide(x: Int, y: Int, lineIndex: Int): Boolean {
+        val line = map.linedefs[lineIndex]
+        val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+        return (v2.x - v1.x).toLong() * (y.toLong() - (v1.y.toLong() shl 16)) -
+            (v2.y - v1.y).toLong() * (x.toLong() - (v1.x.toLong() shl 16)) < 0
     }
 
     private fun movePlayer() {
@@ -1991,8 +2010,19 @@ class Simulator(
                 if (def.amount == Markers.STOP) {
                     movers.removeAll { it.repeat && it.ceiling && it.sector in targets }
                 } else for (sector in targets) {
+                    // A crusher that is already running keeps running: a
+                    // second start line must not take the height it
+                    // happens to be at as its new top. One that was
+                    // stopped halfway goes back up to its own top.
+                    if (movers.any { it.sector == sector && it.ceiling && it.repeat }) continue
+                    // Boom restart returns to its own top; vanilla
+                    // keeps the height it was stopped at.
+                    val top = if (boomActive) maxOf(
+                        sectors[sector].ceilRaw,
+                        map.sectors[sector].ceilingHeight shl 16)
+                    else sectors[sector].ceilRaw
                     addMover(Mover(sector, true, sectors[sector].floorRaw + (8 shl 16),
-                        def.speedRaw, 0, sectors[sector].ceilRaw, repeat = true,
+                        def.speedRaw, 0, top, repeat = true,
                         crush = true, silent = def.boom?.silent == true))
                 }
                 acted = true
@@ -2157,6 +2187,13 @@ class Simulator(
      *  whose exit sits up the chain (E1M3 special 8) unfinishable
      *  outside generalized specials. */
     private fun startStairs(lineIndex: Int, sector: Int, def: LinedefSpecial) {
+        // A step that is already on its way belongs to the flight that
+        // moved it (documented: a sector that is moving is passed
+        // over). E2M4 numbers every second step of a flight, so
+        // without this each of them would start the flight again and
+        // leave it upside down.
+        fun moving(s: Int) = movers.any { it.sector == s && !it.ceiling }
+        if (moving(sector)) return
         var amount = def.amount
         if (boomActive && def.boom != null && def.repeatable) {
             val dir = stairsDirection[lineIndex] ?: 1
@@ -2174,7 +2211,7 @@ class Simulator(
                     sectors[current].floorRaw + (amount * (stepIndex + 1) shl 16),
                     def.speedRaw, -1, null, crush = def.boom?.crush == true))
                 for (neighbor in neighborSectors(current)) {
-                    if (neighbor in visited) continue
+                    if (neighbor in visited || moving(neighbor)) continue
                     if (def.boom?.ignoreTexture != true &&
                         sectors[neighbor].floorFlat != baseFlat
                     ) continue
@@ -2294,6 +2331,19 @@ class Simulator(
                 if (doorKind == 2) openTarget else null, isDoor = true))
             events += Event.DoorMoving(sector, opening = false,
                 blaze = def.speedRaw >= (4 shl 16))
+            return
+        }
+        if (def.kind == SpecialKind.DOOR && def.amount == LinedefSpecial.CLOSE_WAIT_OPEN) {
+            // Specials 16 and 76: shut, stay shut for 30 s, then
+            // reopen to lowest-neighbor-ceiling - 4 (vanilla door
+            // target, same as Boom close-delay-open above). A
+            // door that is already moving is left to finish.
+            if (movers.any { it.sector == sector && it.ceiling }) return
+            if (state.ceilRaw <= state.floorRaw) return
+            addMover(Mover(sector, true, state.floorRaw, def.speedRaw,
+                def.waitTics, openTarget, isDoor = true,
+                closeWaitOpen = true))
+            events += Event.DoorMoving(sector, opening = false, blaze = false)
             return
         }
         val existing = movers.firstOrNull { it.sector == sector && it.ceiling }
@@ -2444,6 +2494,18 @@ class Simulator(
             if (mover.isDoor && step < 0 && playerSector == mover.sector &&
                 next - zRaw < PLAYER_HEIGHT shl 16
             ) {
+                val back = mover.returnRaw
+                if (mover.closeWaitOpen && back != null &&
+                    back > state.ceilRaw) {
+                    // It was going to open again anyway: open now and
+                    // stay open, so the player is never shut in.
+                    mover.targetRaw = back
+                    mover.returnRaw = null
+                    mover.waitTics = -1
+                    events += Event.DoorMoving(mover.sector, opening = true,
+                        blaze = mover.speedRaw >= (4 shl 16))
+                    continue
+                }
                 val lowestNeighborCeil = neighborSectors(mover.sector)
                     .minOfOrNull { sectors[it].ceilRaw } ?: state.ceilRaw
                 mover.targetRaw = lowestNeighborCeil - (4 shl 16)
@@ -2922,7 +2984,9 @@ class Simulator(
         },
         things.map { it.projHitIds.sorted() },
         movers.flatMap {
-            listOf(if (it.crush) 1 else 0, if (it.silent) 1 else 0, it.pairedSector)
+            listOf((if (it.crush) 1 else 0) +
+                (if (it.closeWaitOpen) 2 else 0),
+                if (it.silent) 1 else 0, it.pairedSector)
         },
         wallScrollers.flatMap {
             listOf(it.velocityRaw, it.lastSectorScrollRaw, it.lastSectorFloorRaw)
@@ -3254,7 +3318,8 @@ class Simulator(
             val rebuilt = movers.mapIndexed { i, m ->
                 Mover(m.sector, m.ceiling, m.targetRaw, m.speedRaw, m.waitTics,
                     m.returnRaw, m.repeat, m.waiting, m.isDoor,
-                    crush = snap.moverExtra[i * 3] != 0,
+                    crush = snap.moverExtra[i * 3] and 1 != 0,
+                    closeWaitOpen = snap.moverExtra[i * 3] and 2 != 0,
                     silent = snap.moverExtra[i * 3 + 1] != 0,
                     pairedSector = snap.moverExtra[i * 3 + 2])
             }
