@@ -42,7 +42,7 @@
  "production_sources": 67,
  "python_suite": "233/233 (scripts130 qa45 corpus58)",
  "replay": "match",
- "rollback": "revert 5a6fc1677a17bf15c2ba9c0531728316b0cd89f1 plus R52 docs/QA commits; leaving PWAD out of pack restores separate maps",
+ "rollback": "revert 185d62f and 7c0342c plus R53 docs/QA commits; leaving PWADs out of pack restores separate maps",
  "run": "swarm-r53",
  "status": "pass",
  "suite": "868/868",
