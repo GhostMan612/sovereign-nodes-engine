@@ -1273,7 +1273,8 @@ def _check_chapter_structure(out, index, chapter):
 
     R43 lane NERVE (NRFTL) generalized R44 lane DOOM2,
     extended R45 lanes PLUTONIA + TNT, R46 lanes
-    E1-E3 + RUST and R47 lanes E5/E6 (SIGIL): re-derive the
+    E1-E3 + RUST, R47 lanes E5/E6 (SIGIL) and the E4
+    lane (last chapter): re-derive the
     chapter roster/seam skeleton from compile_all() --
     itself mirroring Campaign.kt /
     CampaignMaps plan data -- and require the manifests
@@ -1437,6 +1438,25 @@ def cmd_check(args):
     _check_chapter_structure(out, index, "E1")
     _check_chapter_structure(out, index, "E2")
     _check_chapter_structure(out, index, "E3")
+    # E4 lane (Thy Flesh Consumed, last uncovered
+    # chapter): 9 maps E4M1..E4M9, OP05 (E4M1-E4M5) +
+    # OP06 (E4M6-E4M9), E4M8 finale, E4M9 secret role.
+    # CampaignMaps secretLegs omits E4 -- fail closed,
+    # exactly like E3/E5/E6: E4M8>E4M9 stays
+    # secret-host-unverified and no secret host/return/
+    # leg or boss is invented for E4M9; no Master branch
+    # hosts in E4 (Campaign.kt). Hard seams: boss-exit
+    # E4M7>E4M8, unverified-secret E4M8>E4M9, Operation
+    # boundary E4M5>E4M6, chapter E3M8/E3M9>E4M1 in,
+    # E4M8/E4M9>E5M1 out. Same re-derivation, so a
+    # relabelled boss-exit/unverified-secret/boundary/
+    # chapter seam, invented/deleted seam, E4M9 role
+    # flip, placement flip, or negative/bool numeric
+    # (incl. bool index, _strict_eq) fails closed.
+    # Structure re-derivation converts nothing; bucket/
+    # headroom claims stay generic, GREEN true-graft-
+    # only, airlock NOT GRAFTED, schema stays /8.
+    _check_chapter_structure(out, index, "E4")
     _check_chapter_structure(out, index, "NRFTL")  # R43
     # R44 lane DOOM2: MAP01..MAP32, secret legs
     # MAP15->MAP31->MAP32->MAP16 + MAP15->MAP16 skip
@@ -1527,7 +1547,7 @@ def cmd_check(args):
             # check trusted truthiness/equality for seam
             # bools and numerics, so cluster_join=0,
             # operation_boundary=1, or (on seams no chapter
-            # guard covers, e.g. E4) sector_exit_triggers=
+            # guard then covered, e.g. E4) sector_exit_triggers=
             # true / segments=true (== 1) / headroom=false
             # (== 0) passed a re-hashed manifest. Bools must
             # be bool, counts/headrooms int-or-null.
