@@ -14,8 +14,12 @@ headroom 72, floor 144->0, 6 stair rects @24, exit wall
 is the sector's only exterior wall; cut switch wall +
 blast door + descending stairs. Merged cluster estimate
 4,200 linedefs / 747 sectors (census sums), row width
-23,848u incl. 4x512 gaps (assumed estimate, folded
-layout advised, BLOCKMAP tight — not measured). No
+23,848u incl. 4x512 gaps. Correction 22 Dec 18:09 CST
+(Glenn, Claude-verified on its own WAD copy, not
+measured by Phoenix): BLOCKMAP ~25,400 words for the
+five maps in one row before hallways — NO folded layout
+needed; this supersedes the hallway report's assumed
+folded-layout/BLOCKMAP-tight estimate. No
 WAD/music/pack payload in git, no BYO, no workflow
 edits, no DNA headers. Schema stays `/8`. GREEN
 true-graft-only; airlock NOT GRAFTED, labelled. Census
@@ -97,14 +101,19 @@ honest form.
 - `Op1StitchPlan` units are now [E1M1–E1M5 mainline,
   E1M9 singleton]; route seams 7, physical 4, secret/
   return/chapter virtual.
-- Honest limit: the merged lump is NOT baked and
-  runtime preparation/routing still bake the opening +
-  rejoin sub-units. Hallway corridor bake plus
-  mid-cluster secret-exit machinery (an internal
-  origin's secret exit must stay live as a virtual
-  seam trigger instead of going inert at bake) are the
-  next proof step; routing play into a merged lump
-  before that proof would destroy the secret route.
+- Honest limit / division of labor (Glenn 22 Dec
+  18:09 CST): Claude is building the actual merged
+  E1M1–E1M5 map with hallways/stairs/airlocks on its
+  own WAD copy and pushes nothing; Phoenix owns
+  auto_stitch, cluster routing and tests only — no
+  geometry bake, no merged-map payload here, hallway
+  placements/coordinates/build script come later to
+  copy in. The merged lump is NOT baked in this repo
+  and runtime preparation/routing still bake the
+  opening + rejoin sub-units until that proof lands
+  (incl. mid-cluster secret-exit machinery: an
+  internal origin's secret exit must stay live as a
+  virtual seam trigger instead of going inert).
   Sub-cluster plans remain valid for the unmerged bake.
 - Tests: +3 merged-cluster tests, validator negatives
   updated (skip graft plan-valid, secret-return graft

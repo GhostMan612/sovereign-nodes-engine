@@ -826,16 +826,21 @@ object E1M8E1M9Plan {
  * 465 + 282 = 747 sectors before connective geometry.
  * E1M4+E1M5 secret sectors 12 census-verified; E1M1-E1M3
  * secret census still UNVERIFIED ([secretSectorsByOrigin]
- * null). Shelf span unmeasured for the merged lump (row
- * width 23,848u incl. 4x512 gaps is an assumed estimate,
- * folded layout advised, BLOCKMAP the tight budget) -- span
- * stays 0 = unmeasured, never asserted.
+ * null). Shelf span unmeasured for the merged lump in
+ * this repo (row width 23,848u incl. 4x512 gaps; Glenn
+ * 22 Dec 18:09 CST, Claude-verified on its own copy:
+ * BLOCKMAP ~25,400 words five maps one row before
+ * hallways, no folded layout needed) -- span stays
+ * 0 = unmeasured here, never asserted.
  *
- * Honest limit: this is the cluster/routing definition.
- * The merged lump is NOT baked yet -- hallway corridor bake
- * plus mid-cluster secret-exit machinery (an internal
- * origin's secret exit must stay live as a virtual seam
- * trigger instead of going inert) are the next proof step.
+ * Honest limit / division of labor (Glenn 22 Dec 18:09
+ * CST): this is the cluster/routing definition only.
+ * Claude builds the actual merged map on its own copy;
+ * no geometry bake or merged-map payload in this repo,
+ * hallway placements come later to copy in. Mid-cluster
+ * secret-exit machinery (an internal origin's secret
+ * exit must stay live as a virtual seam trigger instead
+ * of going inert) is part of that proof.
  * Until then runtime preparation still bakes/routes the
  * [E1M1E1M3Cluster] + [E1M4E1M5Cluster] sub-units, whose
  * plans remain valid; routing play into a merged lump
