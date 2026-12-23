@@ -128,7 +128,9 @@ class RendererTest {
         // midtexture vertical tiling (64u MASKTEX repeated in the
         // 96u opening); masked now draws once, remainder see-through
         // (RendererMaskedMidtextureTest pins the pixels).
-        const val GOLDEN_STEP = "699e18ee16d52670fe5da90a3d975e2304fefb3360acb82afb38275aa63cc63c"
+        // Re-recorded: the step's lower texture now hangs from the
+        // higher floor (RendererPeggingTest pins the rows).
+        const val GOLDEN_STEP = "86d877a60e919b174eb147972d6e7dc02ced241dd3c9fd7ac8edf93555e533f7"
     }
 }
 

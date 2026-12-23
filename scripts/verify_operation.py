@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Independent check of a merged map: reads the finished WAD, not the builder.
+
+    python3 -I verify_operation.py MERGED.wad SOURCE.wad [--samples N]
+
+1 sector lookup through the tree agrees with the walls drawn on the map
+2 every wall face is covered by segs, end to end, on both sides
+3 every authored line, sector and thing is where the plan put it, unchanged
+  (turned, moved and raised as a whole), except for what the plan lists
+4 every special reaches the same sector of its own map as before
+5 every line a box step can cross is in the BLOCKMAP cell it lies in
+6 no two maps can see each other in REJECT
+7 every number (tag) is used by one map only, or by one join only, and no
+  working line is left without the number it needs
+"""
+import json, math, random, struct, sys
+
+NAMES = ["THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP"]
+
+
+# work on their own line or the room behind it, so they carry no number
+TAGLESS = {0, 1, 26, 27, 28, 31, 32, 33, 34, 117, 118, 48, 85, 255, 11, 51, 52, 124, 138, 197, 198, 9999}
+TELEPORT = {39, 97, 125, 126, 174, 195, 207, 208, 209, 210, 243, 244}
+
+
+def load(path, name=None):
+    with open(path, "rb") as f: d = f.read()
+    n, o = struct.unpack_from("<ii", d, 4); L = []
+    for i in range(n):
+        p, s, nm = struct.unpack_from("<ii8s", d, o + 16 * i); L.append((nm.rstrip(b"\0").decode("latin1"), d[p:p + s]))
+    out = {}
+    for i, (nm, _) in enumerate(L):
+        if [x[0] for x in L[i + 1:i + 9]] == NAMES[:8]:
+            g = dict(L[i + 1:i + 11]); u = lambda f, k: list(struct.iter_unpack(f, g[k]))
+            out[nm] = dict(things=u("<hhHHH", "THINGS"), lines=u("<HHHHHHH", "LINEDEFS"), sides=u("<hh8s8s8sH", "SIDEDEFS"),
+                           verts=u("<hh", "VERTEXES"), segs=u("<HHHHHH", "SEGS"), ss=u("<HH", "SSECTORS"),
+                           nodes=u("<hhhhhhhhhhhhHH", "NODES"), sectors=u("<hh8s8shHH", "SECTORS"), reject=g["REJECT"], blockmap=g["BLOCKMAP"])
+    return out, dict(L)
+
+
+def tx(s):
+    return [s[0], s[1]] + [t.split(b"\0")[0].upper() for t in s[2:5]]
+
+
+def lookup(m, x, y):
+    c = len(m["nodes"]) - 1
+    while not c & 0x8000:
+        n = m["nodes"][c]
+        c = n[12] if n[2] * (y - n[1]) - n[3] * (x - n[0]) < 0 else n[13]
+    cnt, f = m["ss"][c & 0x7FFF]; s = m["segs"][f]; l = m["lines"][s[3]]
+    return m["sides"][l[5 + s[4]]][5], c & 0x7FFF
+
+
+class Rows:
+    """horizontal ray casting against the walls: the ground truth"""
+    def __init__(self, m):
+        self.b = {}; self.m = m
+        for i, l in enumerate(m["lines"]):
+            a, b = m["verts"][l[0]], m["verts"][l[1]]
+            if a[1] != b[1]:
+                for r in range(min(a[1], b[1]) // 64, max(a[1], b[1]) // 64 + 1):
+                    self.b.setdefault(r, []).append((a, b, l))
+
+    def sector(self, x, y):
+        best = None
+        for a, b, l in self.b.get(math.floor(y) // 64, []):
+            if (a[1] < y) != (b[1] < y):
+                X = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])
+                if X > x and (best is None or X < best[0]):
+                    best = (X, l, b[1] > a[1])
+        if not best:
+            return None
+        s = best[1][6] if best[2] else best[1][5]
+        return None if s == 0xFFFF else self.m["sides"][s][5]
+
+
+def turned(p, k):
+    x, y = p
+    return ((x, y), (-y, x), (-x, -y), (y, -x))[k // 90 % 4]
+
+
+def back(M, x, y):
+    """merged-map point to the source map's own"""
+    return turned((x - M["offset"][0], y - M["offset"][1]), 360 - M["turn"])
+
+
+def dist(p, a, b):
+    d = (b[0] - a[0], b[1] - a[1]); L = d[0] ** 2 + d[1] ** 2
+    t = max(0, min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L)) if L else 0
+    return math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1])
+
+
+def check(path, src, samples=60000):
+    out, lumps = load(path); info = json.loads(lumps["OPSEAMS"]); m = out[info["map"]]; S, _ = load(src)
+    res = {}; rnd = random.Random(7); V = m["verts"]
+    rows = Rows(m)
+    # 1 lookups: random points, plus points hugging both sides of every line
+    pts = []
+    x0, y0, x1, y1 = (min(v[0] for v in V), min(v[1] for v in V), max(v[0] for v in V), max(v[1] for v in V))
+    while len(pts) < samples:
+        pts.append((rnd.uniform(x0, x1), rnd.uniform(y0, y1)))
+    for l in m["lines"]:
+        a, b = V[l[0]], V[l[1]]; L = math.dist(a, b); n = ((b[1] - a[1]) / L, -(b[0] - a[0]) / L)
+        for t in (.1, .37, .5, .81):
+            for s in (3.0, -3.0):
+                pts.append((a[0] + (b[0] - a[0]) * t + n[0] * s, a[1] + (b[1] - a[1]) * t + n[1] * s))
+    bad = tried = authored = 0; worst = []
+    for p in pts:
+        want = rows.sector(*p)
+        if want is None:
+            continue
+        tried += 1
+        got, _ = lookup(m, *p)
+        if got != want:
+            A, B = m["sectors"][got], m["sectors"][want]
+            # an authored tree can be wrong next to its own rounded corners: do not blame the merge for that
+            M = next((M for M in info["maps"] if M["sectors"][0] <= want < M["sectors"][1]), None)
+            if M:
+                g0, _ = lookup(S[M["map"]], *back(M, *p))
+                if g0 + M["sectors"][0] == got:
+                    authored += 1; continue
+            near = min((dist(p, V[l[0]], V[l[1]]) for l in m["lines"] if min(V[l[0]][0], V[l[1]][0]) - 9 < p[0] < max(V[l[0]][0], V[l[1]][0]) + 9 and min(V[l[0]][1], V[l[1]][1]) - 9 < p[1] < max(V[l[0]][1], V[l[1]][1]) + 9), default=99.0)
+            bad += 1; worst.append((round(near, 2), [round(c, 1) for c in p], got, want, A[:2] == B[:2]))
+    res["lookup"] = {"points_in_rooms": tried, "wrong_in_the_source_map_too": authored, "wrong": bad, "wrong_more_than_2_from_a_wall": sum(1 for w in worst if w[0] > 2), "examples": sorted(worst, reverse=True)[:5]}
+    # the same test on the untouched source maps, so authored rounding is not blamed on the merge
+    # 2 seg cover
+    cover = {}
+    for v1, v2, ang, li, side, off in m["segs"]:
+        cover.setdefault((li, side), []).append((V[v1], V[v2]))
+    gaps = []
+    for i, l in enumerate(m["lines"]):
+        for side in (0, 1):
+            if l[5 + side] == 0xFFFF: continue
+            a, b = V[l[0]], V[l[1]]; L = math.dist(a, b); d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            iv = sorted(sorted(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) for p in s) for s in cover.get((i, side), []))
+            at = 0
+            for lo, hi in iv:
+                if lo > at + 1.5: break
+                at = max(at, hi)
+            if at < L - 1.5: gaps.append((i, side, round(L), round(at)))
+    res["seg_cover"] = {"faces": sum((l[5] != 0xFFFF) + (l[6] != 0xFFFF) for l in m["lines"]), "gaps": gaps[:10], "gap_count": len(gaps)}
+    odd = []
+    for i, (c, f) in enumerate(m["ss"]):
+        secs = {m["sides"][m["lines"][s[3]][5 + s[4]]][5] for s in m["segs"][f:f + c]}
+        if len(secs) != 1: odd.append((i, sorted(secs)))
+    res["subsectors_in_one_room"] = {"count": len(m["ss"]), "mixed": odd[:5], "mixed_count": len(odd)}
+    # 3, 4 authored content
+    opened = {j[k] for j in info["joins"] for k in ("exit_line", "entry_line", "switch_line")} | {o["line"] for j in info["joins"] for o in j["opened"]}
+    diff, spec_ok, spec_bad = [], 0, []
+    for M in info["maps"]:
+        o = S[M["map"]]; ox, oy = M["offset"]; lb, sb = M["lines"][0], M["sectors"][0]; base = M["tag_base"]; up = M["raise"]
+        moved = {tuple(a): tuple(b) for a, b in M["moved_corners"]}; fixed = set(M["fixed_lines"])
+        for i, l in enumerate(o["lines"]):
+            k = m["lines"][lb + i]
+            pos = [moved.get(tuple(o["verts"][v]), tuple(o["verts"][v])) for v in l[:2]]; now = [back(M, *V[v]) for v in k[:2]]
+            tag = l[4] + base if l[4] else 0
+            if lb + i in opened: continue
+            if pos != now or k[2] != l[2] or (k[3] != l[3] and i not in fixed) or k[4] != tag: diff.append((M["map"], i))
+            for sd in (5, 6):
+                if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF) or (l[sd] != 0xFFFF and (m["sides"][k[sd]][5] - sb != o["sides"][l[sd]][5] or tx(m["sides"][k[sd]]) != tx(o["sides"][l[sd]]))):
+                    diff.append((M["map"], i, "side"))
+            if l[3] and l[4]:
+                was = sorted(q for q, s in enumerate(o["sectors"]) if s[6] == l[4]); is_ = sorted(q - sb for q, s in enumerate(m["sectors"]) if s[6] == k[4])
+                if was == is_ and was: spec_ok += 1
+                else: spec_bad.append((M["map"], i, l[3], l[4], was, is_))
+        for i, s in enumerate(o["sectors"]):
+            k = m["sectors"][sb + i]
+            nz = lambda q, z=0: [q[0] - z, q[1] - z, q[2].split(b"\0")[0].upper(), q[3].split(b"\0")[0].upper(), q[4], q[5]]
+            if nz(k, up) != nz(s) or k[6] != (s[6] + base if s[6] else 0): diff.append((M["map"], "sector", i))
+    T = {}
+    for t in m["things"]: T[t] = T.get(t, 0) + 1
+    for n, M in enumerate(info["maps"]):                    # things: same spot, turned with their map
+        for t in S[M["map"]]["things"]:
+            if n and t[3] in (1, 2, 3, 4, 11): continue
+            x, y = turned(t[:2], M["turn"]); u = (x + M["offset"][0], y + M["offset"][1], (t[2] + M["turn"]) % 360, t[3], t[4])
+            if not T.get(u): diff.append((M["map"], "thing", t[:4]))
+            else: T[u] -= 1
+    res["things_added"] = sorted(t[3] for t, c in T.items() for _ in range(c))
+    cutmaps = {}
+    for x in diff: cutmaps.setdefault(x[0], []).append(x[1:])
+    res["authored_unchanged"] = {"differences": cutmaps}
+    res["tagged_specials"] = {"same_target": spec_ok, "changed": spec_bad}
+    starts = [t for t in m["things"] if t[3] in (1, 2, 3, 4, 11)]
+    first = info["maps"][0]["box"]
+    res["starts"] = {"count_by_type": {k: sum(t[3] == k for t in starts) for k in (1, 2, 3, 4, 11)}, "all_in_first_map": all(first[0] <= t[0] <= first[2] and first[1] <= t[1] <= first[3] for t in starts)}
+    # 5 blockmap
+    bm = m["blockmap"]; bx, by, W, H = struct.unpack_from("<hhHH", bm); w = struct.unpack("<%dH" % (len(bm) // 2), bm); miss = 0
+    lists = []
+    for c in range(W * H):
+        q = w[4 + c] + 1; s = set()
+        while w[q] != 0xFFFF: s.add(w[q]); q += 1
+        lists.append(s)
+    for i, l in enumerate(m["lines"]):
+        a, b = V[l[0]], V[l[1]]; n = max(2, int(math.dist(a, b) / 2))
+        for k in range(n + 1):
+            x, y = a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n
+            if i not in lists[int((y - by) // 128) * W + int((x - bx) // 128)]: miss += 1
+    res["blockmap"] = {"blocks": W * H, "words": len(w), "points_missing_their_line": miss}
+    # 6 reject
+    n = len(m["sectors"]); R = m["reject"]; own = {}
+    for k, M in enumerate(info["maps"]):
+        for s in range(*M["sectors"]): own[s] = k
+    leak = sum(1 for i in own for j in own if own[i] != own[j] and not (R[(i * n + j) >> 3] >> ((i * n + j) & 7)) & 1)
+    res["reject"] = {"bytes": len(R), "pairs_that_see_across_maps": leak}
+    # 7 numbers: who owns each tag, going by the line and sector ranges
+    who = lambda i, key: next((M["map"] for M in info["maps"] if M[key][0] <= i < M[key][1]), None)
+    seam = {t: j["name"] for j in info["joins"] for t in j["tags"].values()}
+    users, stray, table = {}, [], {}
+    for i, s in enumerate(m["sectors"]):
+        if s[6]:
+            w = who(i, "sectors") or next(j["name"] for j in info["joins"] if j["sectors"][0] <= i < j["sectors"][1])
+            users.setdefault(s[6], set()).add(w); table.setdefault(w, [set(), set(), 0, 0])[0].add(s[6])
+    for i, l in enumerate(m["lines"]):
+        w = who(i, "lines")
+        if w is None or l[4] in seam and i in opened:        # a join's own line, or the wall it opened
+            w = seam.get(l[4])
+        if l[4]:
+            users.setdefault(l[4], set()).add(w); table.setdefault(w, [set(), set(), 0, 0])[1].add(l[4]); table[w][2] += 1
+            if l[3] and not any(s[6] == l[4] for s in m["sectors"]): stray.append((i, l[3], l[4], "no room has this number"))
+        elif l[3] and l[3] not in TAGLESS: stray.append((i, l[3], 0, "needs a number and has none"))
+        if l[3] in TELEPORT: table.setdefault(w, [set(), set(), 0, 0])[3] += 1
+    shared = {t: sorted(map(str, w)) for t, w in users.items() if len(w) > 1}
+    outside = [(M["map"], t) for M in info["maps"] for t in table.get(M["map"], [set(), set()])[0] | table.get(M["map"], [set(), set()])[1] if not M["tag_base"] < t < M["tag_base"] + 1000]
+    pads = {}
+    for t in m["things"]:
+        if t[3] == 14:
+            q = rows.sector(t[0] + .01, t[1] + .01); w = who(q, "sectors"); pads.setdefault(w, []).append(m["sectors"][q][6])
+    aim = [(i, l[4]) for i, l in enumerate(m["lines"]) if l[3] in TELEPORT and l[4] not in pads.get(who(i, "lines"), [])]
+    res["numbers"] = {"owners": {k: {"room_numbers": len(v[0]), "line_numbers": len(v[1]), "numbered_lines": v[2], "teleporter_lines": v[3], "landing_pads": len(pads.get(k, []))} for k, v in table.items()},
+                      "distinct": len(users), "shared": shared, "outside_their_block": outside, "boss_number_666": 666 in users or 667 in users, "stray": stray, "teleporters_without_a_pad_in_their_map": aim}
+    res["ok"] = not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
+    return res
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    r = check(a[0], a[1], int(a[a.index("--samples") + 1]) if "--samples" in a else 60000)
+    print(json.dumps(r, indent=1)); sys.exit(0 if r["ok"] else 1)

@@ -447,9 +447,12 @@ object Renderer {
             // texture falls back through the rest, never straight
             // to the checker.
             fun authored(name: String) = name.isNotEmpty() && name != "-"
+            val closedByFloor = back != null &&
+                back.floorHeight >= front.ceilingHeight &&
+                authored(sidedef.lowerTexture)
+            val closedByMiddle = !closedByFloor && authored(sidedef.middleTexture)
             val closedTexName = when {
-                back != null && back.floorHeight >= front.ceilingHeight &&
-                    authored(sidedef.lowerTexture) -> sidedef.lowerTexture
+                closedByFloor -> sidedef.lowerTexture
                 authored(sidedef.middleTexture) -> sidedef.middleTexture
                 authored(sidedef.upperTexture) -> sidedef.upperTexture
                 else -> sidedef.lowerTexture
@@ -515,9 +518,17 @@ object Renderer {
                         // Closed two-sided lines (doors) carry their face
                         // on the upper texture; middle is often "-".
                         val tex = closedTex!!
-                        val vTop = if (line.lowerUnpegged) {
-                            (front.ceilingHeight - front.floorHeight - tex.height).toDouble()
-                        } else 0.0
+                        // Row of the texture at the front ceiling. The rules
+                        // are the documented ones (SOURCE-LOG, texture
+                        // alignment); see upperRow/lowerRow for the others.
+                        val vTop = when {
+                            back == null || closedByMiddle -> if (line.lowerUnpegged) {
+                                (tex.height - (front.ceilingHeight - front.floorHeight)).toDouble()
+                            } else 0.0
+                            closedByFloor -> lowerRow(line, front, back) -
+                                (front.ceilingHeight - back.floorHeight)
+                            else -> upperRow(line, front, back, tex)
+                        }
                         drawWallColumn(
                             x, top, bottom, frontCeilY, vTop, scale, u,
                             tex, shade, sidedef.xOffset, sidedef.yOffset,
@@ -546,9 +557,7 @@ object Renderer {
                         // nothing, never the missing-texture checker.
                         if (upperTex != null) {
                             val tex = upperTex
-                            val vTop = if (line.upperUnpegged) {
-                                (front.ceilingHeight - back.ceilingHeight - tex.height).toDouble()
-                            } else 0.0
+                            val vTop = upperRow(line, front, back, tex)
                             drawWallColumn(
                                 x, max(frontCeilY, clipTop), min(backCeilY - 1, clipBottom),
                                 frontCeilY, vTop, scale, u, tex, shade,
@@ -558,10 +567,7 @@ object Renderer {
                         }
                         if (lowerTex != null) {
                             val tex = lowerTex
-                            // Lower texture bottom anchored to front floor
-                            // unless lower-unpegged (top anchored to back floor).
-                            val vTopAnchored = if (line.lowerUnpegged) 0.0
-                                else (back.floorHeight - front.floorHeight - tex.height).toDouble()
+                            val vTopAnchored = lowerRow(line, front, back)
                             drawWallColumn(
                                 x, max(backFloorY, clipTop), min(frontFloorY - 1, clipBottom),
                                 backFloorY, vTopAnchored, scale, u, tex, shade,
@@ -602,6 +608,20 @@ object Renderer {
             drawSegs += DrawSeg(x1, x2, scales, topClipArr, bottomClipArr)
             if (closed) addSolid(x1, x2)
         }
+
+        /** Upper texture row at the front ceiling: the texture stands
+         *  on the lower ceiling and is drawn upward, so a door carries
+         *  its face with it; upper-unpegged hangs it from the higher
+         *  ceiling instead. */
+        private fun upperRow(line: Linedef, front: Sector, back: Sector, tex: Surface): Double =
+            if (line.upperUnpegged) 0.0
+            else (tex.height - (front.ceilingHeight - back.ceilingHeight)).toDouble()
+
+        /** Lower texture row at the back floor: the texture hangs from
+         *  the higher floor; lower-unpegged draws it as if it had begun
+         *  at the ceiling, in line with a one-sided wall beside it. */
+        private fun lowerRow(line: Linedef, front: Sector, back: Sector): Double =
+            if (line.lowerUnpegged) (front.ceilingHeight - back.floorHeight).toDouble() else 0.0
 
         private fun drawWallColumn(
             x: Int, top: Int, bottom: Int, spanTop: Int, vTop: Double,

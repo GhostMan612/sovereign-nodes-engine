@@ -64,7 +64,8 @@ class RendererSkyStripTest {
     fun `lower strip between two sky floors shows sky not wall texture`() {
         // step(): west floor 0, east floor 32, divider lower WALLTEX,
         // no masked middle. Lower strip spans y 111..150 at center.
-        // WALLTEX at y=130 is palette 94; sky at (160,130) is 41.
+        // WALLTEX at y=130 is palette 30: height 17, 15 rows below the
+        // higher floor the texture hangs from. Sky at (160,130) is 41.
         val (map, gfx) = load(SyntheticMapWad.step(
             middleTexture = "-", eastCeiling = 128, eastCeilFlat = "CEIL1"))
         val bothSky = withSectors(map, listOf(
@@ -76,7 +77,7 @@ class RendererSkyStripTest {
             "sky-to-sky lower strip must show sky, not the lower texture")
         // Control: solid floors -> lower texture still drawn.
         val fbControl = Renderer.render(map, gfx, Camera(0.0, 0.0, 0.0))
-        assertEquals(94, fbControl[160, 130],
+        assertEquals(30, fbControl[160, 130],
             "lower texture still drawn over solid floors")
     }
 

@@ -15,6 +15,7 @@
 | PLAYPAL/COLORMAP layout, PNAMES/TEXTURE1/2 composite textures, 64x64 flats, picture column-post format, sprite naming/rotation/mirroring | Unofficial Doom Specs graphics sections; DoomWiki texture/flat/sprite articles |
 | Texture/flat interchange on any surface; sky ceiling semantics | ID24 spec documents (CC0); F_SKY1 documented flat semantics |
 | Linedef pegging flags (upper/lower unpegged 0x0008/0x0010), sidedef offsets | Unofficial Doom Specs linedef section |
+| Where each wall texture hangs: one-sided from the ceiling, or standing on the floor when lower-unpegged; upper standing on the lower ceiling, or from the higher ceiling when upper-unpegged; lower from the higher floor, or as if begun at the ceiling when lower-unpegged; offsets applied afterwards | DoomWiki "Texture alignment" article, wall textures section. Prose only, no code listings used |
 | Eye height 41 units, thing editor numbers -> sprite prefixes (subset) | DoomWiki gameplay/sprite tables |
 | BSP front-to-back rendering, visplanes, drawsegs, solid-segment clipping | Documented renderer architecture (DoomWiki BSP/visplane articles, prose); implementation original |
 | Light diminishing | COLORMAP ramp documented; exact index formula is our approximation, labeled in code |

@@ -55,7 +55,10 @@ class RendererClosedTextureTest {
                 map.sectors[1].copy(floorHeight = eastFloor, ceilingHeight = eastFloor + 64),
             ))
             val fb = Renderer.render(raised, gfx, Camera(0.0, 0.0, 0.0))
-            assertEquals(EXPECTED_WALLTEX_CENTER, fb[160, 100],
+            // The texture hangs from the higher floor, so a floor 32
+            // above the front ceiling shows a row 32 further down
+            // (WALLTEX: two colour steps per row).
+            assertEquals(EXPECTED_WALLTEX_CENTER + 2 * (eastFloor - 128), fb[160, 100],
                 "east floor $eastFloor: closed face must use lower WALLTEX")
         }
     }
