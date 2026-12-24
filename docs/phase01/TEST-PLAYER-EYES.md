@@ -88,11 +88,27 @@ never a traceback or silent normalization.
 Exit 0 ok, 2 usage/refusal. Typical loop: place -> fix-loop
 rebuild/walk/shots/confirm -> undo if the eyes say no.
 
-## Next slice (design)
-- Editor UI: mapcam free camera + pick (`what`) + `set/room`
-  driving the R59 ops (snap/place/walk-from-here/undo) live,
-  instead of CLI invocations. Plan JSON stays the document; WAD
-  is always a build product, never edited, never committed.
-- Guardrails: output outside git (existing guard), no WAD
-  material in repo, patches reviewed like Claude patches,
+## Live editor UI slice (R60, scripts/eyes_live_editor.py)
+`LiveSession` drives the R59 ops from a camera in one session:
+working plan copy + camera + ops log + redo stack in memory,
+nothing written until `save` (eyes_editor guarded pair write,
+outside git, O_EXCL, never in place).
+- Commands: `at/go/side/turn` camera, `snap [X Y]`, `joins`,
+  `things [JOIN]`, `place TYPE [join=NAME] [at=X,Y] [angle=A]
+  [flags=F]` (default: snapped camera point, nearest join by
+  route distance; duplicate/overlap refused, ops-logged, redo
+  cleared), `undo`/`redo` (divergence-checked), `ops`,
+  `walkhere [NAME]`, `audit`, `save PLAN_OUT OPS_OUT`, `help`.
+  A diverged ops log refuses the next place instead of appending.
+- mapcam wiring: `snap/place/joins/things/ops/walkhere` beside
+  the camera commands; session re-syncs from the editor plan
+  before each op (`set/room/json/undo` stay the document),
+  placement rebuilds the scene at once, and a rebuild refusal
+  rolls the ops log back with the plan.
+- Standalone stdlib REPL/scripted session:
+  `python3 scripts/eyes_live_editor.py PLAN [--script FILE]`,
+  one JSON result line per command; exit 0 ok, 1 a command
+  refused, 2 usage/unreadable plan.
+- Guardrails unchanged: output outside git, no WAD material in
+  repo, plan JSON is the document, WAD always a build product,
   Glenn approves pushes/engine changes.

@@ -222,8 +222,12 @@ def place_thing(plan, join, thing, grid=DEFAULT_GRID,
         target["things"] = []
     index = len(target["things"])
     target["things"].append(clean)
+    # Deepcopy: plan and op must not share the thing dict, or an
+    # in-place plan edit silently rewrites the log op (not its
+    # inverse) and poisons undo/redo.
     op = {"op": "place-thing", "join": target.get("name"),
-          "join_index": ji, "index": index, "thing": clean,
+          "join_index": ji, "index": index,
+          "thing": copy.deepcopy(clean),
           "things_before": index, "things_after": index + 1}
     op["inverse"] = invert_op(op)
     return new, op

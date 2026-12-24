@@ -18,9 +18,15 @@ documented lump formats and texture rules; no other Doom engine, editor or node 
   json PATH VALUE       change any value in the plan, for example joins.0.style '"x"'
   check [JOIN] [old]    list walls of the joins whose pictures break at a corner or between rooms, or are
                         missing; old adds the ones that hang differently in the app before round 52
-  undo | save [FILE]
+  snap [X Y]            grid-snap the camera point (or X Y), eyes_editor grid 8
+  place TYPE [join=NAME] [at=X,Y] [angle=A] [flags=F]
+                        place a thing live at the snapped camera point in the nearest join;
+                        duplicate/overlap refused, ops-logged, scene rebuilt at once
+  joins | things [JOIN] | ops     join thing counts / a join's things / the live ops log
+  walkhere [NAME]       exact test-player shots/walk/view commands from the camera point
+  undo | redo | save [FILE]   undo restores plan and ops log together; redo reapplies a live op
 """
-import importlib.util, json, math, os, struct, sys
+import copy, importlib.util, json, math, os, struct, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -257,18 +263,70 @@ class Scene:
         return im
 
 
+def _kv_val(v):
+    if v and (v.lstrip("-").replace(".", "", 1).isdigit() or v[0] in '["{'):
+        try: return json.loads(v)
+        except ValueError: return v
+    return v
+
 class Editor:
     def __init__(self, plan, wad):
         self.file = plan; self.plan = json.load(open(plan, encoding="utf-8")); self.wad = B.Wad(open(wad, "rb").read()); self.pics = Pictures(self.wad)
-        self.marks = {}; self.old, self.cam = [], [832.0, -896.0, 90.0, None, 0.0]; self.rebuild()
+        self.marks = {}; self.old, self.cam = [], [832.0, -896.0, 90.0, None, 0.0]; self.live = None; self.future = []; self.rebuild()
+
+    def session(self):
+        """The live eyes_editor session over the current plan, loaded
+        from the repo scripts beside the builder. The session plan is
+        re-synced from the editor before every op, so set/room/json
+        and undo stay the document; a diverged ops log then refuses
+        in place() instead of appending blindly."""
+        if self.live is None:
+            scripts = os.path.dirname(os.path.abspath(os.environ["MAPCAM_BUILDER"]))
+            if scripts not in sys.path: sys.path.insert(0, scripts)
+            import eyes_live_editor
+            self.live = eyes_live_editor.LiveSession(self.plan, plan_path=self.file)
+        self.live.sync_plan(self.plan, self.cam[:3])
+        return self.live
 
     def rebuild(self):
         _, op, joins, _ = B.build(self.plan, self.wad); self.sc = Scene(op, joins, self.pics)
 
+    # One linear history for every edit (set/room/json/place):
+    # entries are (plan JSON, live ops-log snapshot). Undo/redo
+    # restore plan and log together, transactionally -- a rebuild
+    # failure restores both stacks and the document, so a refused
+    # undo/redo never consumes or resurrects an op.
+    def _entry(self):
+        return (json.dumps(self.plan),
+                self.live.snapshot_log() if self.live is not None else None)
+
+    def _restore(self, entry):
+        plan, snap = entry
+        self.plan = json.loads(plan)
+        if self.live is not None:
+            # snap None = entry predates the live session, when
+            # the ops log was empty by construction.
+            self.live.restore_log(snap if snap is not None
+                                  else ({"version": 1, "ops": []}, []))
+
+    def _commit(self, keep):
+        self.rebuild(); self.old.append(keep); self.future = []
+
     def change(self, fn):
-        keep = json.dumps(self.plan); fn()
-        try: self.rebuild(); self.old.append(keep)
-        except B.PlanError as e: self.plan = json.loads(keep); print("  refused:", e); self.refused = True
+        keep = self._entry()
+        try:
+            fn()
+            if json.dumps(self.plan) == keep[0]: return  # no-op edit: history/future untouched
+            self._commit(keep)
+        except (B.PlanError, ValueError, TypeError, AttributeError, KeyError, OverflowError, IndexError) as e:
+            self._restore(keep); print("  refused:", e); self.refused = True
+
+    def _step(self, src, dst, label):
+        if not src: print("  refused: nothing to", label); self.refused = True; return
+        entry, cur = src.pop(), self._entry()
+        try: self._restore(entry); self.rebuild(); dst.append(cur)
+        except (B.PlanError, ValueError, TypeError, AttributeError, KeyError, OverflowError, IndexError) as e:
+            self._restore(cur); src.append(entry); print("  refused:", e); self.refused = True
 
     def eye(self):
         x, y, a, z, t = self.cam
@@ -297,9 +355,11 @@ class Editor:
         return full
 
     def run(self, cmds):
-        bad = 0
+        bad = 0; self.refused = False
         for q in cmds:
-            w = q.split(); c, r = w[0], w[1:]; val = lambda v: json.loads(v) if v.lstrip("-").replace(".", "", 1).isdigit() or v[0] in '["{' else v
+            w = q.split()
+            if not w: continue
+            c, r = w[0], w[1:]; val = lambda v: _kv_val(v)
             kv = dict((k, val(v)) for k, v in (z.split("=", 1) for z in r if "=" in z)); t = math.radians(self.cam[2])
             if c == "at": self.cam = [float(r[0]), float(r[1]), float(r[2]), float(r[3]) if len(r) > 3 else None, 0.0]
             elif c in ("go", "side"):
@@ -328,7 +388,23 @@ class Editor:
                 self.change(go)
             elif c == "check":
                 faults = self.sc.check(next((x for x in r if x != "old"), None), "old" in r); print("  %d faults" % len(faults)); print("\n".join("   " + b for b in faults)) if faults else None; bad = bad or (1 if faults else 0)
-            elif c == "undo": self.plan = json.loads(self.old.pop()); self.rebuild()
+            elif c in ("snap", "joins", "things", "ops", "walkhere"):
+                try: print(" ", json.dumps(self.session().run_command(q)))
+                except (ValueError, TypeError, AttributeError, KeyError, OverflowError) as e: print("  refused:", e); self.refused = True
+            elif c == "place":
+                try:
+                    s = self.session(); keep = self._entry()
+                    out = s.run_command(q); self.plan = copy.deepcopy(s.plan)
+                    try: self._commit(keep); print(" ", json.dumps(out))
+                    except (B.PlanError, ValueError, TypeError, AttributeError, KeyError, OverflowError, IndexError) as e:
+                        self._restore(keep); print("  refused:", e); self.refused = True
+                except (ValueError, TypeError, AttributeError, KeyError, OverflowError) as e: print("  refused:", e); self.refused = True
+            elif c == "undo":
+                if r: print("  refused: usage: undo"); self.refused = True; continue
+                self._step(self.old, self.future, "undo")
+            elif c == "redo":
+                if r: print("  refused: usage: redo"); self.refused = True; continue
+                self._step(self.future, self.old, "redo")
             elif c == "save":
                 with open(self.inside(r[0]) if r else self.file, "w") as f: json.dump(self.plan, f, indent=1)
             else: print("unknown:", q); bad = 1
