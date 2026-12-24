@@ -17,8 +17,9 @@ import org.junit.jupiter.api.Test
  * join the lump), entry reuses the E2M8 boss singleton's bridge
  * exit seam object, the exit is a pattern-inferred chapter
  * break (no E3M2 seam in the plan JSON), and the hard-break
- * guards extend to E3M9/E3M8 while no E3 secret host is
- * asserted anywhere. Prepare / route / exit-advance wiring is
+ * guards extend to E3M9/E3M8 (the verified E3 secret host is
+ * E3M6, R61, declared in the continuation plan -- never this
+ * cluster). Prepare / route / exit-advance wiring is
  * in [ClusterPreparationTest].
  */
 class StitchMaskE3M1E3M2Test {
@@ -71,8 +72,9 @@ class StitchMaskE3M1E3M2Test {
         assertEquals("E3M3", exit.dst)
         assertFalse(exit.physical); assertTrue(exit.vista)
         assertEquals("sky-landmark", exit.vistaTarget)
-        // No secret leg is declared for E3 anywhere in the plan:
-        // the secret host is unverified in-repo, never invented.
+        // No secret leg touches this cluster: the verified E3
+        // host is E3M6 (R61), declared in the continuation
+        // plan, and E3M2 still has no secret-exit target.
         assertTrue(E3M1E3M2Cluster.seams.none { it.kind == "secret" })
         assertTrue(
             E3M1E3M2Cluster.seams.none { it.src == "E3M9" || it.dst == "E3M9" },

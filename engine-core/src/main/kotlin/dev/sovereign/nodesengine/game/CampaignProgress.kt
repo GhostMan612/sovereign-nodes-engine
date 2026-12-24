@@ -174,14 +174,17 @@ object CampaignMaps {
     )
 
     /**
-     * Secret legs inside a chapter, explicit per chapter (Round 26).
-     * Only legs the stitch plan / documented structure names are
-     * listed: E1M3->E1M9->E1M4 and E2M5->E2M9->E2M6 (stitch PLAN,
-     * [E2M5E2M8E2M9Plan]), MAP15->MAP31->MAP16 with the nested
-     * MAP31->MAP32->MAP16. The pre-R26 simplified table gave every
-     * E# chapter a mapIndex-2 host, which invented E2M3->E2M9,
-     * left the real E2M5 host with no target, and returned E2M9 to
-     * E2M4. Chapters with no listed leg (E3-E6, NRFTL, RUST) fail
+     * Secret legs inside a chapter, explicit per chapter (Round 26;
+     * E3 leg Round 61). Only legs the stitch plan / documented
+     * structure names are listed: E1M3->E1M9->E1M4 and
+     * E2M5->E2M9->E2M6 (stitch PLAN, [E2M5E2M8E2M9Plan]),
+     * E3M6->E3M9->E3M7 (measured secret exit on E3M6, Glenn
+     * approved 24 Dec 2026; normal E3M6 exit skips to E3M7),
+     * MAP15->MAP31->MAP16 with the nested MAP31->MAP32->MAP16.
+     * The pre-R26 simplified table gave every E# chapter a
+     * mapIndex-2 host, which invented E2M3->E2M9, left the real
+     * E2M5 host with no target, and returned E2M9 to E2M4.
+     * Chapters with no listed leg (E4-E6, NRFTL, RUST) fail
      * closed: a secret-flagged exit there advances as a normal exit
      * and never invents a secret map; adding a leg is a deliberate
      * plan-data change. Branch overlay is separate and takes
@@ -190,6 +193,7 @@ object CampaignMaps {
     private val secretLegs: Map<String, List<SecretLeg>> = mapOf(
         "E1" to listOf(SecretLeg(hostIndex = 2, secretIndex = 8, returnIndex = 3)),
         "E2" to listOf(SecretLeg(hostIndex = 4, secretIndex = 8, returnIndex = 5)),
+        "E3" to listOf(SecretLeg(hostIndex = 5, secretIndex = 8, returnIndex = 6)),
         "DOOM2" to listOf(
             SecretLeg(hostIndex = 14, secretIndex = 30, returnIndex = 15),
             SecretLeg(hostIndex = 30, secretIndex = 31, returnIndex = 15),
@@ -277,7 +281,8 @@ object CampaignAdvance {
     private fun nextCampaignMap(position: CampaignPosition): AdvanceResult {
         // Secret maps return to the map after their host (same leg
         // table as secret entry, so entry/return cannot drift):
-        // E1M9->E1M4, E2M9->E2M6, MAP31/MAP32->MAP16. A secret map
+        // E1M9->E1M4, E2M9->E2M6, E3M9->E3M7, MAP31/MAP32->MAP16.
+        // A secret map
         // reached in a chapter with no listed leg falls through to
         // the ordinary next-index/chapter-boundary handling.
         val chapter = position.chapter

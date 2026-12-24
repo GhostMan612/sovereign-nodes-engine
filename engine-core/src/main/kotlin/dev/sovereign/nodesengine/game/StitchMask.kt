@@ -1553,14 +1553,12 @@ object E2M5E2M8E2M9Plan {
  * it exactly like E1M8/E2M8 and the routing guard already
  * refuses any E-chapter cluster reaching the finale. E3M9 is
  * the secret map by the same episode shape as E1M9/E2M9 and is
- * guarded as a secret map. The secret HOST is NOT verified
- * in-repo: no plan seam names an E3 secret leg, and the R27
- * per-chapter `secretLegs` table in CampaignProgress lists
- * E1/E2 (and 32-map chapter) legs only -- E3 has no leg and
- * fails closed (a secret-flagged exit advances as normal and
- * never invents E3M9). No E3 secret host (E3M6 or otherwise)
- * is asserted in this plan; adding a leg needs verified plan
- * data. This cluster is safe under that table: internal
+ * guarded as a secret map. Its host is E3M6 (Round 61: secret
+ * exit measured on E3M6, Glenn approved 24 Dec 2026;
+ * E3M6->E3M9, return E3M7, skip E3M6->E3M7 -- declared in
+ * [E3ContinuationPlan] and routed by the per-chapter
+ * `secretLegs` table in CampaignProgress; E3M8 hosts
+ * nothing). This cluster is safe under that table: internal
  * origin E3M1's authored exit lines (incl. any
  * secret exit) go inert as seam triggers at bake, and final
  * origin E3M2 (index 1) has no secret-exit target in the
@@ -1704,9 +1702,11 @@ object E3M1E3M2Cluster {
  * NOTHING to a physical cluster. E3M3-E3M7 are unassigned
  * single-map origins in campaign order (chapter E3, map
  * indices 2-6 in [Campaign]/[CampaignMaps]); normal campaign
- * advance walks them one map at a time and no stitch seam
- * between them is declared here -- declaring sequential seam
- * shapes would invent legs no plan has scored. A later plan
+ * advance walks them one map at a time and no mainline stitch
+ * seam between them is declared here -- declaring sequential
+ * seam shapes would invent legs no plan has scored. (The
+ * verified E3 secret leg below is the exception: hard-break
+ * routing facts, not a cluster assignment.) A later plan
  * round with census/seam data may assign clusters; until then
  * [SeamCaller.isConsecutiveCluster] refuses any prepared
  * cluster starting at an unassigned origin, fail-closed to the
@@ -1724,17 +1724,21 @@ object E3M1E3M2Cluster {
  *   ([Campaign] chapter order E3 -> E4). Both seam shapes are
  *   pattern-inferred from those two documented pairs, labelled
  *   as such, never physical.
- * - E3M9 is the secret map by episode shape and is guarded as
- *   a secret map, but its HOST is unverified in-repo: no plan
- *   seam names an E3 secret leg, and the R27 per-chapter
- *   `secretLegs` table in CampaignProgress lists E1/E2 (and
- *   32-map chapter) legs only -- E3 has no leg and fails
- *   closed (a secret-flagged exit advances as normal and
- *   never invents E3M9). [secretHost],
- *   [secretEntrySeam], and [secretReturnSeam] are therefore
- *   null -- no E3 secret leg is asserted, and [enterSingleton]
- *   has no legal seam into E3M9. Wiring a host (E3M6 or
- *   otherwise) needs verified plan data, not this lane.
+ * - E3M9 is the secret map and is guarded as a secret map.
+ *   Its host is E3M6 (Round 61: secret exit measured on
+ *   E3M6, Glenn approved 24 Dec 2026 -- the leg the earlier
+ *   plan data could not verify, and NOT E3M8, which has no
+ *   exit line): [secretEntrySeam] E3M6->E3M9 (secret,
+ *   virtual, NO vista) and [secretReturnSeam] E3M9->E3M7
+ *   (secret-return, virtual, NO vista) are hard breaks,
+ *   E3M9 never co-resident, and [skipSeam] E3M6->E3M7 (skip,
+ *   virtual, sky-landmark vista) is the normal exit past
+ *   the secret, mirroring the E2M5/E2M9/E2M6 shape. The
+ *   per-chapter `secretLegs` table in CampaignProgress
+ *   routes the same leg (host index 5, secret 8, return 6),
+ *   so plan and campaign advance cannot drift. No cluster
+ *   assignment is made here: E3M6/E3M7 stay unassigned
+ *   singletons until a later plan round assigns the lump.
  *
  * Census grounding: NONE for E3M3-E3M9 in the available
  * metadata, therefore none asserted: [linedefsByOrigin],
@@ -1754,10 +1758,11 @@ object E3ContinuationPlan {
         listOf("E3M3", "E3M4", "E3M5", "E3M6", "E3M7")
     /** Boss finale singleton; never grafted (arena reveal). */
     const val BOSS_ORIGIN = "E3M8"
-    /** Secret map singleton; guarded, host unverified (below). */
+    /** Secret map singleton; guarded, host E3M6 (below). */
     const val SECRET_ORIGIN = "E3M9"
-    /** Every E3M3-onward origin this plan covers, route order
-     *  with the secret map last (lump order, not play order). */
+    /** Every E3M3-onward origin this plan covers. Roster
+     *  order, not play order: in play E3M9 sits inline after
+     *  its host E3M6, before the E3M7 return. */
     val singletonOrigins = unassignedOrigins + BOSS_ORIGIN + SECRET_ORIGIN
 
     /** Census UNVERIFIED for every continuation origin: null,
@@ -1767,10 +1772,31 @@ object E3ContinuationPlan {
     val secretSectorsByOrigin: Map<String, Int>? = null
     /** Computer-map placement UNVERIFIED: null, not empty. */
     val computerMapOrigins: Set<String>? = null
-    /** Secret host UNVERIFIED in-repo: null, never invented. */
-    val secretHost: String? = null
-    val secretEntrySeam: ClusterSeam? = null
-    val secretReturnSeam: ClusterSeam? = null
+    /** Secret host (R61, measured + Glenn approved): E3M6.
+     *  E3M8 hosts nothing -- it has no exit line. */
+    const val secretHost = "E3M6"
+    /** Secret exit into E3M9: virtual, NO vista -- a secret
+     *  is never previewed (mirrors E2M5->E2M9). */
+    val secretEntrySeam = ClusterSeam(
+        secretHost, SECRET_ORIGIN, kind = "secret",
+        physical = false, vista = false,
+    )
+    /** Secret return to E3M7: virtual, NO vista (mirrors
+     *  E2M9->E2M6). Arrival is virtual, so E3M7 keeps exactly
+     *  one physical arrival however it is later clustered. */
+    val secretReturnSeam = ClusterSeam(
+        SECRET_ORIGIN, "E3M7", kind = "secret-return",
+        physical = false, vista = false,
+    )
+    /** Skip: the host's normal exit past the secret map.
+     *  Virtual with sky-landmark vista in this plan (no
+     *  cluster assignment yet; mirrors the E2M5->E2M6 skip
+     *  entry seam). A later lump assignment may graft it
+     *  like any mainline seam (R49), never the secret leg. */
+    val skipSeam = ClusterSeam(
+        secretHost, "E3M7", kind = "skip",
+        physical = false, vista = true,
+    )
 
     /** Same seam object the E3M1+E3M2 cluster exits through:
      *  one definition, so the two plans cannot drift apart. */
@@ -1791,11 +1817,15 @@ object E3ContinuationPlan {
     /**
      * Every seam this plan declares. Deliberately NOT a
      * continuous route: between [entrySeam] (into E3M3) and
-     * [bossEntrySeam] (out of E3M7) the campaign advances
-     * E3M3->...->E3M7 as single maps with no stitch seam
-     * declared, and no seam touches [SECRET_ORIGIN] at all.
+     * [secretEntrySeam]/[skipSeam] (out of E3M6) the campaign
+     * advances E3M3->...->E3M6 as single maps with no stitch
+     * seam declared; the only seams touching [SECRET_ORIGIN]
+     * are the verified secret leg and its return.
      */
-    val declaredSeams = listOf(entrySeam, bossEntrySeam, bossExitSeam)
+    val declaredSeams = listOf(
+        entrySeam, secretEntrySeam, secretReturnSeam, skipSeam,
+        bossEntrySeam, bossExitSeam,
+    )
 
     /** True iff [origin] is an unassigned E3M3-E3M7 singleton
      *  no prepared cluster may start at (see class doc). */
@@ -1812,15 +1842,23 @@ object E3ContinuationPlan {
 
     /**
      * Enter a continuation singleton via its legal entry seam:
-     * E3M3 via the shared chapter break, E3M8 via the boss-exit
-     * break. The caller supplies a FRESH [MaskState]: reveal
-     * state from the neighbouring cluster/map must not carry
-     * across a virtual seam. Idempotent on repeat entry.
-     * Returns null for any other seam -- in particular there is
-     * NO legal seam into E3M9 (host unverified, no secret leg
-     * declared), none between the unassigned singletons, and
-     * no E3M8<->E3M9 seam in either direction. E3M4-E3M7 are
-     * entered by normal single-map campaign advance, not here.
+     * E3M3 via the shared chapter break, E3M9 via the secret
+     * entry, E3M7 via either rejoin seam ([skipSeam] or
+     * [secretReturnSeam] -- the double rejoin the E1M4+E1M5 /
+     * E2M6+E2M7 clusters accept on their entry, here on the
+     * return singleton itself since no E3M7 cluster is
+     * assigned yet; both reset keys and arm the same E3M7
+     * checkpoint idempotently, whichever path the player
+     * took), and E3M8 via the boss-exit break. The caller
+     * supplies a FRESH [MaskState]: reveal state from the
+     * neighbouring cluster/map must not carry across a
+     * virtual seam. Idempotent on repeat entry. Returns null
+     * for any other seam -- in particular no wrong-host leg
+     * into E3M9 (E3M8 or any other host), no grafted/vista
+     * variant of the secret leg or return, none between the
+     * other unassigned singletons, and no E3M8<->E3M9 seam in
+     * either direction. E3M4-E3M6 are entered by normal
+     * single-map campaign advance, not here.
      */
     fun enterSingleton(
         state: MaskState,
@@ -1829,6 +1867,8 @@ object E3ContinuationPlan {
     ): EntryResult? {
         val origin = when (via) {
             entrySeam -> "E3M3"
+            secretEntrySeam -> SECRET_ORIGIN
+            skipSeam, secretReturnSeam -> "E3M7"
             bossEntrySeam -> BOSS_ORIGIN
             else -> return null
         }
@@ -1869,6 +1909,15 @@ object E3ContinuationPlan {
             shelfSpanX = 0, shelfSpanY = 0,
             seams = when (origin) {
                 "E3M3" -> listOf(entrySeam)
+                // Host exits: secret leg + skip.
+                secretHost -> listOf(secretEntrySeam, skipSeam)
+                // Return singleton: both rejoins in, boss-exit out.
+                "E3M7" -> listOf(
+                    skipSeam, secretReturnSeam, bossEntrySeam,
+                )
+                SECRET_ORIGIN -> listOf(
+                    secretEntrySeam, secretReturnSeam,
+                )
                 BOSS_ORIGIN -> listOf(bossEntrySeam, bossExitSeam)
                 else -> emptyList()
             },

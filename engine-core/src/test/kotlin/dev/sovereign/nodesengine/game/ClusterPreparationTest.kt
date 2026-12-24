@@ -1553,9 +1553,9 @@ class ClusterPreparationTest {
     @Test
     fun `E3M1E3M2 secret flag has no secret target and still advances once`() {
         // Final origin E3M2 (index 1) has no secret-exit target
-        // in the campaign table, and no E3 secret host is
-        // verified in-repo: a secret-flagged cluster exit must
-        // not invent E3M9.
+        // in the campaign table (the verified E3 host is E3M6,
+        // R61): a secret-flagged cluster exit must not invent
+        // E3M9.
         val shell = GameStateMachine(position = CampaignPosition(2, 0))
         assertTrue(shell.beginCluster(e3m1e3m2, "E1M1"))
         val result = shell.onLevelComplete(sim(secretExit = true))

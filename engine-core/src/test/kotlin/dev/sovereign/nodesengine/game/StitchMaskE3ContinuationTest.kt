@@ -15,8 +15,10 @@ import org.junit.jupiter.api.Test
  * against -- what is tested is the honest shape: E3M3-E3M7
  * unassigned singletons no prepared cluster may start at,
  * E3M8 boss / E3M9 secret guarded, entry reusing the shared
- * E3M1+E3M2 exit seam object, and NO secret host/leg asserted
- * anywhere. No authored geometry, no WAD payload.
+ * E3M1+E3M2 exit seam object, and the verified E3 secret leg
+ * (R61: host E3M6, return E3M7, skip E3M6->E3M7) declared as
+ * virtual hard breaks with a double-rejoin entry into E3M7.
+ * No authored geometry, no WAD payload.
  */
 class StitchMaskE3ContinuationTest {
 
@@ -40,10 +42,14 @@ class StitchMaskE3ContinuationTest {
         assertNull(E3ContinuationPlan.sectorsByOrigin)
         assertNull(E3ContinuationPlan.secretSectorsByOrigin)
         assertNull(E3ContinuationPlan.computerMapOrigins)
-        // Secret host unverified in-repo: no leg asserted.
-        assertNull(E3ContinuationPlan.secretHost)
-        assertNull(E3ContinuationPlan.secretEntrySeam)
-        assertNull(E3ContinuationPlan.secretReturnSeam)
+        // Verified secret leg (R61): host E3M6, never E3M8.
+        assertEquals("E3M6", E3ContinuationPlan.secretHost)
+        assertEquals("E3M6", E3ContinuationPlan.secretEntrySeam.src)
+        assertEquals("E3M9", E3ContinuationPlan.secretEntrySeam.dst)
+        assertEquals("E3M9", E3ContinuationPlan.secretReturnSeam.src)
+        assertEquals("E3M7", E3ContinuationPlan.secretReturnSeam.dst)
+        assertEquals("E3M6", E3ContinuationPlan.skipSeam.src)
+        assertEquals("E3M7", E3ContinuationPlan.skipSeam.dst)
         for (origin in E3ContinuationPlan.unassignedOrigins) {
             assertTrue(E3ContinuationPlan.isUnassigned(origin), origin)
         }
@@ -72,27 +78,39 @@ class StitchMaskE3ContinuationTest {
         assertEquals("bridge", bossOut.kind)
         assertFalse(bossOut.physical); assertTrue(bossOut.vista)
         assertEquals("sky-landmark", bossOut.vistaTarget)
-        // Exactly three declared seams, none physical, none
-        // touching the secret map, no secret/secret-return leg,
-        // and no invented sequential seam between the
-        // unassigned singletons.
+        // Secret leg (R61): entry + return virtual, NO vista
+        // either way; skip virtual with sky-landmark vista,
+        // mirroring the E2M5->E2M6 skip entry seam.
+        val secretIn = E3ContinuationPlan.secretEntrySeam
+        assertEquals("secret", secretIn.kind)
+        assertFalse(secretIn.physical); assertFalse(secretIn.vista)
+        val secretOut = E3ContinuationPlan.secretReturnSeam
+        assertEquals("secret-return", secretOut.kind)
+        assertFalse(secretOut.physical); assertFalse(secretOut.vista)
+        val skip = E3ContinuationPlan.skipSeam
+        assertEquals("skip", skip.kind)
+        assertFalse(skip.physical); assertTrue(skip.vista)
+        assertEquals("sky-landmark", skip.vistaTarget)
+        // Exactly six declared seams, none physical, and the
+        // only seams touching the secret map are the verified
+        // leg + return (no E3M8 host leg, no invented
+        // sequential seam between the other singletons).
         assertEquals(
             listOf(
                 E3ContinuationPlan.entrySeam,
+                E3ContinuationPlan.secretEntrySeam,
+                E3ContinuationPlan.secretReturnSeam,
+                E3ContinuationPlan.skipSeam,
                 E3ContinuationPlan.bossEntrySeam,
                 E3ContinuationPlan.bossExitSeam,
             ),
             E3ContinuationPlan.declaredSeams,
         )
         assertTrue(E3ContinuationPlan.declaredSeams.none { it.physical })
-        assertTrue(
-            E3ContinuationPlan.declaredSeams.none {
+        assertEquals(
+            listOf(secretIn, secretOut),
+            E3ContinuationPlan.declaredSeams.filter {
                 it.src == "E3M9" || it.dst == "E3M9"
-            },
-        )
-        assertTrue(
-            E3ContinuationPlan.declaredSeams.none {
-                it.kind == "secret" || it.kind == "secret-return"
             },
         )
         assertTrue(
@@ -108,7 +126,7 @@ class StitchMaskE3ContinuationTest {
     }
 
     @Test
-    fun `singleton entry only via chapter and boss-exit breaks`() {
+    fun `singleton entry only via declared hard-break seams`() {
         val state = MaskState()
         val first = E3ContinuationPlan.enterSingleton(
             state, E3ContinuationPlan.entrySeam,
@@ -138,17 +156,70 @@ class StitchMaskE3ContinuationTest {
         assertNotNull(boss)
         assertTrue(boss!!.firstEntry)
         assertEquals("E3M8", bossState.currentOrigin)
+        // Secret entry into E3M9 via the verified leg, on
+        // fresh state; repeat entry idempotent.
+        val secretState = MaskState()
+        val secret = E3ContinuationPlan.enterSingleton(
+            secretState, E3ContinuationPlan.secretEntrySeam,
+            checkpointAlreadyArmed = false,
+        )
+        assertNotNull(secret)
+        assertTrue(secret!!.firstEntry)
+        assertTrue(secret.keyReset)
+        assertTrue(secret.checkpointArmed)
+        assertEquals("E3M9", secretState.currentOrigin)
+        // Double rejoin into E3M7: skip and secret-return both
+        // enter, same checkpoint armed at most once.
+        val rejoinState = MaskState()
+        val viaSkip = E3ContinuationPlan.enterSingleton(
+            rejoinState, E3ContinuationPlan.skipSeam,
+            checkpointAlreadyArmed = false,
+        )
+        assertNotNull(viaSkip)
+        assertTrue(viaSkip!!.firstEntry)
+        assertTrue(viaSkip.keyReset)
+        assertTrue(viaSkip.checkpointArmed)
+        assertEquals("E3M7", rejoinState.currentOrigin)
+        val viaReturn = E3ContinuationPlan.enterSingleton(
+            rejoinState, E3ContinuationPlan.secretReturnSeam,
+            checkpointAlreadyArmed = true,
+        )
+        assertNotNull(viaReturn)
+        assertFalse(viaReturn!!.firstEntry)
+        assertTrue(viaReturn.keyReset)
+        assertFalse(viaReturn.checkpointArmed)
+        assertEquals("E3M7", rejoinState.currentOrigin)
+        // Return-first arrival arms the same checkpoint.
+        val returnFirst = MaskState()
+        val viaReturnFirst = E3ContinuationPlan.enterSingleton(
+            returnFirst, E3ContinuationPlan.secretReturnSeam,
+            checkpointAlreadyArmed = false,
+        )
+        assertNotNull(viaReturnFirst)
+        assertTrue(viaReturnFirst!!.firstEntry)
+        assertTrue(viaReturnFirst.checkpointArmed)
+        assertEquals("E3M7", returnFirst.currentOrigin)
         // Illegal entries mutate nothing: the bridge exit, a
-        // grafted chapter break, an invented secret leg into
-        // E3M9 (any host), an invented sequential seam, and
-        // the E3M1+E3M2 internal graft.
+        // grafted chapter break, a wrong-host secret leg into
+        // E3M9 (E3M8 finale as host, or any other host),
+        // grafted/vista variants of the verified leg and
+        // return, an invented sequential seam, and the
+        // E3M1+E3M2 internal graft.
         for (via in listOf(
             E3ContinuationPlan.bossExitSeam,
             E3ContinuationPlan.entrySeam.copy(physical = true),
             ClusterSeam(
-                "E3M6", "E3M9", kind = "secret",
+                "E3M8", "E3M9", kind = "secret",
                 physical = false, vista = false,
             ),
+            ClusterSeam(
+                "E3M5", "E3M9", kind = "secret",
+                physical = false, vista = false,
+            ),
+            E3ContinuationPlan.secretEntrySeam.copy(physical = true),
+            E3ContinuationPlan.secretEntrySeam.copy(vista = true),
+            E3ContinuationPlan.secretReturnSeam.copy(physical = true),
+            E3ContinuationPlan.secretReturnSeam.copy(vista = true),
             ClusterSeam(
                 "E3M3", "E3M4", kind = "mainline",
                 physical = true, vista = true,
@@ -226,9 +297,14 @@ class StitchMaskE3ContinuationTest {
         assertTrue(validate(listOf("E3M3", "E2M9")).any { "E2M9" in it })
         assertTrue(validate(listOf("E3M3", "E1M8")).any { "E1M8" in it })
         // Grafted hard breaks deny even inside a legal origin
-        // list -- in particular grafting the boss-exit break
-        // or the bridge into E4.
+        // list -- in particular grafting the secret leg, its
+        // return, the boss-exit break, or the bridge into E4.
+        // A vista on the secret leg/return denies too.
         for (grafted in listOf(
+            E3ContinuationPlan.secretEntrySeam.copy(physical = true),
+            E3ContinuationPlan.secretReturnSeam.copy(physical = true),
+            E3ContinuationPlan.secretEntrySeam.copy(vista = true),
+            E3ContinuationPlan.secretReturnSeam.copy(vista = true),
             E3ContinuationPlan.bossEntrySeam.copy(physical = true),
             E3ContinuationPlan.bossExitSeam.copy(physical = true),
         )) {

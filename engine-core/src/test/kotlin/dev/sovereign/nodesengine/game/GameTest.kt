@@ -305,15 +305,25 @@ class GameTest {
         assertEquals("E2M6", next(1, 4, secret = false))
         assertEquals("E2M6", next(1, 8, secret = false))
         assertEquals("E2M6", next(1, 8, secret = true))
+        // E3 leg (R61, measured E3M6 secret exit, Glenn
+        // approved): E3M6 secret -> E3M9 -> E3M7; the host's
+        // normal exit also lands on E3M7 (skip seam). E3M8
+        // hosts nothing.
+        assertEquals("E3M9", next(2, 5, secret = true))
+        assertEquals("E3M7", next(2, 5, secret = false))
+        assertEquals("E3M7", next(2, 8, secret = false))
+        assertEquals("E3M7", next(2, 8, secret = true))
+        assertNull(CampaignMaps.secretExitTarget("E3", 7))
         // Non-hosts never invent a secret map: a secret-flagged
         // exit advances exactly like a normal exit. Covers the
         // old table's invented E2M3 host, cluster-final origins
-        // E2M4/E2M7, and chapters with no listed leg (E3-E6,
-        // NRFTL, RUST) at the old generic host index and beyond.
+        // E2M4/E2M7, E3 non-hosts, and chapters with no listed
+        // leg (E4-E6, NRFTL, RUST) at the old generic host
+        // index and beyond.
         for ((chapter, map) in listOf(
             0 to 0, 0 to 1, 0 to 3, 0 to 6,
             1 to 0, 1 to 2, 1 to 3, 1 to 5, 1 to 6,
-            2 to 2, 2 to 5, 3 to 1, 3 to 2, 4 to 2, 5 to 2,
+            2 to 2, 3 to 1, 3 to 2, 4 to 2, 5 to 2,
             7 to 2, 10 to 2,
         )) {
             assertEquals(
@@ -340,9 +350,10 @@ class GameTest {
         // Leg table is the single entry/return authority.
         assertEquals(8, CampaignMaps.secretExitTarget("E1", 2))
         assertEquals(8, CampaignMaps.secretExitTarget("E2", 4))
+        assertEquals(8, CampaignMaps.secretExitTarget("E3", 5))
         assertEquals(3, CampaignMaps.secretReturnTarget("E1", 8))
         assertEquals(5, CampaignMaps.secretReturnTarget("E2", 8))
-        assertNull(CampaignMaps.secretReturnTarget("E3", 8))
+        assertEquals(6, CampaignMaps.secretReturnTarget("E3", 8))
     }
 
     @Test

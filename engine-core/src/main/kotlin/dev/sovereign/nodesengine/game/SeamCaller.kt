@@ -98,9 +98,11 @@ object SeamCaller {
      * routes; its chapter-break exit lands on E3M3, which the
      * stitch plan does not assign to any cluster (the Op1-Op3
      * roster ends at E3M2), so E3M3 starts as the single map,
-     * as do the E3M8 boss finale and E3M9 secret map -- the E3
-     * secret host is unverified in-repo and no secret leg is
-     * invented here (see [E3M1E3M2Cluster]). Round 28 adds no
+     * as do the E3M8 boss finale and E3M9 secret map -- the
+     * verified E3 secret leg E3M6->E3M9->E3M7 (Round 61,
+     * [E3ContinuationPlan]) is routed by the campaign advance
+     * leg table as single maps, never walked into as a
+     * corridor. Round 28 adds no
      * seventh spec: E3M3-E3M7 stay unassigned singletons under
      * [E3ContinuationPlan] (no census/seam data to bake from),
      * and [isConsecutiveCluster] refuses any prepared cluster

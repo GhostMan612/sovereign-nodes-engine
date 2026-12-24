@@ -11,7 +11,7 @@ Op1-Op3 roster): Op1 = E1M1..E1M5+E1M9, Op2 = E1M6..E1M8+E2M1..E2M4,
 Op3 = E2M5..E2M9+E3M1+E3M2 exactly as the existing stitch plans.
 Every remaining chapter segment is split into ceil(n/7) Operations
 of balanced size (differ by at most one, larger first), in route
-order with verified secret legs inline (E1/E2 and the 32-map
+order with verified secret legs inline (E1/E2/E3 and the 32-map
 MAP15->MAP31->MAP32->MAP16 legs from CampaignMaps). Branch maps
 attach to their host map's Operation, so each of the 196 maps is
 in exactly one manifest. Op4-Op30 are this compiler's generated
@@ -34,7 +34,8 @@ SeamCorridor.planSeam gates):
          below the planner floor, or a cluster cap exceeded.
   Skip seams (R49, Glenn 22 Dec 2026 lifted H-SKIP): the normal
   exit of a verified secret host past its secret map
-  (E1M3->E1M4, E2M5->E2M6, MAP15->MAP16 in DOOM2/PLUTONIA/TNT)
+  (E1M3->E1M4, E2M5->E2M6, E3M6->E3M7, MAP15->MAP16 in
+  DOOM2/PLUTONIA/TNT)
   is ordinary mainline progression, not a hard break. It buckets
   exactly like a mainline seam -- same geometry gates, score
   floor, cluster caps, Operation-boundary denial -- and may
@@ -211,6 +212,10 @@ BRANCHES = [
 SECRET_LEGS = {
     "E1": [(2, 8, 3)],
     "E2": [(4, 8, 5)],
+    # R61: E3M6 secret exit measured, Glenn approved
+    # 24 Dec 2026: E3M6->E3M9, return E3M7, skip
+    # E3M6->E3M7. E3M8 hosts nothing.
+    "E3": [(5, 8, 6)],
     "DOOM2": [(14, 30, 15), (30, 31, 15)],
     "PLUTONIA": [(14, 30, 15), (30, 31, 15)],
     "TNT": [(14, 30, 15), (30, 31, 15)],
@@ -611,7 +616,7 @@ def build_seams(maps, chapter_route, ops, op_of):
             add(by_index[sec], by_index[ret], "secret-return",
                 op_of[by_index[sec]])
     # Finale chapter-exit seams not already present (finale followed
-    # in-route by an unverified secret map, e.g. E3M8 -> E4M1).
+    # in-route by an unverified secret map, e.g. E4M8 -> E5M1).
     chapter_ids = [c for c, _t, _n in CHAPTERS]
     for ci, chapter in enumerate(chapter_ids[:-1]):
         route = chapter_route[chapter]
@@ -1421,20 +1426,21 @@ def cmd_check(args):
     # R46 lane E1-E3: 9 maps each (E1M1..E1M9 etc.),
     # spanning OP01-OP04 with the proven Op1-Op3 roster.
     # Verified secret legs only where plan data lists
-    # them: E1 E1M3->E1M9->E1M4 (+ E1M3->E1M4 skip) and
-    # E2 E2M5->E2M9->E2M6 (+ E2M5->E2M6 skip)
-    # (CampaignMaps secretLegs). E3 has NO verified
-    # secret leg in plan data: E3M8->E3M9 stays
-    # secret-host-unverified and no host/return is
-    # invented for E3M9. Boss-exit E?M7->E?M8, finale
-    # E?M8, bridges E1M8->E2M1 / E2M8->E3M1, chapter
-    # E3M8->E4M1 (+ E3M9->E4M1 boundary), no Master
+    # them: E1 E1M3->E1M9->E1M4 (+ E1M3->E1M4 skip),
+    # E2 E2M5->E2M9->E2M6 (+ E2M5->E2M6 skip), and
+    # E3 E3M6->E3M9->E3M7 (+ E3M6->E3M7 skip, R61:
+    # measured E3M6 secret exit, Glenn approved;
+    # E3M8 hosts nothing, no E3M8->E3M9 leg)
+    # (CampaignMaps secretLegs). Boss-exit
+    # E?M7->E?M8, finale E?M8, bridges E1M8->E2M1 /
+    # E2M8->E3M1, chapter E3M8->E4M1, no Master
     # branches hosted in E1-E3. Same re-derivation, so
-    # a relabelled secret/boss-exit/bridge/chapter/
-    # unverified-host seam, invented seam, role or
-    # placement flip, or negative/bool numeric fails
-    # closed. No secret leg/boss/cluster beyond that
-    # in-repo plan data; GREEN stays true-graft-only.
+    # a relabelled secret/secret-return/skip/boss-exit/
+    # bridge/chapter seam, invented or deleted seam,
+    # wrong-host leg, role or placement flip, or
+    # negative/bool numeric fails closed. No secret
+    # leg/boss/cluster beyond that in-repo plan data;
+    # GREEN stays true-graft-only.
     _check_chapter_structure(out, index, "E1")
     _check_chapter_structure(out, index, "E2")
     _check_chapter_structure(out, index, "E3")
@@ -1442,12 +1448,12 @@ def cmd_check(args):
     # chapter): 9 maps E4M1..E4M9, OP05 (E4M1-E4M5) +
     # OP06 (E4M6-E4M9), E4M8 finale, E4M9 secret role.
     # CampaignMaps secretLegs omits E4 -- fail closed,
-    # exactly like E3/E5/E6: E4M8>E4M9 stays
+    # exactly like E5/E6: E4M8>E4M9 stays
     # secret-host-unverified and no secret host/return/
     # leg or boss is invented for E4M9; no Master branch
     # hosts in E4 (Campaign.kt). Hard seams: boss-exit
     # E4M7>E4M8, unverified-secret E4M8>E4M9, Operation
-    # boundary E4M5>E4M6, chapter E3M8/E3M9>E4M1 in,
+    # boundary E4M5>E4M6, chapter E3M8>E4M1 in,
     # E4M8/E4M9>E5M1 out. Same re-derivation, so a
     # relabelled boss-exit/unverified-secret/boundary/
     # chapter seam, invented/deleted seam, E4M9 role

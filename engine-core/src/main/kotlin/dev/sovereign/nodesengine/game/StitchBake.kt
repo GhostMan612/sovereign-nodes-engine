@@ -918,8 +918,8 @@ object StitchBake {
      * inert as seam triggers at bake; only final origin E3M2's
      * exit lines stay live, and E3M2 has no secret-exit target
      * in the campaign table, so the cluster exit advances to
-     * single-map E3M3 either way -- the unverified E3 secret
-     * host is never invented here.
+     * single-map E3M3 either way -- the verified E3 secret
+     * host is E3M6 (Round 61), never this cluster.
      */
     fun op3E3M1E3M2Spec(): StitchClusterSpec = StitchClusterSpec(
         name = "OP3-E3M1-E3M2",
