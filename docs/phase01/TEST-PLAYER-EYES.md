@@ -47,11 +47,52 @@ Exit 0 clean, 1 findings, 2 usage.
   byte-identical to op1.wad, walk FINISHED 28880 exact,
   confirm clean.
 
+## Editor slice (R59, scripts/eyes_editor.py)
+Plan JSON is the document; every write is a new file outside git
+(eyes_checkpoints guard extended in the editor: repo/bare-repo/
+existing/input/dangling-symlink refused, all outputs guarded before
+any is written, the pair created O_EXCL with rollback so a failure
+never leaves a half-written pair), never in place. Malformed plans
+and ops logs refuse with exit 2 — bool/float lookalikes for integer
+fields (version, type, at, angle, flags, indexes, counts) included,
+never a traceback or silent normalization.
+- `snap X Y [--grid N] [--angle A]` : nearest grid multiple, halves
+  away from zero. Default grid 8 (the FACE-OFFGRID audit grid),
+  configurable 1..1024; thing angles must be multiples of 45.
+- `place PLAN --join NAME|--join-index N --type T --at X Y
+  [--angle A] [--flags F] [--grid N] [--min-separation D]
+  [--ops-in LOG] --out-plan OUT --ops-log LOG` : appends a
+  validated thing (type 1..65535, snapped int16 coords, angle
+  multiple of 45 normalized, flags known bits 0..31 only;
+  angle/flags omitted = builder defaults 0/7) to the join's
+  things. Exact duplicates anywhere in the plan and anything
+  closer than min-separation (default 16, 0 disables distance
+  only) are refused. Emits the edited plan copy + ops log
+  (`{version:1, ops:[...]}`, each op carrying its inverse and the
+  join's thing counts before/after); `--ops-in` appends to a prior
+  log only after proving that log still unwinds from this plan.
+- `walk-from-here PLAN X Y ANGLE [--grid N] [--wad PATH]
+  [--name NAME]` : exact test-player commands from the snapped
+  point — forward + reverse `shots` specs, full `walk`, mapcam
+  `view "at X Y ANGLE"`. Camera angle is free, normalized to
+  [0, 360) after rounding (359.96 -> 0, never 360). Only
+  `$TEST_PLAYER_OUT/<name>.wad` rides unquoted into the emitted
+  shell commands; any other `$`-starting wad refuses, plain paths
+  are shlex-quoted.
+- `undo PLAN --ops-log LOG --out-plan OUT --out-ops-log LOG` :
+  pops the last op, applies its inverse to a copy, writes the
+  shortened log. The whole log must first unwind from the plan,
+  so divergence anywhere (join renamed, thing moved, appended,
+  duplicated, or re-added) refuses instead of deleting blindly
+  or duplicating on reinsert.
+Exit 0 ok, 2 usage/refusal. Typical loop: place -> fix-loop
+rebuild/walk/shots/confirm -> undo if the eyes say no.
+
 ## Next slice (design)
-- Editor mode: mapcam free camera + pick (`what`) + `set/room`
-  is the seed; add grid snap, thing placement, undo stack UI,
-  live walk-from-here. Plan JSON stays the document; WAD is
-  always a build product, never edited, never committed.
+- Editor UI: mapcam free camera + pick (`what`) + `set/room`
+  driving the R59 ops (snap/place/walk-from-here/undo) live,
+  instead of CLI invocations. Plan JSON stays the document; WAD
+  is always a build product, never edited, never committed.
 - Guardrails: output outside git (existing guard), no WAD
   material in repo, patches reviewed like Claude patches,
   Glenn approves pushes/engine changes.
