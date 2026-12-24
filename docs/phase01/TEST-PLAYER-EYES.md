@@ -29,14 +29,25 @@ Output: findings JSON; `--patch` writes fix-on-spot plan patch
 `--work-order` writes human WO for the rest (populate, align).
 Exit 0 clean, 1 findings, 2 usage.
 
-## Next slices (design)
-- Checkpoint captures: shots at each join entry/mid/exit +
-  reverse walk, contact sheet per join, semantic state attached;
-  detector confirms suspects from pixels (pegging corner break
-  via mapcam `check`, sealed opening via audit).
-- Fix loop: detector -> patch ops -> rebuild -> re-walk/re-shot
-  -> finding closed only when capture + walk pass. Anything
-  needing geometry/monster placement judgement -> work order.
+## Checkpoint slice (integrated R58, scripts/eyes_checkpoints.py)
+- `checkpoints PLAN` : entry/mid/exit + reverse-facing camera
+  specs per join (inset inside the join, route arc-length mid),
+  test-player `shots` syntax; 48 specs over op1/op2a/op2b.
+- `sheet SHOTS_DIR OUT.png` : labelled contact sheet (Pillow);
+  refuses repo/existing/input paths.
+- `confirm PLAN SHOTS_DIR` : pixel evidence bound to the exact
+  expected 6 captures per join; incomplete/blank sets reported,
+  JOIN-BRIGHT judged on forward median brightness. Evidence,
+  not verdict; exit 1 while findings exist.
+- `fix-loop PLAN --out-plan FIXED` : audit -> patch ops applied
+  to a copy (whitelisted paths, never in place, repo writes
+  refused) -> re-audit -> exact rebuild/walk/shots/confirm
+  commands. Unpatchable findings = work-order-needed, never
+  clean. Proven R58 on a synthetic 107+bright op1: fixed WAD
+  byte-identical to op1.wad, walk FINISHED 28880 exact,
+  confirm clean.
+
+## Next slice (design)
 - Editor mode: mapcam free camera + pick (`what`) + `set/room`
   is the seed; add grid snap, thing placement, undo stack UI,
   live walk-from-here. Plan JSON stays the document; WAD is
