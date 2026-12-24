@@ -5,7 +5,7 @@ sheets, pixel confirmation of audit suspects, and the fix loop
 come from test-player `shots` (real renderer); this module plans
 them from a builder plan, sheets them, and checks pixels. Nothing
 here edits a plan in place or writes into a git repo."""
-import copy, json, math, os, re, sys
+import copy, json, math, os, re, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eyes_audit
 
@@ -84,10 +84,59 @@ def checkpoints(plan):
         raise ValueError("checkpoint name collision after sanitizing join names")
     return out
 
+def _read_png(path):
+    """Minimal PNG reader: 8-bit gray/RGB/RGBA, no interlace.
+    Returns (w, h, rows of (r,g,b) tuples). Stdlib only, so CI
+    without Pillow still proves sheet/confirm."""
+    data = open(path, "rb").read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"{path} is not a PNG")
+    pos, idat, w, h, depth, ctype = 8, b"", 0, 0, 0, 0
+    while pos < len(data):
+        ln, typ = struct.unpack(">I4s", data[pos:pos + 8])
+        chunk = data[pos + 8:pos + 8 + ln]
+        if typ == b"IHDR":
+            w, h, depth, ctype = struct.unpack(">IIBB", chunk[:10])
+            if depth != 8 or ctype not in (0, 2, 6) or chunk[12]:
+                raise ValueError(f"unsupported PNG depth={depth} type={ctype}")
+        elif typ == b"IDAT":
+            idat += chunk
+        pos += 12 + ln
+    ch = {0: 1, 2: 3, 6: 4}[ctype]
+    raw, stride, rows, prev = zlib.decompress(idat), w * ch, [], bytearray(w * ch)
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - ch] if i >= ch else 0
+            b, c = prev[i], (prev[i - ch] if i >= ch else 0)
+            if f == 1: line[i] = (line[i] + a) & 255
+            elif f == 2: line[i] = (line[i] + b) & 255
+            elif f == 3: line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc
+                                      else b if pb <= pc else c)) & 255
+        rows.append([(line[x * ch],) * 3 if ch == 1 else
+                     tuple(line[x * ch:x * ch + 3]) for x in range(w)])
+        prev = line
+    return w, h, rows
+
+def _write_png(path, w, h, rows):
+    raw = b"".join(b"\x00" + b"".join(bytes(px) for px in row)
+                   for row in rows)
+    def chunk(typ, body):
+        return (struct.pack(">I", len(body)) + typ + body +
+                struct.pack(">I", zlib.crc32(typ + body) & 0xffffffff))
+    open(path, "wb").write(
+        b"\x89PNG\r\n\x1a\n" +
+        chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+        chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
 def contact_sheet(shots_dir, out_png, cols=6, thumb=(320, 180)):
-    """Grid every PNG in shots_dir (sorted) into one sheet. Returns
-    the file names sheeted. Needs Pillow (viewer already does)."""
-    from PIL import Image, ImageDraw
+    """Grid every PNG in shots_dir (sorted, nearest-neighbour
+    thumbs, name order left-to-right) into one sheet. Returns
+    the file names sheeted."""
     _guard_out(out_png, [os.path.join(shots_dir, f)
                          for f in os.listdir(shots_dir)])
     names = sorted(f for f in os.listdir(shots_dir)
@@ -96,25 +145,25 @@ def contact_sheet(shots_dir, out_png, cols=6, thumb=(320, 180)):
                    != os.path.realpath(out_png))
     if not names:
         raise ValueError(f"no PNGs in {shots_dir}")
-    rows = math.ceil(len(names) / cols)
-    sheet = Image.new("RGB", (cols * thumb[0], rows * (thumb[1] + 16)),
-                      (24, 24, 24))
-    draw = ImageDraw.Draw(sheet)
-    for i, name in enumerate(names):
-        im = Image.open(os.path.join(shots_dir, name)).convert("RGB")
-        im.thumbnail(thumb)
-        x, y = (i % cols) * thumb[0], (i // cols) * (thumb[1] + 16)
-        sheet.paste(im, (x, y))
-        draw.text((x + 4, y + thumb[1] + 2), name, fill=(255, 255, 0))
-    sheet.save(out_png)
+    tw, th = thumb
+    rows_out = []
+    for r in range(math.ceil(len(names) / cols)):
+        band = [[(24, 24, 24)] * (cols * tw) for _ in range(th)]
+        for c, name in enumerate(names[r * cols:(r + 1) * cols]):
+            w, h, px = _read_png(os.path.join(shots_dir, name))
+            for y in range(th):
+                src = px[min(h - 1, y * h // th)]
+                for x in range(tw):
+                    band[y][c * tw + x] = src[min(w - 1, x * w // tw)]
+        rows_out += band
+    _write_png(out_png, cols * tw, len(rows_out), rows_out)
     return names
 
 def pixel_stats(png):
-    from PIL import Image
-    im = Image.open(png).convert("L")
-    px = list(im.getdata())
-    mean = sum(px) / len(px)
-    var = sum((p - mean) ** 2 for p in px) / len(px)
+    w, h, rows = _read_png(png)
+    vals = [sum(px) / 3 for row in rows for px in row]
+    mean = sum(vals) / len(vals)
+    var = sum((v - mean) ** 2 for v in vals) / len(vals)
     return {"mean": round(mean, 1), "stdev": round(var ** 0.5, 1),
             "blank": var < 1.0}
 

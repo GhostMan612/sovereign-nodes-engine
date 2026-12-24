@@ -33,7 +33,7 @@ Exit 0 clean, 1 findings, 2 usage.
 - `checkpoints PLAN` : entry/mid/exit + reverse-facing camera
   specs per join (inset inside the join, route arc-length mid),
   test-player `shots` syntax; 48 specs over op1/op2a/op2b.
-- `sheet SHOTS_DIR OUT.png` : labelled contact sheet (Pillow);
+- `sheet SHOTS_DIR OUT.png` : contact sheet, stdlib PNG;
   refuses repo/existing/input paths.
 - `confirm PLAN SHOTS_DIR` : pixel evidence bound to the exact
   expected 6 captures per join; incomplete/blank sets reported,

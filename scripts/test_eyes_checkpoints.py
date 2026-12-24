@@ -29,14 +29,13 @@ class CheckpointsTest(unittest.TestCase):
         self.assertEqual(total, 48)  # 8 joins x entry/mid/exit x fwd/rev
 
     def test_sheet_and_pixel_confirm(self):
-        from PIL import Image
         with tempfile.TemporaryDirectory() as d:
-            for name, base in [(f"A-B-{a}.png", 180) for a in
-                               ("entry", "mid", "exit", "reverse-entry",
-                                "reverse-mid", "reverse-exit")]:
-                im = Image.new("RGB", (64, 36))
-                im.putdata([(base + (i % 40),) * 3 for i in range(64 * 36)])
-                im.save(os.path.join(d, name))
+            for name in [f"A-B-{a}.png" for a in
+                         ("entry", "mid", "exit", "reverse-entry",
+                          "reverse-mid", "reverse-exit")]:
+                rows = [[(180 + (x + y) % 40,) * 3 for x in range(64)]
+                        for y in range(36)]
+                ec._write_png(os.path.join(d, name), 64, 36, rows)
             sheet = os.path.join(d, "sheet.png")
             self.assertEqual(len(ec.contact_sheet(d, sheet)), 6)
             self.assertTrue(os.path.getsize(sheet) > 0)
