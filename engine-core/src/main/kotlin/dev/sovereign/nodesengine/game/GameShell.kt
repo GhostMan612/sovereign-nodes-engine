@@ -435,21 +435,26 @@ class GameStateMachine(
         // Merged Op1 secret return re-enters the lump at campaign
         // position E1M4 (origins start E1M1): bind it too, exit
         // advance rebases by exit origin (Op1MergedHost).
-        // Merged Op3 secret return likewise re-enters E9M4 at
-        // position E2M6 (origins start E2M5).
+        // A registered merged lump (Op2..Op4) binds at its entry
+        // position and, with a secret return, at the return
+        // origin's position too (E9M4 at E2M6, E9M6 at E3M7).
+        // MergedOperationHost.isConsecutive, not the stitch
+        // guard: the stitch plan leaves E3M3..E3M7 unassigned,
+        // which must not refuse the registered E9M6 lump.
         val mergedDef = MergedOperationHost.definitionForOrigins(origins)
-        val mergedReturn = (Op1MergedHost.isMergedCluster(origins) &&
+        val mergedBind = (Op1MergedHost.isMergedCluster(origins) &&
             position.mapIndex == Op1MergedHost.origins.indexOf("E1M4") &&
             SeamCaller.isConsecutiveCluster(
                 position.copy(mapIndex = 0), origins)) ||
-            (mergedDef?.returnOrigin != null &&
+            (mergedDef != null &&
                 position.chapterIndex == mergedDef.entryChapterIndex &&
-                position.mapIndex == mergedDef.entryMapIndex +
-                    mergedDef.origins.indexOf(mergedDef.returnOrigin) &&
-                SeamCaller.isConsecutiveCluster(
-                    position.copy(mapIndex = mergedDef.entryMapIndex),
-                    origins))
-        if (!mergedReturn &&
+                (position.mapIndex == mergedDef.entryMapIndex ||
+                    (mergedDef.returnOrigin != null &&
+                        position.mapIndex == mergedDef.entryMapIndex +
+                            mergedDef.origins.indexOf(
+                                mergedDef.returnOrigin))) &&
+                MergedOperationHost.isConsecutive(mergedDef, position))
+        if (!mergedBind &&
             !SeamCaller.isConsecutiveCluster(position, origins)) {
             endCluster()
             return false

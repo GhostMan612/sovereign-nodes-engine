@@ -180,6 +180,27 @@ class Op3MergedHostTest {
         assertNull(
             MergedOperationHost.exitAdvancePosition(
                 atE3M3, listOf("E3M3"), secretExit = true))
+        // The stitch guard still refuses E3M3..E3M7 grafts
+        // (unassigned in the stitch plan), but the registered
+        // merged lump binds at entry and at the E3M7 return.
+        assertFalse(
+            SeamCaller.isConsecutiveCluster(
+                atE3M3, MergedOperationHost.op4.origins))
+        assertTrue(
+            GameStateMachine(position = atE3M3).beginCluster(
+                MergedOperationHost.op4.origins, "E9M6"))
+        assertTrue(
+            GameStateMachine(
+                position = CampaignPosition(
+                    chapterIndex = 2, mapIndex = 6))
+                .beginCluster(
+                    MergedOperationHost.op4.origins, "E9M6"))
+        assertFalse(
+            GameStateMachine(
+                position = CampaignPosition(
+                    chapterIndex = 2, mapIndex = 3))
+                .beginCluster(
+                    MergedOperationHost.op4.origins, "E9M6"))
     }
 
     @Test

@@ -238,6 +238,33 @@ object MergedOperationHost {
         }
 
     /**
+     * True iff [definition]'s origins are the consecutive
+     * campaign maps starting at its entry position in
+     * [position]'s chapter, ending before the chapter finale
+     * (the boss singleton is never co-resident). Deliberately
+     * not [SeamCaller.isConsecutiveCluster]: that guard also
+     * refuses stitch-plan-unassigned maps (E3M3..E3M7), which
+     * is right for prepared stitch grafts but would refuse
+     * the registered E9M6 merged lump itself.
+     */
+    fun isConsecutive(
+        definition: Definition,
+        position: CampaignPosition,
+    ): Boolean {
+        if (position.branch != null) return false
+        if (position.chapterIndex != definition.entryChapterIndex) {
+            return false
+        }
+        val finalIndex =
+            definition.entryMapIndex + definition.origins.size - 1
+        if (finalIndex >= position.normalFinaleIndex) return false
+        return definition.origins.indices.all { i ->
+            definition.origins[i] == CampaignMaps.mapName(
+                position.chapter.id, definition.entryMapIndex + i)
+        }
+    }
+
+    /**
      * Campaign position a merged-lump exit advances from, or
      * null when [position]/[clusterOrigins] is not a registered
      * merged lump at its entry (or secret-return) position --
@@ -267,10 +294,7 @@ object MergedOperationHost {
             position.mapIndex ==
                 definition.entryMapIndex + returnIndex
         if (!atEntry && !atReturn) return null
-        val base = position.copy(mapIndex = definition.entryMapIndex)
-        if (!SeamCaller.isConsecutiveCluster(base, definition.origins)) {
-            return null
-        }
+        if (!isConsecutive(definition, position)) return null
         val exitOrigin = if (secretExit) {
             definition.secretExitOrigin ?: return null
         } else {
