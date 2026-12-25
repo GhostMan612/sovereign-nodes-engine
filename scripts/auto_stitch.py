@@ -20,7 +20,7 @@ total, so it stays a separate partition call -- E5/E6 keep
 their balanced split.) Every remaining chapter segment is
 split into ceil(n/7) Operations of balanced size (differ by
 at most one, larger first), in route order with verified
-secret legs inline (E1/E2/E3/E4 and the 32-map
+secret legs inline (E1-E6 and the 32-map
 MAP15->MAP31->MAP32->MAP16 legs from CampaignMaps). Branch maps
 attach to their host map's Operation, so each of the 196 maps is
 in exactly one manifest. Except Op5 (the R63 design roster
@@ -45,7 +45,8 @@ SeamCorridor.planSeam gates):
   Skip seams (R49, Glenn 22 Dec 2026 lifted H-SKIP): the normal
   exit of a verified secret host past its secret map
   (E1M3->E1M4, E2M5->E2M6, E3M6->E3M7, E4M2->E4M3,
-  MAP15->MAP16 in DOOM2/PLUTONIA/TNT)
+  E5M6->E5M7, E6M3->E6M4, MAP15->MAP16 in
+  DOOM2/PLUTONIA/TNT)
   is ordinary mainline progression, not a hard break. It buckets
   exactly like a mainline seam -- same geometry gates, score
   floor, cluster caps, Operation-boundary denial -- and may
@@ -231,6 +232,18 @@ SECRET_LEGS = {
     # return E4M3, skip E4M2->E4M3. E4M8 hosts nothing;
     # the old E4M8>E4M9 unverified placeholder is retired.
     "E4": [(1, 8, 2)],
+    # R64: E5M6 secret exit measured (special 124, the
+    # SIGIL walk-over secret exit; registered EXIT_SECRET
+    # in the engine and inert-not-trigger inside merged
+    # lumps), Glenn approved 24 Dec 2026: E5M6->E5M9,
+    # return E5M7, skip E5M6->E5M7. E5M8 hosts nothing;
+    # the old E5M8>E5M9 unverified placeholder is retired.
+    "E5": [(5, 8, 6)],
+    # R64: E6M3 secret exit measured, Glenn approved
+    # 24 Dec 2026: E6M3->E6M9, return E6M4, skip
+    # E6M3->E6M4. E6M8 hosts nothing; the old E6M8>E6M9
+    # unverified placeholder is retired.
+    "E6": [(2, 8, 3)],
     "DOOM2": [(14, 30, 15), (30, 31, 15)],
     "PLUTONIA": [(14, 30, 15), (30, 31, 15)],
     "TNT": [(14, 30, 15), (30, 31, 15)],
@@ -646,7 +659,10 @@ def build_seams(maps, chapter_route, ops, op_of):
             add(by_index[sec], by_index[ret], "secret-return",
                 op_of[by_index[sec]])
     # Finale chapter-exit seams not already present (finale followed
-    # in-route by an unverified secret map, e.g. E5M8 -> E6M1).
+    # in-route by an unverified secret map, e.g. NRFTL
+    # MAP09 is the finale itself; E-chapter finales now
+    # bridge directly since R64 retired the last
+    # unverified-secret placeholders).
     chapter_ids = [c for c, _t, _n in CHAPTERS]
     for ci, chapter in enumerate(chapter_ids[:-1]):
         route = chapter_route[chapter]
@@ -1542,24 +1558,31 @@ def cmd_check(args):
     # claims stay generic, GREEN true-graft-only,
     # airlock NOT GRAFTED.
     _check_chapter_structure(out, index, "RUST")
-    # R47 lanes E5/E6 (SIGIL / SIGIL II): 9 maps each
-    # (Campaign.kt), E5 OP07-OP08 (5/4), E6 OP09-OP10
-    # (5/4), E?M8 finale, E?M9 secret role. CampaignMaps
-    # secretLegs omits E5/E6 -- fail closed: E5M8>E5M9
-    # and E6M8>E6M9 stay secret-host-unverified (R41)
-    # and no secret host/return/leg or boss is invented
-    # for E5M9/E6M9; no Master branch hosts in E5/E6
-    # (Campaign.kt). Hard seams: boss-exit E?M7>E?M8,
-    # unverified-secret E?M8>E?M9, Operation boundary
-    # E?M5>E?M6, bridge E4M8>E5M1 in, E5M8/E5M9>
-    # E6M1, E6M8/E6M9>DOOM2:MAP01 out. Same
-    # re-derivation, so a relabelled boss-exit/
-    # unverified-secret/boundary/chapter seam, invented
-    # secret leg, role/host flip, or negative/bool
-    # numeric fails closed. Structure re-derivation
-    # converts nothing; bucket/headroom claims stay
-    # generic, GREEN true-graft-only, airlock NOT
-    # GRAFTED, schema stays /8.
+    # R47 lanes E5/E6 (SIGIL / SIGIL II), R64 verified
+    # secret legs: 9 maps each (Campaign.kt), E5
+    # OP07-OP08 (5/4; E5M9 inline after host E5M6 in
+    # OP08), E6 OP09-OP10 (5/4; E6M9 inline after host
+    # E6M3 in OP09, so the Operation boundary moves
+    # E6M5>E6M6 -> E6M4>E6M5), E?M8 finale, E?M9 secret
+    # role. R64 (measured secret exits, Glenn approved):
+    # E5M6->E5M9->E5M7 + E5M6->E5M7 skip and
+    # E6M3->E6M9->E6M4 + E6M3->E6M4 skip (CampaignMaps
+    # secretLegs); E5M8/E6M8 host nothing and no
+    # E?M8>E?M9 leg exists -- the retired unverified
+    # placeholders. No Master branch hosts in E5/E6
+    # (Campaign.kt). Hard seams: secret E5M6>E5M9 /
+    # E6M3>E6M9, secret-return E5M9>E5M7 / E6M9>E6M4,
+    # boss-exit E?M7>E?M8, Operation boundary
+    # E5M5>E5M6 / E6M4>E6M5, bridge E4M8>E5M1 in,
+    # bridge E5M8>E6M1, bridge E6M8>DOOM2:MAP01 out.
+    # Same re-derivation, so a relabelled secret/
+    # secret-return/skip/boss-exit/boundary/bridge
+    # seam, invented/deleted seam, wrong-host leg,
+    # role/host flip, or negative/bool numeric fails
+    # closed. Structure re-derivation converts
+    # nothing; bucket/headroom claims stay generic,
+    # GREEN true-graft-only, airlock NOT GRAFTED,
+    # schema stays /8.
     _check_chapter_structure(out, index, "E5")
     _check_chapter_structure(out, index, "E6")
     seen_maps, seam_count = [], 0
@@ -1607,8 +1630,7 @@ def cmd_check(args):
             # R41 lane SIGIL: a hard break (secret / secret-
             # return / chapter / bridge / boss-exit /
             # R49: skip is mainline, not a hard break;
-            # master / unverified secret host, e.g. the
-            # SIGIL E5M8>E5M9 leg no plan verifies) or an
+            # master / unverified secret host) or an
             # Operation-boundary seam is never grafted, never
             # airlocked, never co-resident -- however the
             # manifest is edited and re-hashed. Compile has
@@ -1732,8 +1754,8 @@ def cmd_check(args):
                         rule, set()).add(seam["id"])
         # R41 lane SIGIL: clusters were unchecked -- a
         # re-hashed manifest could claim one GREEN cluster
-        # across the SIGIL boss-exit and unverified-secret-
-        # host seams (E5M6..E5M9) and pass. A cluster may
+        # across the SIGIL boss-exit and secret seams
+        # (E5M6..E5M9) and pass. A cluster may
         # only join consecutive maps over a non-RED seam
         # that itself records cluster_join, its bucket must
         # be the one manifests() derives from its inside

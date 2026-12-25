@@ -323,16 +323,35 @@ class GameTest {
         assertEquals("E4M3", next(3, 8, secret = false))
         assertEquals("E4M3", next(3, 8, secret = true))
         assertNull(CampaignMaps.secretExitTarget("E4", 7))
+        // E5 leg (R64, measured special-124 secret exit on
+        // E5M6, Glenn approved): E5M6 secret -> E5M9 -> E5M7;
+        // the host's normal exit also lands on E5M7 (skip
+        // seam). E5M8 hosts nothing.
+        assertEquals("E5M9", next(4, 5, secret = true))
+        assertEquals("E5M7", next(4, 5, secret = false))
+        assertEquals("E5M7", next(4, 8, secret = false))
+        assertEquals("E5M7", next(4, 8, secret = true))
+        assertNull(CampaignMaps.secretExitTarget("E5", 7))
+        // E6 leg (R64, measured E6M3 secret exit, Glenn
+        // approved): E6M3 secret -> E6M9 -> E6M4; the host's
+        // normal exit also lands on E6M4 (skip seam). E6M8
+        // hosts nothing.
+        assertEquals("E6M9", next(5, 2, secret = true))
+        assertEquals("E6M4", next(5, 2, secret = false))
+        assertEquals("E6M4", next(5, 8, secret = false))
+        assertEquals("E6M4", next(5, 8, secret = true))
+        assertNull(CampaignMaps.secretExitTarget("E6", 7))
         // Non-hosts never invent a secret map: a secret-flagged
         // exit advances exactly like a normal exit. Covers the
         // old table's invented E2M3 host, cluster-final origins
-        // E2M4/E2M7, E3/E4 non-hosts, and chapters with no
-        // listed leg (E5-E6, NRFTL, RUST) at the old generic
+        // E2M4/E2M7, E3-E6 non-hosts, and chapters with no
+        // listed leg (NRFTL, RUST) at the old generic
         // host index and beyond.
         for ((chapter, map) in listOf(
             0 to 0, 0 to 1, 0 to 3, 0 to 6,
             1 to 0, 1 to 2, 1 to 3, 1 to 5, 1 to 6,
-            2 to 2, 3 to 0, 3 to 2, 3 to 6, 4 to 2, 5 to 2,
+            2 to 2, 3 to 0, 3 to 2, 3 to 6, 4 to 2, 4 to 6,
+            5 to 0, 5 to 3, 5 to 6,
             7 to 2, 10 to 2,
         )) {
             assertEquals(
@@ -361,10 +380,14 @@ class GameTest {
         assertEquals(8, CampaignMaps.secretExitTarget("E2", 4))
         assertEquals(8, CampaignMaps.secretExitTarget("E3", 5))
         assertEquals(8, CampaignMaps.secretExitTarget("E4", 1))
+        assertEquals(8, CampaignMaps.secretExitTarget("E5", 5))
+        assertEquals(8, CampaignMaps.secretExitTarget("E6", 2))
         assertEquals(3, CampaignMaps.secretReturnTarget("E1", 8))
         assertEquals(5, CampaignMaps.secretReturnTarget("E2", 8))
         assertEquals(6, CampaignMaps.secretReturnTarget("E3", 8))
         assertEquals(2, CampaignMaps.secretReturnTarget("E4", 8))
+        assertEquals(6, CampaignMaps.secretReturnTarget("E5", 8))
+        assertEquals(3, CampaignMaps.secretReturnTarget("E6", 8))
     }
 
     @Test

@@ -103,6 +103,13 @@ class DefaultCensusTest(unittest.TestCase):
         # unverified E3M8>E3M9 + E3M9>E4M1 chapter pair is
         # replaced by H-SECRET + H-SECRET-RETURN, and the
         # E3M6>E3M7 mainline seam becomes the skip seam.
+        # R64 E5/E6 legs: totals likewise unchanged --
+        # each unverified E?M8>E?M9 + E?M9>next-chapter
+        # pair is replaced by H-SECRET + H-SECRET-RETURN,
+        # E5M6>E5M7 / E6M3>E6M4 mainline become skips, and
+        # the E6 O-BOUNDARY moves E6M5>E6M6 -> E6M4>E6M5
+        # (E6M5>E6M6 mainline YELLOW inside OP10; E5
+        # boundary E5M5>E5M6 unmoved).
         # R63 E4 leg + design Op5 roster: totals likewise
         # unchanged -- unverified E4M8>E4M9 + E4M9>E5M1
         # chapter pair replaced by H-SECRET +
@@ -790,22 +797,24 @@ class CensusAuditTest(unittest.TestCase):
                           [d["rule"] for d in seam.denials])
 
     def test_sigil_hard_seams_never_graft_or_airlock(self):
-        # R41 lane SIGIL: E5/E6 naming is assumed and no
-        # secret leg is verified for either chapter, so
-        # even a perfect census (full geometry + proven
-        # airlock) cannot graft/airlock/join the boss-exit,
-        # unverified-secret-host, chapter, or boundary
-        # seams. Mainline SIGIL seams stay census-eligible
-        # only (GREEN = eligible to attempt, not grafted).
+        # R41 lane SIGIL, R64 verified legs: E5/E6 naming
+        # is assumed; even a perfect census (full geometry
+        # + proven airlock) cannot graft/airlock/join the
+        # secret, secret-return, boss-exit, bridge, or
+        # boundary seams. Mainline SIGIL seams stay
+        # census-eligible only (GREEN = eligible to
+        # attempt, not grafted).
         hard = [
+            ("E5:E5M6", "E5:E5M9", "H-SECRET"),
+            ("E5:E5M9", "E5:E5M7", "H-SECRET-RETURN"),
             ("E5:E5M7", "E5:E5M8", "H-BOSS-EXIT"),
-            ("E5:E5M8", "E5:E5M9", "A-SECRET-HOST-UNVERIFIED"),
-            ("E5:E5M8", "E6:E6M1", "H-CHAPTER"),
-            ("E5:E5M9", "E6:E6M1", "H-CHAPTER"),
+            ("E5:E5M8", "E6:E6M1", "H-BRIDGE"),
             ("E5:E5M5", "E5:E5M6", "O-BOUNDARY"),
+            ("E6:E6M3", "E6:E6M9", "H-SECRET"),
+            ("E6:E6M9", "E6:E6M4", "H-SECRET-RETURN"),
+            ("E6:E6M4", "E6:E6M5", "O-BOUNDARY"),
             ("E6:E6M7", "E6:E6M8", "H-BOSS-EXIT"),
-            ("E6:E6M8", "E6:E6M9", "A-SECRET-HOST-UNVERIFIED"),
-            ("E6:E6M8", "DOOM2:MAP01", "H-CHAPTER"),
+            ("E6:E6M8", "DOOM2:MAP01", "H-BRIDGE"),
         ]
         maps = [{"id": m, "linedefs": 100, "width": 1024,
                  "height": 1024}
@@ -966,11 +975,11 @@ class ManifestEmitTest(unittest.TestCase):
         # clusters, and hard breaks were caught only when
         # the denial report disagreed. A re-hashed manifest
         # claiming one GREEN cluster across the SIGIL
-        # boss-exit + unverified-secret-host seams passed;
-        # flipping E5M8>E5M9 itself to GREEN (report and
-        # totals edited to agree) must also fail: no
-        # invented secret leg, GREEN true-graft-only,
-        # airlock NOT GRAFTED.
+        # boss-exit + secret seams passed; flipping the
+        # R64 verified E5M6>E5M9 secret seam itself to
+        # GREEN (report and totals edited to agree) must
+        # also fail: secret never co-resident, GREEN
+        # true-graft-only, airlock NOT GRAFTED.
         import hashlib
 
         def rewrite(out, name, doc):
@@ -1013,7 +1022,7 @@ class ManifestEmitTest(unittest.TestCase):
             with open(op_path) as fh:
                 doc = json.load(fh)
             seam = next(x for x in doc["seams"]
-                        if x["id"] == "SEAM:E5:E5M8>E5:E5M9")
+                        if x["id"] == "SEAM:E5:E5M6>E5:E5M9")
             seam.update(
                 bucket="GREEN", fallback_mode="graft",
                 denials=[], cluster_join=True,
@@ -1266,7 +1275,7 @@ class Doom2GuardsTest(unittest.TestCase):
     """
 
     HARD = [
-        ("E6:E6M8", "DOOM2:MAP01", "H-CHAPTER"),
+        ("E6:E6M8", "DOOM2:MAP01", "H-BRIDGE"),
         ("DOOM2:MAP07", "DOOM2:MAP08", "O-BOUNDARY"),
         ("DOOM2:MAP15", "DOOM2:MAP31", "H-SECRET"),
         ("DOOM2:MAP31", "DOOM2:MAP32", "H-SECRET"),
@@ -2446,24 +2455,26 @@ class RustGuardsTest(unittest.TestCase):
             self._tampered_check(negative_segments), 1)
 
 class SigilGuardsTest(unittest.TestCase):
-    """R47 lanes E5/E6 SIGIL (separate class for integrator).
+    """R47 lanes E5/E6 SIGIL, R64 verified secret legs.
 
     Plan data only (Campaign.kt / CampaignMaps): E5
     (SIGIL) and E6 (SIGIL II) are 9 maps each, E5
-    OP07-OP08 (5/4), E6 OP09-OP10 (5/4), E?M8 finale,
-    E?M9 secret role (E?M# naming assumed there).
-    CampaignMaps secretLegs omits E5/E6 -- fail closed:
-    E5M8>E5M9 / E6M8>E6M9 stay secret-host-unverified
-    (R41) and no secret host/return/leg or boss is
-    invented for E5M9/E6M9; no Master branch hosts in
-    E5/E6. R43-R46 re-derived NRFTL/DOOM2/PLUTONIA/
-    TNT/E1-E3/RUST structure in check; E5/E6
-    kind/kinds/role/placement/numerics were still
-    trusted, so a re-hashed manifest relabelling a
-    boss-exit or the unverified-secret seam mainline
-    GREEN (totals/report edited to agree), inventing
-    a secret leg, or writing negative/bool numerics
-    passed.
+    OP07-OP08 (5/4; E5M9 inline after host E5M6 in
+    OP08), E6 OP09-OP10 (5/4; E6M9 inline after host
+    E6M3 in OP09, boundary E6M4>E6M5), E?M8 finale,
+    E?M9 secret role (E?M# naming assumed there). R64
+    verified secret legs (measured secret exits, E5M6
+    special 124, Glenn approved): E5M6->E5M9->E5M7 +
+    E5M6->E5M7 skip and E6M3->E6M9->E6M4 + E6M3->E6M4
+    skip; E5M8/E6M8 host nothing and the old
+    E?M8>E?M9 secret-host-unverified placeholders are
+    retired; no Master branch hosts in E5/E6. A
+    re-hashed manifest relabelling a secret,
+    secret-return, skip, boss-exit, boundary, or
+    bridge seam mainline GREEN (totals/report edited
+    to agree), inventing a wrong-host leg, deleting a
+    seam, flipping a role, or writing negative/bool
+    numerics fails closed.
     """
 
     HARD = [
@@ -2471,15 +2482,15 @@ class SigilGuardsTest(unittest.TestCase):
         # to E4M3; no E4M9>E5M1 chapter seam remains).
         ("E4:E4M8", "E5:E5M1", "H-BRIDGE"),
         ("E5:E5M5", "E5:E5M6", "O-BOUNDARY"),
+        ("E5:E5M6", "E5:E5M9", "H-SECRET"),
+        ("E5:E5M9", "E5:E5M7", "H-SECRET-RETURN"),
         ("E5:E5M7", "E5:E5M8", "H-BOSS-EXIT"),
-        ("E5:E5M8", "E5:E5M9", "A-SECRET-HOST-UNVERIFIED"),
-        ("E5:E5M8", "E6:E6M1", "H-CHAPTER"),
-        ("E5:E5M9", "E6:E6M1", "H-CHAPTER"),
-        ("E6:E6M5", "E6:E6M6", "O-BOUNDARY"),
+        ("E5:E5M8", "E6:E6M1", "H-BRIDGE"),
+        ("E6:E6M3", "E6:E6M9", "H-SECRET"),
+        ("E6:E6M9", "E6:E6M4", "H-SECRET-RETURN"),
+        ("E6:E6M4", "E6:E6M5", "O-BOUNDARY"),
         ("E6:E6M7", "E6:E6M8", "H-BOSS-EXIT"),
-        ("E6:E6M8", "E6:E6M9", "A-SECRET-HOST-UNVERIFIED"),
-        ("E6:E6M8", "DOOM2:MAP01", "H-CHAPTER"),
-        ("E6:E6M9", "DOOM2:MAP01", "H-CHAPTER"),
+        ("E6:E6M8", "DOOM2:MAP01", "H-BRIDGE"),
     ]
 
     def compile_with(self, data):
@@ -2518,14 +2529,90 @@ class SigilGuardsTest(unittest.TestCase):
                         (src, dst),
                         [(s, d) for s, d, _r in self.HARD])
 
+    def test_sigil_verified_secret_legs_route_roles_clusters(self):
+        # R64: secrets inline after their hosts; E5
+        # boundary unmoved, E6 boundary moves to
+        # E6M4>E6M5 (E6M5>E6M6 mainline inside OP10).
+        # Hosts are secret-host, secrets singleton
+        # clusters never co-resident, skips join the
+        # mainline around them.
+        maps, ops, op_of, seams, clusters = az.compile_all()
+        self.assertEqual(ops[6], ["E5:E5M1", "E5:E5M2",
+                                  "E5:E5M3", "E5:E5M4",
+                                  "E5:E5M5"])
+        self.assertEqual(ops[7], ["E5:E5M6", "E5:E5M9",
+                                  "E5:E5M7", "E5:E5M8"])
+        self.assertEqual(ops[8], ["E6:E6M1", "E6:E6M2",
+                                  "E6:E6M3", "E6:E6M9",
+                                  "E6:E6M4"])
+        self.assertEqual(ops[9], ["E6:E6M5", "E6:E6M6",
+                                  "E6:E6M7", "E6:E6M8"])
+        self.assertEqual(maps["E5:E5M6"]["role"],
+                         "secret-host")
+        self.assertEqual(maps["E6:E6M3"]["role"],
+                         "secret-host")
+        self.assertEqual(maps["E5:E5M8"]["role"], "finale")
+        self.assertEqual(maps["E6:E6M8"]["role"], "finale")
+        for src, dst, kinds, bucket, join in (
+                ("E5:E5M6", "E5:E5M9", ["secret"], "RED",
+                 False),
+                ("E5:E5M9", "E5:E5M7", ["secret-return"],
+                 "RED", False),
+                ("E5:E5M6", "E5:E5M7", ["skip"], "YELLOW",
+                 True),
+                ("E6:E6M3", "E6:E6M9", ["secret"], "RED",
+                 False),
+                ("E6:E6M9", "E6:E6M4", ["secret-return"],
+                 "RED", False),
+                ("E6:E6M3", "E6:E6M4", ["skip"], "YELLOW",
+                 True)):
+            seam = seam_between(seams, src, dst)
+            self.assertEqual(seam.kinds, kinds, seam.id)
+            self.assertEqual(seam.bucket, bucket, seam.id)
+            self.assertEqual(seam.cluster_join, join,
+                             seam.id)
+        boundary = seam_between(seams, "E6:E6M4",
+                                "E6:E6M5")
+        self.assertTrue(boundary.boundary)
+        self.assertEqual(boundary.bucket, "RED")
+        mainline = seam_between(seams, "E6:E6M5",
+                                "E6:E6M6")
+        self.assertFalse(mainline.boundary)
+        self.assertEqual(mainline.bucket, "YELLOW")
+        self.assertTrue(mainline.cluster_join)
+        # No wrong-host / stale unverified leg remains.
+        for src, dst in (("E5:E5M8", "E5:E5M9"),
+                         ("E5:E5M9", "E6:E6M1"),
+                         ("E6:E6M8", "E6:E6M9"),
+                         ("E6:E6M9", "DOOM2:MAP01")):
+            self.assertNotIn((src, dst), seams)
+        self.assertEqual(
+            clusters[op_of["E5:E5M6"]],
+            [["E5:E5M6", "E5:E5M7"], ["E5:E5M8"],
+             ["E5:E5M9"]])
+        self.assertEqual(
+            clusters[op_of["E6:E6M3"]],
+            [["E6:E6M1", "E6:E6M2", "E6:E6M3",
+              "E6:E6M4"], ["E6:E6M9"]])
+        self.assertEqual(
+            clusters[op_of["E6:E6M5"]],
+            [["E6:E6M5", "E6:E6M6", "E6:E6M7"],
+             ["E6:E6M8"]])
+
     def test_sigil_no_invented_secret_leg_or_map(self):
-        # No E5/E6 secret leg/host in plan data: a census
-        # seam inventing a host or return for E5M9/E6M9,
-        # or an invented E5M10/E6M10, fails closed.
-        for src, dst in (("E5:E5M6", "E5:E5M9"),
-                         ("E5:E5M9", "E5:E5M7"),
+        # Only E5M6 / E6M3 host the verified R64 legs, so
+        # a census seam inventing a wrong host (the
+        # retired E?M8 placeholder or any other map) or
+        # a wrong return, or an invented E5M10/E6M10,
+        # fails closed.
+        for src, dst in (("E5:E5M8", "E5:E5M9"),
+                         ("E5:E5M5", "E5:E5M9"),
+                         ("E5:E5M9", "E5:E5M8"),
+                         ("E5:E5M9", "E5:E5M6"),
+                         ("E6:E6M8", "E6:E6M9"),
                          ("E6:E6M6", "E6:E6M9"),
-                         ("E6:E6M9", "E6:E6M7")):
+                         ("E6:E6M9", "E6:E6M7"),
+                         ("E6:E6M9", "E6:E6M3")):
             with self.assertRaises(az.Fail, msg=(src, dst)):
                 self.compile_with({"seams": [
                     {"src": src, "dst": dst, "seam_score": 100,
@@ -2569,17 +2656,21 @@ class SigilGuardsTest(unittest.TestCase):
             return json.load(fh)
 
     def test_check_rejects_sigil_relabelled_boss_and_secret(self):
-        # R47: check trusted written kind/kinds/boundary,
-        # so the boss-exit / unverified-secret / boundary /
-        # chapter seam relabelled mainline passed before
-        # this guard even with bucket flipped GREEN
-        # (totals/report edited to agree).
+        # Secret / secret-return / skip / boss-exit /
+        # boundary / bridge seam relabelled mainline
+        # GREEN fails closed (structure re-derived).
         for op, seam_id in (
+                ("op-08.json", "SEAM:E5:E5M6>E5:E5M9"),
+                ("op-08.json", "SEAM:E5:E5M9>E5:E5M7"),
+                ("op-08.json", "SEAM:E5:E5M6>E5:E5M7"),
                 ("op-08.json", "SEAM:E5:E5M7>E5:E5M8"),
-                ("op-08.json", "SEAM:E5:E5M8>E5:E5M9"),
+                ("op-09.json", "SEAM:E6:E6M3>E6:E6M9"),
+                ("op-09.json", "SEAM:E6:E6M9>E6:E6M4"),
+                ("op-09.json", "SEAM:E6:E6M3>E6:E6M4"),
                 ("op-10.json", "SEAM:E6:E6M7>E6:E6M8"),
-                ("op-10.json", "SEAM:E6:E6M8>E6:E6M9"),
                 ("op-07.json", "SEAM:E5:E5M5>E5:E5M6"),
+                ("op-09.json", "SEAM:E6:E6M4>E6:E6M5"),
+                ("op-08.json", "SEAM:E5:E5M8>E6:E6M1"),
                 ("op-10.json", "SEAM:E6:E6M8>DOOM2:MAP01")):
             def mutate(out, op=op, seam_id=seam_id):
                 doc = self._load(out, op)
@@ -2599,27 +2690,30 @@ class SigilGuardsTest(unittest.TestCase):
                              seam_id)
 
     def test_check_rejects_sigil_invented_or_deleted_seam(self):
+        # Invented wrong-host leg: E5M8 finale as secret
+        # host (the retired placeholder; verified host
+        # is E5M6, R64).
         def invent(out):
             doc = self._load(out, "op-08.json")
             doc["seams"].append({
-                "id": "SEAM:E5:E5M6>E5:E5M9",
-                "src": "E5:E5M6", "dst": "E5:E5M9",
+                "id": "SEAM:E5:E5M8>E5:E5M9",
+                "src": "E5:E5M8", "dst": "E5:E5M9",
                 "kind": "secret", "kinds": ["secret"],
                 "bucket": "RED", "fallback_mode": "host",
                 "operation": "OP08", "dst_operation": "OP08",
                 "operation_boundary": False,
                 "cluster_join": False,
                 "denials": [{"rule": "H-SECRET",
-                             "reason": "invented",
+                             "reason": "invented wrong host",
                              "evidence": {}}]})
             return "op-08.json", doc
         self.assertEqual(self._tampered_check(invent), 1)
 
         def delete(out):
-            doc = self._load(out, "op-10.json")
+            doc = self._load(out, "op-09.json")
             doc["seams"] = [s for s in doc["seams"] if s["id"] !=
-                            "SEAM:E6:E6M8>E6:E6M9"]
-            return "op-10.json", doc
+                            "SEAM:E6:E6M3>E6:E6M9"]
+            return "op-09.json", doc
         self.assertEqual(self._tampered_check(delete), 1)
 
     def test_check_rejects_sigil_role_placement_and_numerics(self):
@@ -2635,10 +2729,18 @@ class SigilGuardsTest(unittest.TestCase):
             doc = self._load(out, "op-10.json")
             m = next(x for x in doc["maps"]
                      if x["id"] == "E6:E6M8")
-            # No secret leg/host is verified for E6.
+            # E6M8 finale hosts nothing (R64 host E6M3).
             m["role"] = "secret-host"
             return "op-10.json", doc
         self.assertEqual(self._tampered_check(host_role), 1)
+
+        def host_demote(out):
+            doc = self._load(out, "op-08.json")
+            m = next(x for x in doc["maps"]
+                     if x["id"] == "E5:E5M6")
+            m["role"] = "normal"  # R64 secret host
+            return "op-08.json", doc
+        self.assertEqual(self._tampered_check(host_demote), 1)
 
         def chapter(out):
             doc = self._load(out, "op-09.json")
@@ -3146,8 +3248,9 @@ class SkipLiftTest(unittest.TestCase):
 
     The normal exit of a verified secret host past its
     secret map is mainline: E1M3->E1M4, E2M5->E2M6,
-    E3M6->E3M7 (R61), E4M2->E4M3 (R63) and MAP15->MAP16
-    (DOOM2/PLUTONIA/TNT) -- exactly the seven skip seams
+    E3M6->E3M7 (R61), E4M2->E4M3 (R63), E5M6->E5M7 and
+    E6M3->E6M4 (R64) and MAP15->MAP16
+    (DOOM2/PLUTONIA/TNT) -- exactly the nine skip seams
     SECRET_LEGS derives. They bucket like mainline seams
     (geometry/score/caps/boundary gates) and cluster-join
     host to return around the secret singleton. Secret
@@ -3162,6 +3265,8 @@ class SkipLiftTest(unittest.TestCase):
              ("E2:E2M5", "E2:E2M6", "E2:E2M9"),
              ("E3:E3M6", "E3:E3M7", "E3:E3M9"),
              ("E4:E4M2", "E4:E4M3", "E4:E4M9"),
+             ("E5:E5M6", "E5:E5M7", "E5:E5M9"),
+             ("E6:E6M3", "E6:E6M4", "E6:E6M9"),
              ("DOOM2:MAP15", "DOOM2:MAP16", "DOOM2:MAP31"),
              ("PLUTONIA:MAP15", "PLUTONIA:MAP16",
               "PLUTONIA:MAP31"),
@@ -3170,7 +3275,7 @@ class SkipLiftTest(unittest.TestCase):
     def compile_with(self, data):
         return az.compile_all(census_file(self, data))
 
-    def test_all_seven_skips_mainline_yellow_cluster_join(self):
+    def test_all_nine_skips_mainline_yellow_cluster_join(self):
         _m, _o, op_of, seams, clusters = az.compile_all()
         skips = [s for s in seams.values() if s.kind == "skip"]
         self.assertEqual(

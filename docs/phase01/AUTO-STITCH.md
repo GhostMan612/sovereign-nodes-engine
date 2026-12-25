@@ -280,9 +280,13 @@ unless the outside-git producer emitted out-of-range
 values, which would now fail closed instead of bucketing.
 
 **SIGIL hard seams stay hard in the manifest (R41 lane
-SIGIL, guards only, schema stays /8, no conversion).**
-E5/E6 lump naming is assumed and no secret leg is
-verified for either chapter, so the boss-exit
+SIGIL, guards only, schema stays /8, no conversion;
+R64 supersedes the unverified-leg claim below: verified
+legs E5M6→E5M9→E5M7 and E6M3→E6M9→E6M4, Glenn
+approved, secret/secret-return hard, skips mainline,
+E5M8/E6M8 host nothing).**
+E5/E6 lump naming is assumed and (at R41) no secret leg
+was verified for either chapter, so the boss-exit
 (E5M7→E5M8, E6M7→E6M8), unverified-secret-host
 (E5M8→E5M9, E6M8→E6M9), chapter, and Operation-boundary
 seams are RED/host, never grafted, never airlocked,
