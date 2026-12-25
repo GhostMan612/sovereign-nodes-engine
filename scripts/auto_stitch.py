@@ -7,14 +7,24 @@ GREEN / YELLOW / RED seam buckets and an exact audit rule + reason
 for every seam whose graft is denied or deferred.
 
 Partition rule (deterministic, no hand list beyond the proven
-Op1-Op3 roster): Op1 = E1M1..E1M5+E1M9, Op2 = E1M6..E1M8+E2M1..E2M4,
-Op3 = E2M5..E2M9+E3M1+E3M2 exactly as the existing stitch plans.
-Every remaining chapter segment is split into ceil(n/7) Operations
-of balanced size (differ by at most one, larger first), in route
-order with verified secret legs inline (E1/E2/E3 and the 32-map
+Op1-Op3 roster and the R63 design Op5 roster): Op1 =
+E1M1..E1M5+E1M9, Op2 = E1M6..E1M8+E2M1..E2M4, Op3 =
+E2M5..E2M9+E3M1+E3M2 exactly as the existing stitch plans;
+Op4 = E3M3..E3M8 with E3M9 inline after its host E3M6 (R61);
+Op5 = E4M1,E4M2,E4M9,E4M3..E4M6 (operations-design roster,
+Glenn approved R63; E4M9 inline after its host E4M2), OP06 =
+E4M7+E4M8, the E4 remainder. (Design Op6 also carries SIGIL
+E5M1-E5M4; adopting that here would
+renumber every downstream Operation and drop the 30-Operation
+total, so it stays a separate partition call -- E5/E6 keep
+their balanced split.) Every remaining chapter segment is
+split into ceil(n/7) Operations of balanced size (differ by
+at most one, larger first), in route order with verified
+secret legs inline (E1/E2/E3/E4 and the 32-map
 MAP15->MAP31->MAP32->MAP16 legs from CampaignMaps). Branch maps
 attach to their host map's Operation, so each of the 196 maps is
-in exactly one manifest. Op4-Op30 are this compiler's generated
+in exactly one manifest. Except Op5 (the R63 design roster
+above), Op4 and Op6-Op30 are this compiler's generated
 partition, NOT a transcription of any external Ops 4-30 document.
 
 Bucket contract (fail-closed; mirrors ClusterPlan hard breaks and
@@ -34,8 +44,8 @@ SeamCorridor.planSeam gates):
          below the planner floor, or a cluster cap exceeded.
   Skip seams (R49, Glenn 22 Dec 2026 lifted H-SKIP): the normal
   exit of a verified secret host past its secret map
-  (E1M3->E1M4, E2M5->E2M6, E3M6->E3M7, MAP15->MAP16 in
-  DOOM2/PLUTONIA/TNT)
+  (E1M3->E1M4, E2M5->E2M6, E3M6->E3M7, E4M2->E4M3,
+  MAP15->MAP16 in DOOM2/PLUTONIA/TNT)
   is ordinary mainline progression, not a hard break. It buckets
   exactly like a mainline seam -- same geometry gates, score
   floor, cluster caps, Operation-boundary denial -- and may
@@ -216,6 +226,11 @@ SECRET_LEGS = {
     # 24 Dec 2026: E3M6->E3M9, return E3M7, skip
     # E3M6->E3M7. E3M8 hosts nothing.
     "E3": [(5, 8, 6)],
+    # R63: E4M2 secret exit measured (sole special-51 line
+    # in E4), Glenn approved 24 Dec 2026: E4M2->E4M9,
+    # return E4M3, skip E4M2->E4M3. E4M8 hosts nothing;
+    # the old E4M8>E4M9 unverified placeholder is retired.
+    "E4": [(1, 8, 2)],
     "DOOM2": [(14, 30, 15), (30, 31, 15)],
     "PLUTONIA": [(14, 30, 15), (30, 31, 15)],
     "TNT": [(14, 30, 15), (30, 31, 15)],
@@ -372,10 +387,25 @@ def balanced_chunks(seq):
 
 
 def partition_operations(chapter_route):
-    """30 Operations: Op1-Op3 exact, remainder balanced per segment."""
-    e1, e2, e3 = (chapter_route[c] for c in ("E1", "E2", "E3"))
-    ops = [e1[:6], e1[6:] + e2[:4], e2[4:] + e3[:2]]
-    segments = [e3[2:]] + [chapter_route[c] for c, _t, _n in CHAPTERS[3:]]
+    """30 Operations: Op1-Op3 + design Op5 exact; Op4/OP06 are
+    chapter remainders, E5 onward balanced per segment.
+
+    Op4 is the E3 remainder (7 route maps, one chunk either
+    way). R63: Op5 is the operations-design roster
+    E4M1,E4M2,E4M9,E4M3..E4M6 (secret inline after host
+    E4M2), so the E4M5>E4M6 seam is mainline inside Op5 and
+    the Operation boundary moves to E4M6>E4M7; OP06 is the
+    E4 remainder E4M7+E4M8. Design Op6 (E4M7,E4M8+E5M1-E5M4)
+    is NOT adopted: it would renumber every downstream
+    Operation and drop the 30-Operation total unless the
+    whole partition becomes a design transcription, which
+    is a separate call. E5 onward keep the balanced split.
+    """
+    e1, e2, e3, e4 = (chapter_route[c]
+                      for c in ("E1", "E2", "E3", "E4"))
+    ops = [e1[:6], e1[6:] + e2[:4], e2[4:] + e3[:2], e3[2:],
+           e4[:7], e4[7:]]
+    segments = [chapter_route[c] for c, _t, _n in CHAPTERS[4:]]
     for seg in segments:
         ops.extend(balanced_chunks(seg))
     return ops
@@ -616,7 +646,7 @@ def build_seams(maps, chapter_route, ops, op_of):
             add(by_index[sec], by_index[ret], "secret-return",
                 op_of[by_index[sec]])
     # Finale chapter-exit seams not already present (finale followed
-    # in-route by an unverified secret map, e.g. E4M8 -> E5M1).
+    # in-route by an unverified secret map, e.g. E5M8 -> E6M1).
     chapter_ids = [c for c, _t, _n in CHAPTERS]
     for ci, chapter in enumerate(chapter_ids[:-1]):
         route = chapter_route[chapter]
@@ -1444,24 +1474,26 @@ def cmd_check(args):
     _check_chapter_structure(out, index, "E1")
     _check_chapter_structure(out, index, "E2")
     _check_chapter_structure(out, index, "E3")
-    # E4 lane (Thy Flesh Consumed, last uncovered
-    # chapter): 9 maps E4M1..E4M9, OP05 (E4M1-E4M5) +
-    # OP06 (E4M6-E4M9), E4M8 finale, E4M9 secret role.
-    # CampaignMaps secretLegs omits E4 -- fail closed,
-    # exactly like E5/E6: E4M8>E4M9 stays
-    # secret-host-unverified and no secret host/return/
-    # leg or boss is invented for E4M9; no Master branch
-    # hosts in E4 (Campaign.kt). Hard seams: boss-exit
-    # E4M7>E4M8, unverified-secret E4M8>E4M9, Operation
-    # boundary E4M5>E4M6, chapter E3M8>E4M1 in,
-    # E4M8/E4M9>E5M1 out. Same re-derivation, so a
-    # relabelled boss-exit/unverified-secret/boundary/
-    # chapter seam, invented/deleted seam, E4M9 role
-    # flip, placement flip, or negative/bool numeric
-    # (incl. bool index, _strict_eq) fails closed.
-    # Structure re-derivation converts nothing; bucket/
-    # headroom claims stay generic, GREEN true-graft-
-    # only, airlock NOT GRAFTED, schema stays /8.
+    # E4 lane (Thy Flesh Consumed): 9 maps E4M1..E4M9,
+    # OP05 design roster (E4M1,E4M2,E4M9,E4M3..E4M6) +
+    # OP06 (E4M7,E4M8), E4M8 finale, E4M9 secret role.
+    # R63 verified secret leg (measured E4M2 secret exit,
+    # Glenn approved): E4M2->E4M9->E4M3 + E4M2->E4M3 skip
+    # (CampaignMaps secretLegs); E4M8 hosts nothing and
+    # no E4M8>E4M9 leg exists -- the retired unverified
+    # placeholder. No Master branch hosts in E4
+    # (Campaign.kt). Hard seams: secret E4M2>E4M9,
+    # secret-return E4M9>E4M3, Operation boundary
+    # E4M6>E4M7, boss-exit E4M7>E4M8, bridge E3M8>E4M1
+    # in, bridge E4M8>E5M1 out. Same re-derivation, so a
+    # relabelled secret/secret-return/skip/boss-exit/
+    # boundary/bridge seam, invented/deleted seam,
+    # wrong-host leg, E4M2/E4M9 role flip, placement
+    # flip, or negative/bool numeric (incl. bool index,
+    # _strict_eq) fails closed. Structure re-derivation
+    # converts nothing; bucket/headroom claims stay
+    # generic, GREEN true-graft-only, airlock NOT
+    # GRAFTED, schema stays /8.
     _check_chapter_structure(out, index, "E4")
     _check_chapter_structure(out, index, "NRFTL")  # R43
     # R44 lane DOOM2: MAP01..MAP32, secret legs
@@ -1519,7 +1551,7 @@ def cmd_check(args):
     # for E5M9/E6M9; no Master branch hosts in E5/E6
     # (Campaign.kt). Hard seams: boss-exit E?M7>E?M8,
     # unverified-secret E?M8>E?M9, Operation boundary
-    # E?M5>E?M6, chapter E4M8/E4M9>E5M1 in, E5M8/E5M9>
+    # E?M5>E?M6, bridge E4M8>E5M1 in, E5M8/E5M9>
     # E6M1, E6M8/E6M9>DOOM2:MAP01 out. Same
     # re-derivation, so a relabelled boss-exit/
     # unverified-secret/boundary/chapter seam, invented
