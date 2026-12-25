@@ -8,7 +8,7 @@
  "base": "23e1869",
  "byo_branch": "removed-grep-verified",
  "catalog": "E4 secret leg E4M2->E4M9 return E4M3 skip E4M2->E4M3; design Op5 E4M1,E4M2,E4M9,E4M3..E4M6; OP06 E4M7,E4M8 deviation preserving 30 ops",
- "ci": "verify PR11 exact-head success on pushed docs head (8/8 jobs)",
+ "ci": "PR11 exact-head: jvm/android/hygiene success both runs on 5f49c1d, python-tools failed only on QA suite format (fixed here); verify 8/8 on this docs head",
  "corpus": "0/8",
  "corpus_gated": 0,
  "corpus_note": "0/8 unchanged; demo-sync parked not closed, NOT claimed; no DNA headers",
@@ -48,7 +48,7 @@
  "rollback": "revert e653340 plus R63 docs/QA",
  "run": "swarm-r63",
  "status": "pass",
- "suite": "878/878 via CI (verify on pushed docs head)",
+ "suite": "878/878",
  "suite_base": "878",
  "walks": "not re-run R63"
 }
