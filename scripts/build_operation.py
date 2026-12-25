@@ -22,6 +22,9 @@ How the pieces fit:
     `gate` room beside it is a wall until the map's own switch opens it.
   * a part of a map that is only reached by teleporter (`islands`) can be moved
     on its own, things and all.
+  * open ground that stretches far beyond a map, like a sea of lava, can be cut
+    closer (`rocks`): what lies inside the shape becomes solid, with cliffs
+    round it, so the next map and its join fit there.
   * wall pictures run on from wall to wall and round corners. A `base` in a
     style or room is the height they all stand on; `faces` set one wall. With
     `line_up` in a join they also run on over doorways and steps, and start
@@ -201,6 +204,12 @@ class Rows:
         return None if best is None or best[1] == NONE else self.op.sides[best[1]][5]
 
 
+def flat_rows(m):
+    """Rows over a map in its own coordinates, as it is now"""
+    flat = type("Flat", (), {})(); flat.verts, flat.lines, flat.sides = list(m.verts), [list(l) for l in m.lines], [list(s) for s in m.sides]
+    return Rows(flat, range(len(m.lines)))
+
+
 # ------------------------------------------------------------- the operation
 class Operation:
     def __init__(self, plan, wad):
@@ -232,7 +241,8 @@ class Operation:
                 l = m.lines[fix["line"]]
                 l[3], l[4] = fix.get("special", l[3]), fix.get("tag", l[4])
             shift = self.move_islands(m, spec.get("islands"))
-            self.move_scenery(m, spec.get("scenery"))
+            self.move_scenery(m, spec.get("scenery"), shift)
+            self.cut_rocks(m, spec.get("rocks"), shift)
             put = lambda p, q=q, o=(ox, oy): tuple(a + b for a, b in zip(turned(p, q), o))
             m.put = put
             used = [put(m.verts[v]) for l in m.lines for v in l[:2]]
@@ -260,6 +270,8 @@ class Operation:
             if self.plan.get("leave_out_unplaced"):         # no skill flag: the original game never puts it in the level
                 m.unplaced = [i for i, t in enumerate(m.things) if not t[4] & 7 and t[3] not in STARTS]
                 keep = [t for t in keep if t[4] & 7 or t[3] in STARTS]
+            gone = {id(T[i]) for i in m.cleared}
+            keep = [t for t in keep if id(t) not in gone]
             self.log["removed_things"][m.name] = len(T) - len(keep)
             m.start = next((t[:3] for t in T if t[3] == 1), None)
             self.things += keep
@@ -270,11 +282,12 @@ class Operation:
             self.vkey.setdefault(v, i)
         self.map_line_count = len(self.lines)
 
-    def move_scenery(self, m, spec):
-        """move corners of rooms nobody can enter, or change their floors; refuse to touch any other room"""
-        m.changed_rooms, m.unblocked = {}, []
+    def move_scenery(self, m, spec, shift):
+        """move corners of rooms nobody can enter, and things in them, or change their floors; refuse to touch any other room"""
+        m.changed_rooms, m.unblocked, m.moved_things = {}, [], {}
         if not spec:
             return
+        before = flat_rows(m)
         ok = set(spec["sectors"]); to = {tuple(a): tuple(b) for a, b in spec.get("move", [])}
         rooms = lambda i: {m.sector_of(i, s) for s in (0, 1)} - {None}
         for i, l in enumerate(m.lines):
@@ -296,6 +309,15 @@ class Operation:
             m.unblocked.append(i)
         self.log["moved_scenery"][m.name] = spec.get("move", [])
         m.verts = [to.get(v, v) for v in m.verts]
+        after = flat_rows(m)
+        for i, t in enumerate(m.things):                    # a room that changes its shape keeps everything that was in it
+            home, new = before.sector(t[0] + .01, t[1] + .01), spec.get("things", {}).get(str(i))
+            if new is not None:
+                if home not in ok or after.sector(new[0] + .01, new[1] + .01) != home:
+                    raise PlanError("%s: thing %d does not stay in its own room of the scenery" % (m.name, i))
+                shift[i] = (new[0] - t[0], new[1] - t[1]); m.moved_things[i] = [new[0], new[1]]
+            elif home in ok and after.sector(t[0] + .01, t[1] + .01) != home:
+                raise PlanError("%s: thing %d at %s is outside its room now: say in `things` where it goes" % (m.name, i, t[:2]))
         for chain in spec.get("run_on", []):                # carry the wall picture on along these walls
             x = 0
             for i in chain:
@@ -303,13 +325,81 @@ class Operation:
                     raise PlanError("%s: line %d is not part of the scenery" % (m.name, i))
                 m.sides[m.lines[i][5]][0] = x; x += round(math.dist(*(m.verts[v] for v in m.lines[i][:2])))
 
+    def cut_rocks(self, m, specs, shift):
+        """turn everything of the map that lies inside a shape into solid rock, with a wall round it on the map's side"""
+        m.rocks, m.rock_pieces, m.cleared = [], {}, []
+        for spec in specs or []:
+            P = [tuple(p) for p in spec["poly"]]
+            if sum(cross(*a, *b) for a, b in zip(P, P[1:] + P[:1])) < 0:
+                P = P[::-1]                                 # counterclockwise: the map is on the right of every edge
+            E, first = list(zip(P, P[1:] + P[:1])), len(m.lines); at = flat_rows(m); on_edge = {e: set(e) for e in E}
+            tex = spec["wall"]
+            if tex not in self.tex:
+                raise PlanError("%s: texture %s is not in the source WAD" % (m.name, tex))
+            vkey = {}
+            for i, v in enumerate(m.verts): vkey.setdefault(v, i)
+            def vert(p):
+                if p not in vkey: vkey[p] = len(m.verts); m.verts.append(p)
+                return vkey[p]
+            def side_of(p, q):
+                """is the stretch p-q inside the rock (1), outside (0), or along its edge (the edge)"""
+                e = next((e for e in E if along(p, *e) is not None and along(q, *e) is not None), None)
+                return e if e else int(in_poly(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), P))
+            for i in range(first):
+                l = m.lines[i]; a, b = m.verts[l[0]], m.verts[l[1]]; cuts = {a, b}
+                for e in E:
+                    c, d = e; s = lambda p, u, v: cross(v[0] - u[0], v[1] - u[1], p[0] - u[0], p[1] - u[1])
+                    cuts |= {p for p in e if along(p, a, b) is not None}
+                    on_edge[e] |= {p for p in (a, b) if along(p, c, d) is not None}
+                    if s(a, c, d) * s(b, c, d) < 0 and s(c, a, b) * s(d, a, b) < 0:
+                        t = s(a, c, d) / (s(a, c, d) - s(b, c, d)); x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t; q = (round(x), round(y))
+                        if math.dist(q, (x, y)) > .01:
+                            raise PlanError("%s: the rock crosses line %d at %.2f, %.2f. Give it a corner on a whole number there" % (m.name, i, x, y))
+                        cuts.add(q); on_edge[e].add(q)
+                row = sorted(cuts, key=lambda p: along(p, a, b) if along(p, a, b) is not None else math.dist(p, a)); left = []
+                for p, q in zip(row, row[1:]):
+                    where = side_of(p, q)
+                    if where != 0: continue                 # along its edge the rock puts up its own wall
+                    if left and left[-1][1] == p: left[-1][1] = q
+                    else: left.append([p, q])
+                if left == [[a, b]]: continue
+                if l[3] or l[4]:
+                    raise PlanError("%s: line %d does something, so the rock can't cut it" % (m.name, i))
+                if not left:
+                    raise PlanError("%s: line %d lies wholly in the rock" % (m.name, i))
+                pieces = []; old = list(l)
+                for n, (p, q) in enumerate(left):
+                    sides = []
+                    for z, off in ((old[5], along(p, a, b)), (old[6], along(q, b, a))):
+                        if z == NONE: sides.append(NONE); continue
+                        S = list(m.sides[z]); S[0] = int(S[0] + off); m.sides.append(S); sides.append(len(m.sides) - 1)
+                    if n == 0: m.lines[i][0], m.lines[i][1], m.lines[i][5], m.lines[i][6] = vert(p), vert(q), sides[0], sides[1]
+                    else: pieces.append(len(m.lines)); m.lines.append([vert(p), vert(q), old[2], 0, 0] + sides)
+                m.rock_pieces.setdefault(i, []).extend(pieces)
+            x = 0
+            for e in E:
+                L = math.dist(*e); n = ((e[1][1] - e[0][1]) / L, -(e[1][0] - e[0][0]) / L); row = sorted(on_edge[e], key=lambda p: along(p, *e))
+                for p, q in zip(row, row[1:]):
+                    s = at.sector((p[0] + q[0]) / 2 + n[0] * .05 + .001, (p[1] + q[1]) / 2 + n[1] * .05 + .0013)
+                    if s is not None:                       # solid on both sides otherwise
+                        m.sides.append([round(x) % self.tex[tex][0], 0, "-", "-", tex, s])
+                        m.lines.append([vert(p), vert(q), IMPASS, 0, 0, len(m.sides) - 1, NONE])
+                    x += math.dist(p, q)
+            clear = set(spec.get("clear", []))
+            for i, t in enumerate(m.things):
+                p = (t[0] + shift[i][0], t[1] + shift[i][1])
+                if in_poly((p[0] + .01, p[1] + .01), P):
+                    if i not in clear:
+                        raise PlanError("%s: thing %d (type %d) at %s is inside the rock: list it in `clear` to leave it out" % (m.name, i, t[3], p))
+                    m.cleared.append(i)
+            m.rocks.append({"poly": [list(p) for p in P], "wall": tex, "lines": [len(m.lines) - sum(1 for k in range(first, len(m.lines)) if not any(k in v for v in m.rock_pieces.values())), len(m.lines)]})
+
     def move_islands(self, m, specs):
         """move rooms that no other room touches, with everything in them; how far each thing goes"""
         m.islands = []; m.corner_moves = {}
         if not specs:
             return [(0, 0)] * len(m.things)
-        flat = type("Flat", (), {})(); flat.verts, flat.lines, flat.sides = list(m.verts), m.lines, m.sides
-        at = Rows(flat, range(len(m.lines))); home = [at.sector(t[0] + .01, t[1] + .01) for t in m.things]
+        at = flat_rows(m); home = [at.sector(t[0] + .01, t[1] + .01) for t in m.things]
         out, verts, users = [(0, 0)] * len(m.things), list(m.verts), {}
         for i, l in enumerate(m.lines):
             for v in l[:2]: users.setdefault(v, []).append(i)
@@ -1161,6 +1251,12 @@ def describe(op, joins, exits):
         if m.islands:                                       # rooms that went somewhere else than their map
             maps[-1]["islands"] = m.islands
         sc = op.plan["maps"][k].get("scenery") or {}
+        if m.moved_things:
+            maps[-1]["moved_things"] = {str(i): p for i, p in m.moved_things.items()}
+        if m.rocks:                                         # its far ground was cut closer: which walls are new, and which lines were cut
+            b = op.line_base[k]
+            maps[-1]["rocks"] = [dict(r, lines=[b + r["lines"][0], b + r["lines"][1]]) for r in m.rocks]
+            maps[-1]["rock_pieces"] = {str(b + i): [b + z for z in v] for i, v in m.rock_pieces.items()}; maps[-1]["cleared_things"] = m.cleared
         if m.changed_rooms or m.unblocked or sc.get("run_on"):
             maps[-1]["scenery"] = {"floors": {str(i): f for i, f in m.changed_rooms.items()}, "unblocked": m.unblocked, "run_on": sc.get("run_on", [])}
     J = []

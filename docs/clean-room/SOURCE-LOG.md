@@ -178,3 +178,10 @@ No GPL Doom/Boom/MBF source was consulted for Operation 2.
 | Operation 3: keys, ammo and other pickups go up and down with the floor they lie on | DoomWiki / Doom Wiki walkthrough prose for E2M7 ("push it, and the pillar will lower to reveal the red key. Take it"). Black-box walk of E2M7: with the item left at its old height the key can't be reached and the map can't be finished. By the floor under the item's middle, own choice. No code listings used |
 
 No GPL Doom/Boom/MBF source was consulted for Operation 3.
+
+| Operation 4: a stair's next step is the room behind the first two-sided line whose first side faces the step before, and only that one | Boom Reference (prose): "examine each two-sided linedef with first sidedef facing into the previous step in numerical order", "The next step to rise is the sector on the other side of the first linedef not skipped". Black-box walk of E3M3: with every neighbour raised, the room the player stands in goes up and the map can't be finished. No code listings used |
+| Operation 4: candles (34) and the hanging bodies 59 to 63 are no obstacles | DoomWiki "Thing types" (prose table): listed under Decorations without the obstacle mark, unlike 49 to 53. Black-box walks of E3M4 and E3M2 (type 62 on the start). No code listings used |
+| Operation 4: any part of the player holds up a door, a ceiling or a floor, not only the middle | Boom Reference (prose): a door "encountering a monster or player's head will bounce harmlessly off that head"; without crush "the ceiling merely remains in the same position until the obstacle is removed" and "the floor merely remains in the same position until the obstacle is removed". Black-box walks of E3M5 (a door shuts on the shoulder) and E1M2 (a lift goes up with the player half under a lower ceiling): the player can't move again. No code listings used |
+| Operation 4, own choice: a lift that meets the player's head waits there | The Boom Reference says that platforms reverse and go back. Waiting is enough to let the player step off and changes less |
+
+No GPL Doom/Boom/MBF source was consulted for Operation 4.

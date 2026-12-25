@@ -8,11 +8,12 @@ import dev.sovereign.nodesengine.wad.MapData
 /**
  * Host routing for merged Operation lumps beyond Op1 (E9M2 =
  * E1M6+E1M7, E9M3 = E2M1..E2M4, E9M4 = E2M5+E2M6+E2M7, E9M5 =
- * E3M1+E3M2; E1M8/E2M8 boss and E2M9 secret stay singletons).
+ * E3M1+E3M2, E9M6 = E3M3..E3M7; E1M8/E2M8/E3M8 boss and
+ * E2M9/E3M9 secret stay singletons).
  * Placements/sector ranges are the handoff coordinates for
  * those lumps; no map payload here.
  *
- * Each lump carries its own facts lump (OPSEAM2..OPSEAM5, same
+ * Each lump carries its own facts lump (OPSEAM2..OPSEAM6, same
  * format 2 as OPSEAMS) because a pack keeps only the last lump
  * of a name. The host activates merged routing only for a lump
  * whose facts parse and agree with the definition below -- a
@@ -23,9 +24,11 @@ import dev.sovereign.nodesengine.wad.MapData
  * and reveals that origin on the automap; join sectors belong
  * to no origin. Campaign advance runs from the exit's origin:
  * the final origin's normal exit (E1M7 -> E1M8, E2M4 -> E9M4
- * via E2M5, E2M7 -> E2M8, E3M2 -> E3M3), or E9M4's internal
- * secret exit (E2M5 -> E2M9, return landing at E2M6's start
- * inside the lump with the snapshot restored, Op1 pattern).
+ * via E2M5, E2M7 -> E2M8, E3M2 -> E9M6 via E3M3,
+ * E3M7 -> E3M8), or an internal secret exit (E9M4: E2M5 ->
+ * E2M9, return landing at E2M6's start inside the lump with
+ * the snapshot restored, Op1 pattern; E9M6: E3M6 -> E3M9,
+ * return landing at E3M7's start likewise).
  * E9M5's live exit is the four sides of one walk-over pad.
  */
 object MergedOperationHost {
@@ -171,7 +174,40 @@ object MergedOperationHost {
         totalLines = 706,
     )
 
-    val definitions: List<Definition> = listOf(op2a, op2b, op3a, op3b)
+    val op4 = Definition(
+        mapName = "E9M6",
+        infoLump = "OPSEAM6",
+        origins = listOf("E3M3", "E3M4", "E3M5", "E3M6", "E3M7"),
+        sectorRanges = listOf(
+            "E3M3" to 0..191,
+            "E3M4" to 192..377,
+            "E3M5" to 378..645,
+            "E3M6" to 646..770,
+            "E3M7" to 771..936,
+        ),
+        starts = listOf(
+            Triple(-160, -1248, 90), // E3M3
+            Triple(368, 1840, 90), // E3M4
+            Triple(-1904, 2016, 180), // E3M5
+            Triple(-5584, 4032, 135), // E3M6
+            Triple(-9104, 6128, 180), // E3M7
+        ),
+        entryChapterIndex = 2,
+        entryMapIndex = 2,
+        normalExitOrigin = "E3M7",
+        normalExitLines = listOf(5301),
+        secretExitOrigin = "E3M6",
+        secretExitLine = 4279,
+        secretMap = "E3M9",
+        secretLanding = Triple(416, -1568, 90),
+        returnOrigin = "E3M7",
+        returnFromLine = 289,
+        returnLanding = Triple(-9104, 6128, 180),
+        totalLines = 5424,
+    )
+
+    val definitions: List<Definition> =
+        listOf(op2a, op2b, op3a, op3b, op4)
 
     fun definitionForMap(mapName: String): Definition? =
         definitions.firstOrNull {
@@ -435,9 +471,23 @@ object MergedOperationHost {
                 val from = obj(co.fields["from"])
                 val to = obj(co.fields["to"])
                 val landArr = to?.let { arr(it.fields["land"]) }
+                // The registered line is the merged-lump index.
+                // A crossing out of the lump carries it as
+                // merged_line (E9M6's secret exit is E3M6 line
+                // 662, merged 4279); a crossing back in from
+                // the secret singleton has only its own line.
+                // A present-but-malformed merged_line fails
+                // closed instead of falling back to line.
+                val fromLineActual = from?.let {
+                    if ("merged_line" in it.fields) {
+                        int(it.fields["merged_line"])
+                    } else {
+                        int(it.fields["line"])
+                    }
+                }
                 from != null && to != null &&
                     str(from.fields["map"]) == fromMap &&
-                    int(from.fields["line"]) == fromLine &&
+                    fromLineActual == fromLine &&
                     str(to.fields["map"]) == toMap &&
                     landArr != null && landArr.size == 3 &&
                     int(landArr[0]) == land.first &&

@@ -35,9 +35,11 @@ fun walk(ask: Ask): Boolean {
                 if (e is Simulator.Event.MonsterWoke) sim.things.first { it.id == e.thingId }.let { t ->
                     val home = mapAt(t.xRaw, t.yRaw); if (home != null && home !in entered) early += "tic ${bot.cmds.size}: ${t.definition?.name} in $home" }
             }
-            // stands in for a player who shoots: clears what stands in the way, nothing further off
+            // stands in for a player who shoots: clears what stands in the way, nothing further off. From inside a join that
+            // can be something in the next map's doorway
+            val inJoin = mapAt(sim.xRaw, sim.yRaw) == null
             if (monsters) for (t in sim.things.toList()) if (t.isMonster && t.alive &&
-                hypot((t.xRaw - sim.xRaw) / 65536.0, (t.yRaw - sim.yRaw) / 65536.0) < 110 && mapAt(t.xRaw, t.yRaw).let { it == null || it == current }
+                hypot((t.xRaw - sim.xRaw) / 65536.0, (t.yRaw - sim.yRaw) / 65536.0) < 110 && mapAt(t.xRaw, t.yRaw).let { it == null || it == current || inJoin }
             ) { sim.damageThing(t, 10000, -2); cleared++ }
         }
 

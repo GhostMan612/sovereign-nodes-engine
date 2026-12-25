@@ -18,6 +18,10 @@
   segment, do not overlap, and with any join wall lying on that segment
   (the tunnel/gate stretch) their union covers it end to end; a
   zero-length line anywhere fails the check instead of crashing it
+10 far ground cut closer (`rocks`): each cut line keeps exactly the
+  stretches outside the rock, every new wall stands on the rock's edge and
+  faces the room that was there, together they close it off, and nothing of
+  the map is left inside
 """
 import json, math, random, struct, sys
 
@@ -96,6 +100,55 @@ def dist(p, a, b):
     return math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1])
 
 
+def inside(p, P):
+    """is the point in the shape (the edge itself counts for neither side)"""
+    n = 0
+    for a, b in zip(P, P[1:] + P[:1]):
+        if (a[1] < p[1]) != (b[1] < p[1]) and a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) > p[0]: n ^= 1
+    return bool(n)
+
+
+def rock_faults(M, m, o, opened=()):
+    """check 10, in the map's own coordinates. o is the source map, m the merged one."""
+    out, V, R = [], m["verts"], M.get("rocks", []); lb, sb = M["lines"][0], M["sectors"][0]; n0 = len(o["lines"])
+    pieces = {int(k): v for k, v in M.get("rock_pieces", {}).items()}; shapes = [[tuple(p) for p in r["poly"]] for r in R]
+    new = {i for r in R for i in range(*r["lines"])}; more = {i for v in pieces.values() for i in v}
+    if new & more or new | more != set(range(lb + n0, M["lines"][1])): out.append((M["map"], "rock", "lines nobody accounts for"))
+    ends = lambda li: [back(M, *V[v]) for v in m["lines"][li][:2]]
+    rock = lambda p: any(inside(p, P) for P in shapes); edge = lambda p: any(dist(p, a, b) < .02 for P in shapes for a, b in zip(P, P[1:] + P[:1]))
+    truth = Rows(o)
+    for li, extra in pieces.items():
+        l = o["lines"][li - lb]; a, b = (o["verts"][v] for v in l[:2]); L = math.dist(a, b); own = []
+        for q in [li] + extra:
+            k = m["lines"][q]; p, r = ends(q); t0, t1 = math.dist(a, p), math.dist(a, r); own.append((t0, t1))
+            if max(dist(p, a, b), dist(r, a, b)) > .01 or t0 >= t1 or k[2:5] != l[2:5] or l[3] or l[4]: out.append((M["map"], li - lb, "rock cut"))
+            for sd, off in ((5, t0), (6, L - t1)):
+                if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF): out.append((M["map"], li - lb, "rock cut side")); continue
+                if l[sd] == 0xFFFF: continue
+                u, v = m["sides"][k[sd]], o["sides"][l[sd]]
+                if u[5] - sb != v[5] or tx(u)[1:] != tx(v)[1:] or abs(u[0] - v[0] - off) > 1.01: out.append((M["map"], li - lb, "rock cut side"))
+        for n in range(200):                                # every stretch is either kept or in the rock, never both
+            t = L * (n + .5) / 200; p = (a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L)
+            if not edge(p) and rock(p) == any(x < t < y for x, y in own): out.append((M["map"], li - lb, "rock cut stretch")); break
+    for r, P in zip(R, shapes):
+        for li in range(*r["lines"]):
+            k = m["lines"][li]; p, q = ends(li); L = math.dist(p, q); e = [(a, b) for a, b in zip(P, P[1:] + P[:1]) if max(dist(p, a, b), dist(q, a, b)) < .01]
+            plain = k[2:5] == (1, 0, 0) and k[6] == 0xFFFF and tx(m["sides"][k[5]])[1:] == [0, b"-", b"-", r["wall"].encode()]
+            if not e or not L or not plain and li not in opened: out.append((M["map"], li - lb, "rock wall")); continue   # a join may open one of them
+            x, y = (p[0] + q[0]) / 2 + (q[1] - p[1]) / L * .05 + .001, (p[1] + q[1]) / 2 - (q[0] - p[0]) / L * .05 + .0013
+            if inside((x, y), P) or truth.sector(x, y) != m["sides"][k[5]][5] - sb: out.append((M["map"], li - lb, "rock wall faces the wrong room"))
+        for a, b in zip(P, P[1:] + P[:1]):                  # no stretch of the edge is left open
+            L = math.dist(a, b); s = -1 if sum(u[0] * v[1] - u[1] * v[0] for u, v in zip(P, P[1:] + P[:1])) < 0 else 1; nx, ny = s * (b[1] - a[1]) / L, -s * (b[0] - a[0]) / L
+            walls = [sorted((math.dist(a, p), math.dist(a, q))) for p, q in map(ends, range(*r["lines"])) if max(dist(p, a, b), dist(q, a, b)) < .01]
+            for n in range(100):
+                t = L * (n + .5) / 100; p = (a[0] + (b[0] - a[0]) * t / L + nx * .05 + .001, a[1] + (b[1] - a[1]) * t / L + ny * .05 + .0013)
+                if (truth.sector(*p) is not None) != any(x <= t <= y for x, y in walls): out.append((M["map"], "rock", "open edge", a, b)); break
+    for li in range(*M["lines"]) if R else ():              # nothing of the map stays inside
+        p, q = ends(li); c = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        if rock(c) and not edge(c): out.append((M["map"], li - lb, "inside the rock"))
+    return out
+
+
 def check(path, src, samples=60000):
     out, lumps = load(path); info = json.loads(next(d for n, d in lumps.items() if n.startswith("OPSEAM"))); m = out[info["map"]]; S, _ = load(src)
     res = {}; rnd = random.Random(7); V = m["verts"]
@@ -112,7 +165,7 @@ def check(path, src, samples=60000):
         n = ((b[1] - a[1]) / L, -(b[0] - a[0]) / L)
         for t in (.1, .37, .5, .81):
             for s in (3.0, -3.0):
-                pts.append((a[0] + (b[0] - a[0]) * t + n[0] * s, a[1] + (b[1] - a[1]) * t + n[1] * s))
+                pts.append((a[0] + (b[0] - a[0]) * t + n[0] * s, a[1] + (b[1] - a[1]) * t + n[1] * s + .0013))   # off the whole numbers: a ray through a corner tells nothing
     bad = tried = authored = 0; worst = []
     for p in pts:
         want = rows.sector(*p)
@@ -226,6 +279,7 @@ def check(path, src, samples=60000):
                         diff.append((M["map"], i, "cut"))
                 continue
             if lb + i in opened: continue
+            if str(lb + i) in M.get("rock_pieces", {}): continue            # cut by a rock: check 10 looks at it
             if pos != now or (k[2] != l[2] and not (i in free and k[2] == l[2] & ~(129 if l[6] != 0xFFFF else 128))) or (k[3] != l[3] and i not in fixed) or k[4] != tag: diff.append((M["map"], i))
             for sd in (5, 6):
                 if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF) or (l[sd] != 0xFFFF and (m["sides"][k[sd]][5] - sb != o["sides"][l[sd]][5] or tx(m["sides"][k[sd]])[i in ran:] != tx(o["sides"][l[sd]])[i in ran:])):
@@ -235,6 +289,7 @@ def check(path, src, samples=60000):
                 if was == is_ and was: spec_ok += 1
                 elif was == is_: nowhere.append((M["map"], i, l[3], l[4]))      # it had no target in its own map either
                 else: spec_bad.append((M["map"], i, l[3], l[4], was, is_))
+        diff += rock_faults(M, m, o, opened)
         for i, s in enumerate(o["sectors"]):
             k = m["sectors"][sb + i]
             nz = lambda q, z=0: [q[0] - z, q[1] - z, q[2].split(b"\0")[0].upper(), q[3].split(b"\0")[0].upper(), q[4], q[5]]
@@ -244,8 +299,9 @@ def check(path, src, samples=60000):
     for t in m["things"]: T[t] = T.get(t, 0) + 1
     for n, M in enumerate(info["maps"]):                    # things: same spot, turned with their map
         for i, t in enumerate(S[M["map"]]["things"]):
-            if n and t[3] in (1, 2, 3, 4, 11) or i in M.get("unplaced_things", []): continue
+            if n and t[3] in (1, 2, 3, 4, 11) or i in M.get("unplaced_things", []) or i in M.get("cleared_things", []): continue
             d = next((q["by"] for q in M.get("islands", []) if q["box"][0] <= t[0] <= q["box"][2] and q["box"][1] <= t[1] <= q["box"][3]), (0, 0))
+            if str(i) in M.get("moved_things", {}): d = tuple(p - q for p, q in zip(M["moved_things"][str(i)], t))
             x, y = turned((t[0] + d[0], t[1] + d[1]), M["turn"]); u = (x + M["offset"][0], y + M["offset"][1], (t[2] + M["turn"]) % 360, t[3], t[4])
             if not T.get(u): diff.append((M["map"], "thing", t[:4]))
             else: T[u] -= 1
@@ -257,6 +313,8 @@ def check(path, src, samples=60000):
     res["left_out_things"] = {M["map"]: len(M["unplaced_things"]) for M in info["maps"] if M.get("unplaced_things")}
     starts = [t for t in m["things"] if t[3] in (1, 2, 3, 4, 11)]
     first = info["maps"][0]["box"]
+    if any(M.get("rocks") for M in info["maps"]):
+        res["rocks"] = {M["map"]: {"rocks": len(M["rocks"]), "new_walls": sum(b - a for a, b in (r["lines"] for r in M["rocks"])), "lines_cut": len(M["rock_pieces"]), "things_cleared": len(M["cleared_things"])} for M in info["maps"] if M.get("rocks")}
     res["starts"] = {"count_by_type": {k: sum(t[3] == k for t in starts) for k in (1, 2, 3, 4, 11)}, "all_in_first_map": all(first[0] <= t[0] <= first[2] and first[1] <= t[1] <= first[3] for t in starts)}
     # 5 blockmap
     bm = m["blockmap"]; bx, by, W, H = struct.unpack_from("<hhHH", bm); w = struct.unpack("<%dH" % (len(bm) // 2), bm); miss = 0

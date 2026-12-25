@@ -10,8 +10,14 @@ import kotlin.math.*
 class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progress: Set<Int>, val log: (String) -> Unit, val verbose: Boolean = false) {
     companion object { const val G = 8; const val R = 16; val DIRS = arrayOf(intArrayOf(8, 0), intArrayOf(0, 8), intArrayOf(-8, 0), intArrayOf(0, -8)) }
     class Cell(val x: Int, val y: Int, val sec: Int, val lines: IntArray, val wall: Boolean)
-    val cells = HashMap<Long, Cell?>()
     val V = map.vertexes; val L = map.linedefs
+    // one place for every 8 by 8 square of the map
+    private val gx0 = (V.minOf { it.x } shr 3) - 8; private val gy0 = (V.minOf { it.y } shr 3) - 8
+    private val gw = (V.maxOf { it.x } shr 3) + 9 - gx0; private val gh = (V.maxOf { it.y } shr 3) + 9 - gy0
+    private fun at(x: Int, y: Int): Int { val i = (x shr 3) - gx0; val j = (y shr 3) - gy0; return if (i < 0 || j < 0 || i >= gw || j >= gh) -1 else j * gw + i }
+    private fun xOf(i: Int) = (i % gw + gx0) * G + G / 2
+    private fun yOf(i: Int) = (i / gw + gy0) * G + G / 2
+    private val made = arrayOfNulls<Cell>(gw * gh)
     val live get() = Common.lineSpecials(sim)
     val grid = HashMap<Long, MutableList<Int>>()
     val secOf = IntArray(map.sidedefs.size) { map.sidedefs[it].sector }
@@ -36,19 +42,25 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
         for (sx in intArrayOf(-r, r)) for (sy in intArrayOf(-r, r)) { val c = dx * (y + sy - a.y) - dy * (x + sx - a.x); if (c > 0) p = true; if (c < 0) n = true }
         return p && n
     }
-    fun cell(x: Int, y: Int): Cell? = cells.getOrPut(k(x, y)) {
+    fun cell(x: Int, y: Int): Cell? { val i = at(x, y); return if (i < 0) null else made[i] ?: makeCell(x, y).also { made[i] = it } }
+    private fun makeCell(x: Int, y: Int): Cell {
         val s = sim.sectorIndexAt(x shl 16, y shl 16)
         val ls = (grid[k(x shr 6, y shr 6)] ?: emptyList<Int>()).filter { hits(L[it], x, y, R) }
-        Cell(x, y, s, ls.toIntArray(), ls.any { !L[it].twoSided || L[it].impassable })
+        return Cell(x, y, s, ls.toIntArray(), ls.any { !L[it].twoSided || L[it].impassable })
     }
     fun def(sp: Int) = if (sp == 0) null else sim.resolveSpecial(sp)
     // sectors a player can move on demand
     val doors = HashMap<Int, MutableList<Int>>(); val lifts = HashMap<Int, MutableList<Int>>()
+    /** Rooms under a crusher. While it runs they are open whenever the ceiling is up, so they count as open and [follow] waits
+     *  for that. One that was stopped low is a wall until something starts it again. */
+    val crushers = HashSet<Int>(); private val crusherAt = HashMap<Int, Int>(); private val crusherRan = HashMap<Int, Int>()
+    fun runs(s: Int) = s in crushers && cmds.size - (crusherRan[s] ?: -99) < 40
     fun scan() {
-        doors.clear(); lifts.clear(); val lv = live
+        doors.clear(); lifts.clear(); crushers.clear(); val lv = live
         for ((i, l) in L.withIndex()) { val d = def(lv[i]) ?: continue
             if (d.kind == SpecialKind.DOOR && !d.tagged && l.side1 >= 0) doors.getOrPut(secOf[l.side1]) { ArrayList() }.add(i)
-            if (d.kind == SpecialKind.LIFT && d.tagged && l.tag != 0) for (s in map.sectors.indices) if (map.sectors[s].tag == l.tag) lifts.getOrPut(s) { ArrayList() }.add(i) }
+            if (d.kind == SpecialKind.LIFT && d.tagged && l.tag != 0) for (s in map.sectors.indices) if (map.sectors[s].tag == l.tag) lifts.getOrPut(s) { ArrayList() }.add(i)
+            if (d.kind == SpecialKind.CRUSHER && l.tag != 0) for (s in map.sectors.indices) if (map.sectors[s].tag == l.tag) crushers.add(s) }
     }
     fun canOpen(s: Int) = doors[s]?.any { val d = def(live[it]); d != null && (d.key == null || d.key in sim.keysHeld) } == true
     val fl = { s: Int -> sim.sectors[s].floorRaw shr 16 }; val cl = { s: Int -> sim.sectors[s].ceilRaw shr 16 }
@@ -56,7 +68,7 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     fun lo(s: Int): Int = if (s in lifts && s !in noLift) min(fl(s), adj[s]?.minOf { fl(it) } ?: fl(s)) else fl(s)
     val top = HashMap<Int, Int>()
     fun hi(s: Int): Int = if (s in lifts) max(fl(s), map.sectors[s].floorHeight) else fl(s)
-    fun ceil(s: Int, now: Boolean): Int = if (!now && s in doors && canOpen(s)) max(cl(s), (adj[s]?.minOf { cl(it) } ?: cl(s)) - 4) else cl(s)
+    fun ceil(s: Int, now: Boolean): Int = if (!now && s in doors && canOpen(s)) max(cl(s), (adj[s]?.minOf { cl(it) } ?: cl(s)) - 4) else if (!now && runs(s)) max(cl(s), map.sectors[s].ceilingHeight) else cl(s)
     class Ev(val lo: Int, val hi: Int, val ce: Int)
     val solids: List<Simulator.ThingState> get() = sim.things.filter { it.solid && it.alive && it.phase != Simulator.ThingPhase.PROJECTILE && !it.isMonster }
     var solidMap = HashMap<Long, MutableList<Simulator.ThingState>>()
@@ -86,8 +98,15 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
         val p = V[L[i].v1]; val q = V[L[i].v2]; val dx = (b.x - a.x).toDouble(); val dy = (b.y - a.y).toDouble(); val u = dx * (p.y - a.y - .1) - dy * (p.x - a.x - .1); val v = dx * (q.y - a.y - .1) - dy * (q.x - a.x - .1); if (u * v <= 0) return true }
         return false }
     /** cells reached only by a drop there may be no way back from */
-    val fell = HashSet<Long>()
-    val prev = HashMap<Long, Long>(); val cost = HashMap<Long, Int>()
+    private val fell = BooleanArray(gw * gh)
+    private val prev = IntArray(gw * gh); private val cost = IntArray(gw * gh) { -1 }
+    /** how many squares the last [flood] reached */
+    var reached = 0; private set
+    fun fellTo(x: Int, y: Int) = at(x, y).let { it >= 0 && fell[it] }
+    fun costOf(x: Int, y: Int): Int? = at(x, y).let { if (it < 0 || cost[it] < 0) null else cost[it] }
+    private class Heap { var a = LongArray(1 shl 16); var n = 0
+        fun add(v: Long) { if (n == a.size) a = a.copyOf(n * 2); var i = n++; while (i > 0) { val p = (i - 1) shr 1; if (a[p] <= v) break; a[i] = a[p]; i = p }; a[i] = v }
+        fun poll(): Long { val r = a[0]; val v = a[--n]; var i = 0; while (true) { var c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && a[c + 1] < a[c]) c++; if (a[c] >= v) break; a[i] = a[c]; i = c }; a[i] = v; return r } }
     fun snap(v: Double) = floor(v / G).toInt() * G + G / 2
     fun here(): Pair<Int, Int>? {
         val x = snap(sim.xUnits); val y = snap(sim.yUnits)
@@ -95,25 +114,30 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
         return null
     }
     fun flood(): Boolean {
-        scan(); mapSolids(); prev.clear(); cost.clear(); fell.clear()
+        scan(); mapSolids(); prev.fill(-1); cost.fill(-1); fell.fill(false); reached = 0
         val s = here() ?: return false
-        val ev = HashMap<Long, Ev?>(); val q = java.util.PriorityQueue<LongArray>(compareBy { it[0] }); val k0 = k(s.first, s.second); val done = HashSet<Long>()
-        q.add(longArrayOf(0, k0)); cost[k0] = 0; prev[k0] = k0; ev[k0] = eval(cell(s.first, s.second)!!, false)
-        while (q.isNotEmpty()) { val c = q.poll()[1]; if (!done.add(c)) continue; val x = (c shr 32).toInt(); val y = c.toInt(); val a = ev[c] ?: continue
-            for (d in DIRS) { val dx = d[0]; val dy = d[1]; val n = k(x + dx, y + dy); if (n in done) continue
-                val e = ev.getOrPut(n) { cell(x + dx, y + dy)?.let { eval(it, false) } } ?: continue
+        val ev = arrayOfNulls<Ev>(gw * gh); val seen = BooleanArray(gw * gh); val done = BooleanArray(gw * gh); val q = Heap(); val i0 = at(s.first, s.second)
+        q.add(i0.toLong()); cost[i0] = 0; prev[i0] = i0; ev[i0] = eval(cell(s.first, s.second)!!, false); seen[i0] = true; reached = 1
+        while (q.n > 0) { val c = (q.poll() and 0xffffffffL).toInt(); if (done[c]) continue; done[c] = true; val x = xOf(c); val y = yOf(c); val a = ev[c] ?: continue; val from = made[c]!!
+            for (d in DIRS) { val dx = d[0]; val dy = d[1]; val n = at(x + dx, y + dy); if (n < 0 || done[n]) continue
+                if (!seen[n]) { seen[n] = true; ev[n] = cell(x + dx, y + dy)?.let { eval(it, false) } }
+                val e = ev[n] ?: continue
                 if (!step(a, e)) continue
-                val cc = cell(x + dx, y + dy)!!
-                if (!mayEnter(cell(x, y)!!, cc)) continue
-                if (jumps(cell(x, y)!!, cc)) continue
+                val cc = made[n]!!
+                if (cc.lines.isNotEmpty() && !mayEnter(from, cc)) continue
+                if ((cc.lines.isNotEmpty() || from.lines.isNotEmpty()) && jumps(from, cc)) continue
                 // keep off ledges: hanging over a drop is legal but one wobble is a fall
                 val edge = if (hi(cc.sec) < e.lo - 24) 60 else if (cc.lines.any { hi(secOf[L[it].side0]) < e.lo - 24 || hi(secOf[L[it].side1]) < e.lo - 24 }) 6 else 0
-                val nc = cost[c]!! + 1 + edge + (if (cc.lines.any { L[it].special != 0 && isJump(it) }) 25 else 0); val old = cost[n]; if (old != null && old <= nc) continue
-                cost[n] = nc; prev[n] = c; if (c in fell || a.lo - e.hi > 24) fell.add(n) else fell.remove(n); q.add(longArrayOf(nc.toLong(), n)) } }
+                val nc = cost[c] + 1 + edge + (if (cc.lines.any { L[it].special != 0 && isJump(it) }) 25 else 0) + (if (cc.lines.any { L[it].special != 0 && shuts(it) && def(live[it])?.trigger == SpecialTrigger.WALK }) 200 else 0)
+                val old = cost[n]; if (old in 0..nc) continue
+                if (old < 0) reached++
+                cost[n] = nc; prev[n] = c; fell[n] = fell[c] || a.lo - e.hi > 24; q.add((nc.toLong() shl 32) or n.toLong()) } }
         return true
     }
-    fun path(x: Int, y: Int): List<Pair<Int, Int>> { val o = ArrayList<Pair<Int, Int>>(); var c = k(x, y); while (true) { o.add((c shr 32).toInt() to c.toInt()); val p = prev[c] ?: break; if (p == c) break; c = p }; return o.reversed() }
-    fun tick(c: TicCmd) { cmds.add(c.clamped()); sim.powerupTics["invulnerability"] = 99999; sim.powerupTics["radsuit"] = 99999; sim.tick(c); onTic() }
+    fun path(x: Int, y: Int): List<Pair<Int, Int>> { val o = ArrayList<Pair<Int, Int>>(); var c = at(x, y); while (c >= 0) { o.add(xOf(c) to yOf(c)); val p = prev[c]; if (p == c) break; c = p }; return o.reversed() }
+    fun tick(c: TicCmd) { cmds.add(c.clamped()); sim.powerupTics["invulnerability"] = 99999; sim.powerupTics["radsuit"] = 99999; sim.tick(c)
+        for (s in crushers) { val z = sim.sectors[s].ceilRaw; if (crusherAt.put(s, z).let { it != null && it != z }) crusherRan[s] = cmds.size }
+        onTic() }
     fun ang(d: Double): Double { var a = d % 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a }
     fun drive(tx: Double, ty: Double, vmax: Double = 11.0, use: Boolean = false, face: Double? = null) {
         val dx = tx - sim.xUnits; val dy = ty - sim.yUnits; val d = hypot(dx, dy); val v = min(vmax, d * .45)
@@ -130,15 +154,26 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
         val t = (((sim.xUnits - a.x) * dx + (sim.yUnits - a.y) * dy) / (dx * dx + dy * dy)).coerceIn(.08, .92); return a.x + dx * t to a.y + dy * t }
     fun front(i: Int, x: Double, y: Double): Boolean { val a = V[L[i].v1]; val b = V[L[i].v2]; return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) < 0 }
     fun dseg(i: Int, x: Double, y: Double): Double { val a = V[L[i].v1]; val b = V[L[i].v2]; val dx = (b.x - a.x).toDouble(); val dy = (b.y - a.y).toDouble(); val t = (((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)).coerceIn(0.0, 1.0); return hypot(a.x + dx * t - x, a.y + dy * t - y) }
+    /** A press ends at the nearest line that does anything, a crossing line too. When one lies between here and the door, go past it first. */
+    fun stepPast(door: Int, p: Pair<Double, Double>) {
+        val between = (grid[k(sim.xUnits.toInt() shr 6, sim.yUnits.toInt() shr 6)] ?: emptyList<Int>()).any { i -> i != door && L[i].twoSided && live[i] != 0 &&
+            front(i, sim.xUnits, sim.yUnits) != front(i, p.first, p.second) && dseg(i, sim.xUnits, sim.yUnits) < 64 }
+        if (!between) return
+        val a = V[L[door].v1]; val b = V[L[door].v2]; val len = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble())
+        var g = 0; while (g++ < 40 && dseg(door, sim.xUnits, sim.yUnits) > 18) drive(p.first + (b.y - a.y) / len * 17, p.second - (b.x - a.x) / len * 17, 4.0)
+    }
     /** Something on the way is shut or up: ask for it. */
     fun unblock(c: Cell): String {
         val secs = (c.lines.flatMap { listOf(secOf[L[it].side0], secOf[L[it].side1]) } + c.sec).distinct()
         for (s in secs) { val ds = doors[s]; if (ds != null && cl(s) - fl(s) < 60 && canOpen(s)) { val i = ds.filter { front(it, sim.xUnits, sim.yUnits) }.minByOrNull { val p = near(it); hypot(p.first - sim.xUnits, p.second - sim.yUnits) }
-            if (i != null) { val p = near(i); faceTo(Math.toDegrees(atan2(p.second - sim.yUnits, p.first - sim.xUnits))); press(); return "door $s line $i" } } }
+            if (i != null) { val p = near(i); stepPast(i, p); faceTo(Math.toDegrees(atan2(p.second - sim.yUnits, p.first - sim.xUnits))); press(); return "door $s line $i" } } }
         for (s in secs) { val ls = lifts[s] ?: continue
             if (sim.sectors[s].floorRaw shr 16 > (sim.zRaw shr 16) + 24) { val i = ls.filter { def(live[it])?.trigger == SpecialTrigger.USE && front(it, sim.xUnits, sim.yUnits) }.map { it to near(it) }.filter { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) < 60 }.minByOrNull { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) }
                 if (i != null) { faceTo(Math.toDegrees(atan2(i.second.second - sim.yUnits, i.second.first - sim.xUnits))); press(); return "lift $s line ${i.first}" } } }
-        val on = sim.playerSector; if (on in lifts && fl(on) == (sim.zRaw shr 16)) { val i = L.indices.filter { def(live[it])?.let { d -> d.trigger == SpecialTrigger.USE && d.kind == SpecialKind.LIFT } == true && L[it].tag == map.sectors[on].tag && front(it, sim.xUnits, sim.yUnits) }.map { it to near(it) }.filter { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) < 200 }.minByOrNull { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) }
+        val on = sim.playerSector
+        // down on a lift that goes back up by itself: stay on it
+        if (on in lifts && fl(on) == (sim.zRaw shr 16) && fl(on) < map.sectors[on].floorHeight - 24 && fl(on) < (secs.maxOfOrNull { fl(it) } ?: 0) - 24) return "on lift $on, waiting for it to go up"
+        if (on in lifts && fl(on) == (sim.zRaw shr 16)) { val i = L.indices.filter { def(live[it])?.let { d -> d.trigger == SpecialTrigger.USE && d.kind == SpecialKind.LIFT } == true && L[it].tag == map.sectors[on].tag && front(it, sim.xUnits, sim.yUnits) }.map { it to near(it) }.filter { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) < 200 }.minByOrNull { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) }
             if (i != null) { var g = 0; while (g++ < 40 && hypot(i.second.first - sim.xUnits, i.second.second - sim.yUnits) > 40) drive(i.second.first, i.second.second, 6.0); faceTo(Math.toDegrees(atan2(i.second.second - sim.yUnits, i.second.first - sim.xUnits))); press(); return "riding lift $on line ${i.first}" }
             val w = L.indices.filter { def(live[it])?.let { d -> d.trigger == SpecialTrigger.WALK && d.kind == SpecialKind.LIFT } == true && L[it].tag == map.sectors[on].tag }.map { it to near(it) }.filter { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) < 260 }.minByOrNull { hypot(it.second.first - sim.xUnits, it.second.second - sim.yUnits) + (if (secOf[L[it.first].side1] == on && fl(secOf[L[it.first].side0]) < fl(on) - 24 || secOf[L[it.first].side0] == on && fl(secOf[L[it.first].side1]) < fl(on) - 24) 1000 else 0) }
             if (w != null) { val l = L[w.first]; val a = V[l.v1]; val b = V[l.v2]; val len = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()); val s = if (front(w.first, sim.xUnits, sim.yUnits)) 1 else -1; val nx = (b.y - a.y) / len * s; val ny = -(b.x - a.x) / len * s
@@ -181,14 +216,46 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
             if (sim.levelComplete) return true
         }
     }
-    class Goal(val kind: String, val id: Int, val x: Int, val y: Int, val rank: Int)
-    fun reach(x: Double, y: Double): Int? = cost[k(snap(x), snap(y))]
+    /** Shuts a door and does nothing else: never on the way to anywhere, so the last thing to try. */
+    fun shuts(i: Int) = live[i] in setOf(3, 42, 50, 75, 107, 110, 113, 116)
+    class Goal(val kind: String, val id: Int, val x: Int, val y: Int, val rank: Int, val angle: Double = 0.0, val speed: Double = 0.0)
+    private val stood = HashSet<Int>()
+    /** Places the walk above can't reach but a running player can, by flying off a ledge: E3M6 has a teleporter in a hole that is
+     *  reached no other way. Runs every ledge in sixteen directions at three speeds and looks where the player comes down. */
+    fun leaps(): List<Goal> {
+        val best = HashMap<Int, Goal>()
+        for (c in cost.indices) { if (cost[c] < 0) continue; val x = xOf(c); val y = yOf(c); val z = eval(made[c]!!, true)?.lo ?: continue
+            if (DIRS.none { d -> cell(x + d[0], y + d[1]).let { n -> n != null && !n.wall && n.sec >= 0 && fl(n.sec) < z - 24 } }) continue
+            for (a in 0 until 16) for (v in doubleArrayOf(16.0, 12.0, 8.0)) { val dx = cos(a * PI / 8) * v; val dy = sin(a * PI / 8) * v
+                // room for the run-up
+                if ((1..8).any { val q = cell(snap(x - dx / v * it * G), snap(y - dy / v * it * G)); q == null || eval(q, true).let { e -> e == null || abs(e.lo - z) > 8 } }) continue
+                var fall = 0.0; var px = x + .0; var py = y + .0; var pz = z + .0; var t = 0; var land: Cell? = null
+                while (t++ < 40) { px += dx; py += dy; val n = cell(snap(px), snap(py)) ?: break; val e = eval(n, true) ?: break; val f = fl(n.sec)
+                    if (e.lo > pz + 20 || e.ce < pz + 60) break
+                    if (f < pz) { fall += 1.0; pz -= fall }
+                    if (pz <= e.lo) { land = n; break } }
+                val n = land ?: continue; if (t < 3 || n.sec in stood || costOf(n.x, n.y) != null) continue
+                val k = 1000000 + n.sec; val r = cost[c] + 40000 + (tried[k] ?: 0) * 3000 - (if (n.lines.isEmpty()) 200 else 0); if ((tried[k] ?: 0) >= 6) continue
+                if (best[k].let { it == null || r < it.rank }) best[k] = Goal("leap", k, x, y, r, a * 22.5, v) } }
+        return best.values.sortedBy { it.rank }
+    }
+    private fun leap(g: Goal) {
+        val dx = cos(Math.toRadians(g.angle)); val dy = sin(Math.toRadians(g.angle)); tried[g.id] = (tried[g.id] ?: 0) + 1
+        var n = 0; while (n++ < 60 && hypot(g.x - dx * 60 - sim.xUnits, g.y - dy * 60 - sim.yUnits) > 2) drive(g.x - dx * 60, g.y - dy * 60, 5.0, face = g.angle)
+        faceTo(g.angle, g.x - dx * 60, g.y - dy * 60); n = 0
+        while (n++ < 40 && fl(sim.playerSector) >= (sim.zRaw shr 16)) drive(g.x + dx * 300, g.y + dy * 300, g.speed, face = g.angle)
+        n = 0; while (n++ < 60 && fl(sim.playerSector) < (sim.zRaw shr 16)) tick(TicCmd())
+        settle(20)
+    }
+    fun reach(x: Double, y: Double): Int? = costOf(snap(x), snap(y))
     fun goals(): List<Goal> {
         val out = ArrayList<Goal>(); val lv = live
-        for (t in sim.things) if (t.alive && t.definition?.pickupKey != null) for (d in arrayOf(0 to 0, 8 to 0, 0 to 8, -8 to 0, 0 to -8, 16 to 0, 0 to 16, -16 to 0, 0 to -16, 32 to 0, 0 to 32, -32 to 0, 0 to -32, 40 to 0, 0 to 40, -40 to 0, 0 to -40, 8 to 8, -8 to 8, 8 to -8, -8 to -8)) { val x = snap(t.xRaw / 65536.0) + d.first; val y = snap(t.yRaw / 65536.0) + d.second; val c = cost[k(x, y)]; if (c != null) { out.add(Goal("key", t.id, x, y, c)); break } }
+        for (t in sim.things) if (t.alive && t.definition?.pickupKey != null) for (d in arrayOf(0 to 0, 8 to 0, 0 to 8, -8 to 0, 0 to -8, 16 to 0, 0 to 16, -16 to 0, 0 to -16, 32 to 0, 0 to 32, -32 to 0, 0 to -32, 40 to 0, 0 to 40, -40 to 0, 0 to -40, 8 to 8, -8 to 8, 8 to -8, -8 to -8)) { val x = snap(t.xRaw / 65536.0) + d.first; val y = snap(t.yRaw / 65536.0) + d.second; val c = costOf(x, y); if (c != null) { out.add(Goal("key", t.id, x, y, c)); break } }
         for ((i, l) in L.withIndex()) {
             val d = def(lv[i]) ?: continue; if (i in avoid) continue
-            val n = tried[i] ?: 0; if (n >= (if (isJump(i)) 14 else 3) || i in fired) continue
+            // a line that opens a door as often as you like is worth another go whenever its door has shut again
+            val again = d.kind == SpecialKind.DOOR && d.tagged && d.repeatable && map.sectors.indices.any { map.sectors[it].tag == l.tag && cl(it) - fl(it) < 56 }
+            val n = tried[i] ?: 0; if (n >= (if (isJump(i)) 14 else if (again) 12 else 3) || i in fired) continue
             val a = V[l.v1]; val b = V[l.v2]; val len = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()); val nx = (b.y - a.y) / len; val ny = -(b.x - a.x) / len
             if (d.trigger == SpecialTrigger.USE || d.trigger == SpecialTrigger.SHOOT) {
                 if (!d.tagged && d.kind == SpecialKind.DOOR && d.trigger == SpecialTrigger.USE) continue
@@ -207,19 +274,28 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                     if (p != null && q != null) { val s = if (p <= q) 1 else -1; out.add(Goal("walk", i, snap(x + nx * 12 * s), snap(y + ny * 12 * s), min(p, q) + n * 3000 + (if (d.kind == SpecialKind.TELEPORT) 2000 else 0))); break } }
             }
         }
-        return out.sortedBy { (if (it.kind == "key") it.rank - 20000 else it.rank) + (if (it.kind == "shoot") 60000 else if (it.kind != "key" && (def(lv[it.id])?.kind == SpecialKind.CRUSHER || lv[it.id] == 56 || lv[it.id] == 55)) 30000 else 0) + if (k(it.x, it.y) in fell) 8000 else 0 }
+        return out.sortedBy { (if (it.kind == "key") it.rank - 20000 else it.rank) + (if (it.kind == "shoot") 60000 else if (it.kind != "key" && (def(lv[it.id])?.kind == SpecialKind.CRUSHER || lv[it.id] == 56 || lv[it.id] == 55)) 30000 else 0) + (if (it.kind != "key" && shuts(it.id)) 60000 else 0) + if (fellTo(it.x, it.y)) 8000 else 0 }
     }
     fun settle(n: Int) { val x = sim.xUnits; val y = sim.yUnits; repeat(n) { drive(x, y, 3.0) } }
+    /** Standing where nobody has room, half under a ceiling that came down: walk to the nearest place that has. */
+    fun stepOff() {
+        val x = snap(sim.xUnits); val y = snap(sim.yUnits); val z = sim.zRaw shr 16
+        val c = (-8..8).flatMap { dx -> (-8..8).map { dy -> x + dx * G to y + dy * G } }.sortedBy { hypot(it.first - sim.xUnits, it.second - sim.yUnits) }
+            .firstOrNull { p -> cell(p.first, p.second)?.let { eval(it, true) }?.let { abs(it.lo - z) <= 24 && it.ce - max(z, it.lo) >= 56 } == true } ?: return
+        var g = 0; while (g++ < 60 && hypot(c.first - sim.xUnits, c.second - sim.yUnits) > 2) drive(c.first.toDouble(), c.second.toDouble(), 6.0)
+    }
     fun play(maxTics: Int): Boolean {
         var fails = 0; var idle = 0; var lost = 0
         while (!sim.levelComplete && cmds.size < maxTics) {
-            if (!flood()) { if (lost++ < 40) { settle(20); continue }; log("  no footing at ${sim.xUnits},${sim.yUnits}"); return false }
-            val gs = goals()
+            if (!flood()) { if (lost++ < 40) { if (lost > 4) stepOff(); settle(20); continue }; log("  no footing at ${sim.xUnits},${sim.yUnits} z ${sim.zUnits}: ${why(sim.xUnits, sim.yUnits)}"); return false }
+            stood += sim.playerSector
+            var gs = goals()
+            if (gs.isEmpty() || (gs[0].kind != "key" && gs[0].id !in progress && (tried[gs[0].id] ?: 0) > 0)) gs = (leaps() + gs).sortedBy { if (it.kind == "leap") it.rank else 0 }.let { l -> val (f, o) = l.partition { it.kind == "leap" }; if (f.isEmpty()) o else if (o.isEmpty() || (tried[o[0].id] ?: 0) > (tried[f[0].id] ?: 0)) f + o else o + f }
             if (gs.isEmpty() && idle++ < 18) { settle(70); continue }
             if (gs.isNotEmpty()) idle = 0
-            if (gs.isEmpty()) { log("  doors near: " + doors.keys.filter { d -> doors[d]!!.any { dseg(it, sim.xUnits, sim.yUnits) < 700 } }.joinToString { d -> "$d[${fl(d)},${cl(d)}] open=${canOpen(d)} lines ${doors[d]!!.map { i -> "$i:${dseg(i, sim.xUnits, sim.yUnits).toInt()}${if (front(i, sim.xUnits, sim.yUnits)) "f" else "b"}" }}" }); log("  moved rooms: " + map.sectors.indices.filter { sim.sectors[it].floorRaw shr 16 != map.sectors[it].floorHeight || sim.sectors[it].ceilRaw shr 16 != map.sectors[it].ceilingHeight }.joinToString { "$it tag ${map.sectors[it].tag} ${map.sectors[it].floorHeight},${map.sectors[it].ceilingHeight}->${fl(it)},${cl(it)}" }); log("  nothing left to try at ${sim.xUnits.toInt()},${sim.yUnits.toInt()} (reach ${cost.size} cells, keys ${sim.keysHeld})"); return false }
-            val g = gs.first(); val d = if (g.kind == "key") null else def(live[g.id])
-            log("  ${cmds.size} ${g.kind} ${if (g.kind == "key") sim.things.first { it.id == g.id }.definition?.name else "line ${g.id} special ${live[g.id]} tag ${L[g.id].tag}"} from ${sim.xUnits.toInt()},${sim.yUnits.toInt()} (${cost.size} cells)")
+            if (gs.isEmpty()) { log("  doors near: " + doors.keys.filter { d -> doors[d]!!.any { dseg(it, sim.xUnits, sim.yUnits) < 700 } }.joinToString { d -> "$d[${fl(d)},${cl(d)}] open=${canOpen(d)} lines ${doors[d]!!.map { i -> "$i:${dseg(i, sim.xUnits, sim.yUnits).toInt()}${if (front(i, sim.xUnits, sim.yUnits)) "f" else "b"}" }}" }); log("  moved rooms: " + map.sectors.indices.filter { sim.sectors[it].floorRaw shr 16 != map.sectors[it].floorHeight || sim.sectors[it].ceilRaw shr 16 != map.sectors[it].ceilingHeight }.joinToString { "$it tag ${map.sectors[it].tag} ${map.sectors[it].floorHeight},${map.sectors[it].ceilingHeight}->${fl(it)},${cl(it)}" }); log("  nothing left to try at ${sim.xUnits.toInt()},${sim.yUnits.toInt()} (reach ${reached} cells, keys ${sim.keysHeld})"); return false }
+            val g = gs.first()
+            log("  ${cmds.size} ${g.kind} ${if (g.kind == "key") sim.things.first { it.id == g.id }.definition?.name else if (g.kind == "leap") "off the ledge at ${g.x},${g.y} heading ${g.angle.toInt()}" else "line ${g.id} special ${live[g.id]} tag ${L[g.id].tag}"} from ${sim.xUnits.toInt()},${sim.yUnits.toInt()} (${reached} cells)")
             val ok = follow(path(g.x, g.y))
             if (sim.levelComplete) break
             if (jumped) { jumped = false; if (g.kind == "walk" && isJump(g.id)) tried[g.id] = (tried[g.id] ?: 0) + 1 else if (++fails > 60) { log("  gave up jumping"); return false }; settle(4); continue }
@@ -229,13 +305,14 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
         return sim.levelComplete
     }
     fun doGoal(g: Goal) {
+        if (g.kind == "leap") { leap(g); return }
         if (g.kind == "key") { val t = sim.things.firstOrNull { it.id == g.id }; if (t != null && t.alive) { var n = 0; while (n++ < 14 && t.alive) drive(t.xRaw / 65536.0, t.yRaw / 65536.0); if (t.alive) log("    key at arm's length from ${sim.xUnits},${sim.yUnits}"); n = 0; while (n++ < 30 && t.alive) drive(t.xRaw / 65536.0, t.yRaw / 65536.0, 1.5) ; drive(g.x.toDouble(), g.y.toDouble()) }; settle(6); return }
         val l = L[g.id]; val a = V[l.v1]; val b = V[l.v2]; val n0 = cmds.size
         if (g.id in progress) fired.add(g.id)
         tried[g.id] = (tried[g.id] ?: 0) + 1
         val p = near(g.id)
         if (g.kind == "use" || g.kind == "shoot") { faceTo(Math.toDegrees(atan2(p.second - sim.yUnits, p.first - sim.xUnits)), g.x.toDouble(), g.y.toDouble())
-            if (g.kind == "use") press() else { tick(TicCmd()); tick(TicCmd(buttons = TicCmd.BUTTON_FIRE)); settle(20) } }
+            if (g.kind == "use") { press(); progress.forEach { tried.remove(it) } /* the way on may be open now */ } else { tick(TicCmd()); tick(TicCmd(buttons = TicCmd.BUTTON_FIRE)); settle(20) } }
         else { val len = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()); val s = if (front(g.id, sim.xUnits, sim.yUnits)) -1 else 1
             val tx = p.first + (b.y - a.y) / len * 14 * s; val ty = p.second - (b.x - a.x) / len * 14 * s
             var t = 0; var ox = sim.xUnits; var oy = sim.yUnits; while (t++ < 40 && hypot(tx - sim.xUnits, ty - sim.yUnits) > 4) { drive(tx, ty); if (hypot(sim.xUnits - ox, sim.yUnits - oy) > 64) break; ox = sim.xUnits; oy = sim.yUnits }

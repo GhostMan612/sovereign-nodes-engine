@@ -3,6 +3,7 @@ package dev.sovereign.nodesengine.sim
 import dev.sovereign.nodesengine.core.EngineRegistries
 import dev.sovereign.nodesengine.core.KeyColor
 import dev.sovereign.nodesengine.core.LinedefSpecial
+import dev.sovereign.nodesengine.core.MoveTarget
 import dev.sovereign.nodesengine.core.SpecialKind
 import dev.sovereign.nodesengine.core.SpecialTrigger
 import dev.sovereign.nodesengine.render.Renderer
@@ -352,5 +353,81 @@ class SimulatorTest {
             assertEquals(0, s.sectors[0].floorRaw shr 16,
                 "special $special must not chain into diff-flat west")
         }
+    }
+
+    @Test
+    fun `stairs climb away from the lines that face the step before, never back into the start room`() {
+        // The west room has the same floor picture, but the line between
+        // faces it, not the first step: it is not part of the flight.
+        val s = sim(SyntheticMapWad.threeRoom(midCeil = 128, midTag = 1, dividerSpecial = 8, dividerTag = 1))
+        repeat(12) { s.tick(TicCmd(forward = 50)) }
+        repeat(260) { s.tick(TicCmd()) }
+        assertEquals(listOf(0, 8, 16), List(3) { s.sectors[it].floorRaw shr 16 })
+    }
+
+    @Test
+    fun `candles and the hanging bodies that block nobody let the player through`() {
+        for ((type, stops) in listOf(34 to false, 59 to false, 60 to false, 61 to false, 62 to false, 63 to false,
+            30 to true, 35 to true, 53 to true)) {
+            val s = sim(SyntheticMapWad.threeRoom(midCeil = 128, dividerSpecial = 0,
+                extraThings = listOf(intArrayOf(80, 0, 0, type, 7))))
+            repeat(40) { s.tick(TicCmd(forward = 50)) }
+            assertEquals(stops, s.xUnits < 80, "type $type: player at ${s.xUnits}")
+        }
+    }
+
+    @Test
+    fun `a door does not shut on a player who stands half in the doorway`() {
+        val s = sim(SyntheticMapWad.door())
+        repeat(20) { s.tick(TicCmd(forward = 50)) }
+        repeat(6) { i -> s.tick(TicCmd(buttons = if (i == 1) TicCmd.BUTTON_USE else 0)) }
+        repeat(60) { s.tick(TicCmd()) }
+        s.xRaw = 118 shl 16; s.yRaw = 0; s.momXRaw = 0; s.momYRaw = 0        // ten units short of the door, six of the body in it
+        assertEquals(0, s.playerSector)
+        repeat(700) {
+            s.tick(TicCmd())
+            assertTrue(s.sectors[1].ceilRaw shr 16 >= 56 || s.xUnits + 16 <= 128, "door at ${s.sectors[1].ceilRaw shr 16}")
+        }
+        repeat(30) { s.tick(TicCmd(forward = -50)) }
+        assertTrue(s.xUnits < 60, "the player can walk away: x ${s.xUnits}")
+        repeat(400) { s.tick(TicCmd()) }
+        assertEquals(0, s.sectors[1].ceilRaw shr 16, "and then it shuts")
+    }
+
+    @Test
+    fun `a ceiling that comes down without crushing waits for the player to step aside`() {
+        val r = registries()
+        r.linedefSpecials.register(LinedefSpecial(44, "ceiling down", false, SpecialTrigger.WALK, SpecialKind.CEILING_MOVE,
+            false, null, 1 shl 16, -1, tagged = true, amount = 8, target = MoveTarget.FLOOR_PLUS))
+        val wad = (WadParser.parse(SyntheticMapWad.threeRoom(midCeil = 128, midTag = 1, dividerSpecial = 44, dividerTag = 1)) as WadResult.Ok).wad
+        val s = Simulator((MapLoader.load(wad, "E1M1") as MapResult.Ok).map, r, 42)
+        var tics = 0; while (s.xUnits < 132 && tics++ < 100) s.tick(TicCmd(forward = 50))
+        s.xRaw = 170 shl 16; s.momXRaw = 0                                    // past it, with six units of the body still under it
+        repeat(300) { s.tick(TicCmd()) }
+        assertTrue(s.sectors[1].ceilRaw shr 16 in 56..60, "ceiling at ${s.sectors[1].ceilRaw shr 16}")
+        repeat(20) { s.tick(TicCmd(forward = 50)) }
+        assertTrue(s.xUnits > 200, "the player can walk on: x ${s.xUnits}")
+        repeat(120) { s.tick(TicCmd()) }
+        assertEquals(8, s.sectors[1].ceilRaw shr 16)
+    }
+
+    @Test
+    fun `a lift waits for a player who stands half on it under a lower ceiling`() {
+        val s = sim(SyntheticMapWad.lift())
+        val top = s.sectors[1].floorRaw shr 16
+        s.sectors[0].ceilRaw = (top + 40) shl 16                              // the room before it is too low to stand in at the top
+        repeat(20) { s.tick(TicCmd(forward = 50)) }
+        repeat(6) { i -> s.tick(TicCmd(buttons = if (i == 1) TicCmd.BUTTON_USE else 0)) }
+        var tics = 0; while (s.sectors[1].floorRaw > 0 && tics++ < 200) s.tick(TicCmd())
+        assertEquals(0, s.sectors[1].floorRaw)
+        s.xRaw = 118 shl 16; s.yRaw = 0; s.momXRaw = 0; s.momYRaw = 0
+        repeat(500) {
+            s.tick(TicCmd())
+            assertTrue((s.sectors[0].ceilRaw - s.sectors[1].floorRaw) shr 16 >= 56, "lift at ${s.sectors[1].floorRaw shr 16}")
+        }
+        repeat(30) { s.tick(TicCmd(forward = -50)) }
+        assertTrue(s.xUnits < 60, "the player can step off: x ${s.xUnits}")
+        repeat(100) { s.tick(TicCmd()) }
+        assertEquals(top, s.sectors[1].floorRaw shr 16, "and then it goes all the way up")
     }
 }

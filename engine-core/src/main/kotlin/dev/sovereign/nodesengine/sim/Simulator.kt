@@ -2202,24 +2202,26 @@ class Simulator(
         }
         val baseFlat = sectors[sector].floorFlat
         val visited = mutableSetOf(sector)
-        var frontier = listOf(sector)
+        // The next step is the room behind a line whose front side
+        // faces this step (documented), and there is only one. A room
+        // that faces the step from its own side is not part of the
+        // flight: on E3M3 that is the room the player stands in, and
+        // raising it leaves 48 units of headroom.
+        var current = sector
         var stepIndex = 0
-        while (frontier.isNotEmpty() && stepIndex < 64) {
-            val next = mutableListOf<Int>()
-            for (current in frontier) {
-                addMover(Mover(current, false,
-                    sectors[current].floorRaw + (amount * (stepIndex + 1) shl 16),
-                    def.speedRaw, -1, null, crush = def.boom?.crush == true))
-                for (neighbor in neighborSectors(current)) {
-                    if (neighbor in visited || moving(neighbor)) continue
-                    if (def.boom?.ignoreTexture != true &&
-                        sectors[neighbor].floorFlat != baseFlat
-                    ) continue
-                    visited += neighbor
-                    next += neighbor
+        while (stepIndex < 64) {
+            addMover(Mover(current, false,
+                sectors[current].floorRaw + (amount * (stepIndex + 1) shl 16),
+                def.speedRaw, -1, null, crush = def.boom?.crush == true))
+            val from = current
+            current = map.linedefs.firstNotNullOfOrNull { l ->
+                if (l.side1 < 0 || sides[l.side0].sector != from) return@firstNotNullOfOrNull null
+                sides[l.side1].sector.takeIf { next ->
+                    next !in visited && !moving(next) &&
+                        (def.boom?.ignoreTexture == true || sectors[next].floorFlat == baseFlat)
                 }
-            }
-            frontier = next
+            } ?: break
+            visited += current
             stepIndex++
         }
     }
@@ -2491,7 +2493,10 @@ class Simulator(
             val step = delta.coerceIn(-mover.speedRaw, mover.speedRaw)
             val next = current + step
             // A closing door reopens on the player instead of crushing (M2).
-            if (mover.isDoor && step < 0 && playerSector == mover.sector &&
+            // Any part of the player counts (documented): one shut on a
+            // shoulder holds the player there, since no step out of the
+            // doorway has headroom until the whole body is clear of it.
+            if (mover.isDoor && step < 0 && playerIn(mover.sector) &&
                 next - zRaw < PLAYER_HEIGHT shl 16
             ) {
                 val back = mover.returnRaw
@@ -2515,6 +2520,19 @@ class Simulator(
                     blaze = mover.speedRaw >= (4 shl 16))
                 continue
             }
+            // Any other ceiling that does not crush waits above the player,
+            // and a floor that does not crush waits below the point where
+            // the player no longer fits. A body half on a lift counts, with
+            // the lower ceiling it reaches under: shut in there, no step out
+            // has headroom.
+            if (!mover.isDoor && !mover.crush && playerIn(mover.sector)) {
+                if (mover.ceiling && step < 0 && next - zRaw < PLAYER_HEIGHT shl 16) continue
+                if (!mover.ceiling && step > 0 && next > zRaw) {
+                    val room = bboxFloorCeil(xRaw, yRaw)
+                    if (room != null && room.second - next < PLAYER_HEIGHT shl 16 &&
+                        room.second - room.first >= PLAYER_HEIGHT shl 16) continue
+                }
+            }
             if (mover.ceiling) state.ceilRaw = next else {
                 state.floorRaw = next
                 carryItems(mover.sector, current, next)
@@ -2533,6 +2551,15 @@ class Simulator(
             }
         }
     }
+
+    /** Whether any part of the player stands in this sector. */
+    private fun playerIn(sector: Int): Boolean = playerSector == sector ||
+        linesNear(xRaw, yRaw, xRaw, yRaw, PLAYER_RADIUS + 1).any { i ->
+            val line = map.linedefs[i]
+            val v1 = map.vertexes[line.v1]; val v2 = map.vertexes[line.v2]
+            line.twoSided && (sides[line.side0].sector == sector || sides[line.side1].sector == sector) &&
+                segmentHitsBox(xRaw, yRaw, PLAYER_RADIUS shl 16, v1.x, v1.y, v2.x, v2.y)
+        }
 
     /** Keys, ammo and other pickups that lie on a moving floor go up
      *  and down with it. Without this a key on a pedestal stays in the
@@ -7430,10 +7457,9 @@ class Simulator(
         /** Documented radii for solid decorations (subset). */
         val DECORATION_RADII = mapOf(
             2035 to 10, 48 to 16, 30 to 16, 31 to 16, 32 to 16, 33 to 16,
-            34 to 16, 35 to 16, 36 to 16, 37 to 16, 43 to 16, 44 to 16,
+            35 to 16, 36 to 16, 37 to 16, 43 to 16, 44 to 16,
             45 to 16, 46 to 16, 47 to 16, 54 to 32, 55 to 16, 56 to 16,
-            57 to 16, 2028 to 16, 53 to 16, 59 to 16, 60 to 16, 61 to 16,
-            62 to 16, 63 to 16, 70 to 16, 73 to 16, 74 to 16, 75 to 16,
+            57 to 16, 2028 to 16, 53 to 16, 70 to 16, 73 to 16, 74 to 16, 75 to 16,
             76 to 16, 77 to 16, 78 to 16, 79 to 16, 80 to 16, 81 to 16,
             82 to 16, 83 to 16, 85 to 16, 86 to 16,
         )

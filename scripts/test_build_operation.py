@@ -418,6 +418,58 @@ class BuildTest(unittest.TestCase):
         p["maps"][0]["scenery"]["floors"] = {"1": 8}
         self.refused(p, self.source(), "room 1 is not in the list of scenery")
 
+    # ---- far ground cut closer, and things that move with their room
+    def rocks(self, *polys, clear=(), wall="TWALL"):
+        p = plan(); p["maps"][0]["rocks"] = [{"poly": q, "wall": wall, "clear": list(clear)} for q in polys]
+        return p
+
+    def test_a_rock_takes_a_corner(self):
+        for poly in ([[-32, 300], [-32, 224], [0, 224], [64, 256], [64, 300]], [[64, 300], [64, 256], [0, 224], [-32, 224], [-32, 300]]):
+            op, r, l = self.run_build(self.rocks(poly), self.source())
+            m = op.maps[0]; at = lambda i: [m.verts[v] for v in m.lines[i][:2]]
+            self.assertEqual([at(2), at(3), at(11)], [[(0, 160), (0, 224)], [(64, 256), (256, 256)], [(0, 224), (64, 256)]])
+            self.assertEqual([m.sides[m.lines[i][5]][0] for i in (2, 3)], [0, 64])          # the picture stays where it was
+            self.assertEqual(r["rocks"], {"E1M1": {"rocks": 1, "new_walls": 1, "lines_cut": 2, "things_cleared": 0}})
+            self.assertEqual(lines_of(l)[12][:2], tuple(v + len(m.verts) for v in op.maps[1].lines[0][:2]))     # the next map comes after the new wall
+
+    def test_a_rock_in_the_middle_of_a_wall(self):
+        src = self.source(more=[(96, 240, 0, 2014, 7)]); poly = [[64, 300], [64, 224], [128, 224], [128, 300]]
+        self.refused(self.rocks(poly), src, "is inside the rock: list it in `clear`")
+        op, r, l = self.run_build(self.rocks(poly, clear=[3]), src)
+        m = op.maps[0]; self.assertEqual([[m.verts[v] for v in m.lines[i][:2]] for i in (3, 11)], [[(0, 256), (64, 256)], [(128, 256), (256, 256)]])
+        self.assertEqual(r["rocks"]["E1M1"], {"rocks": 1, "new_walls": 3, "lines_cut": 1, "things_cleared": 1})
+        self.assertEqual(sum(t[3] == 2014 for t in struct.iter_unpack("<hhHHH", l["THINGS"])), 1)       # E1M2 keeps its own
+
+    def test_bad_rocks_are_refused(self):
+        src = self.source()
+        self.refused(self.rocks([[-32, 300], [-32, 224], [64, 290], [64, 300]]), src, "Give it a corner on a whole number there")
+        self.refused(self.rocks([[500, 128], [600, 100], [600, 200], [500, 200]]), src, "whole number")
+        self.refused(self.rocks([[500, 128], [512, 128], [600, 128], [600, 200], [512, 200], [500, 200]]), src, "line 6 does something, so the rock can't cut it")
+        self.refused(self.rocks([[-32, 300], [-32, 150], [32, 150], [32, 300]]), src, "line 2 lies wholly in the rock")
+        self.refused(self.rocks([[-32, 300], [-32, 224], [0, 224], [64, 256], [64, 300]], wall="NOSUCH"), src, "texture NOSUCH is not in the source WAD")
+
+    def test_checker_catches_a_damaged_rock(self):
+        src = self.source(); lumps, op, _, _ = bo.build(self.rocks([[64, 300], [64, 224], [128, 224], [128, 300]]), bo.Wad(src))
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(a, "wb") as f: f.write(src)
+        def told(change):
+            l = {n: bytearray(x) for n, x in lumps}; change(l); bo.write_wad(b, [(n, bytes(l[n])) for n, _ in lumps])
+            r = vo.check(b, a, 500); self.assertFalse(r["ok"]); return json.dumps(r["authored_unchanged"])
+        def info(l, f):
+            k = next(n for n in l if n.startswith("OPSEAM")); x = json.loads(bytes(l[k])); f(x["maps"][0]); l[k][:] = json.dumps(x).encode()
+        side = lines_of(dict(lumps))[12][5]
+        self.assertIn("rock wall", told(lambda l: struct.pack_into("8s", l["SIDEDEFS"], 30 * side + 20, b"TSTEP")))
+        self.assertIn("rock cut stretch", told(lambda l: struct.pack_into("<H", l["LINEDEFS"], 14 * 11 + 2, op.maps[0].lines[11][0])))
+        self.assertIn("nobody accounts for", told(lambda l: info(l, lambda m: m["rocks"][0].update(lines=[13, 15]))))
+        self.assertIn("rock", told(lambda l: info(l, lambda m: m["rocks"][0].update(poly=[[64, 300], [64, 216], [128, 216], [128, 300]]))))
+
+    def test_things_move_with_their_scenery(self):
+        p = plan(); p["maps"][0]["scenery"] = {"sectors": [1], "things": {"2": [300, 200]}}
+        _, _, l = self.run_build(p, self.source())
+        self.assertIn((300, 200, 0, 2015, 7), list(struct.iter_unpack("<hhHHH", l["THINGS"])))
+        p["maps"][0]["scenery"]["things"] = {"2": [900, 200]}
+        self.refused(p, self.source(), "thing 2")
+
     # ---- numbers
     def test_same_number_in_two_maps_stays_apart(self):
         _, r, l = self.run_build(plan(), self.source((0, 40), inner_special=88, inner_tag=7, room_tag=7))

@@ -90,6 +90,8 @@ What they print at `910aa16`:
 
 Operation 3 is `op3a.json` with E9M4 and `op3b.json` with E9M5. E9M4 can't be finished until pickups ride on moving floors (E2M7's red key), and neither can E2M7 on its own.
 
+Operation 4 is `op4.json` with E9M6. It can't be finished until stairs climb only away from the step before (E3M3), candles are no obstacles (E3M4, E3M6), and doors look at the whole player (E3M5). It is the longest walk so far, about 90,000 tics, and takes two or three minutes.
+
 Tics change when the engine's movement changes. FINISHED and the zeros should not.
 
 ## Options
@@ -114,6 +116,8 @@ A tool ends with 0 when its check passed, 1 when it did not, and 2 when somethin
 1. Read the end of `walk.txt`. It names the last lines it tried, the doors nearby and the rooms that moved.
 2. Walk the original single map. If that stops at the same place, the join isn't the cause.
 3. Try it by hand before you call the map broken.
+
+The player also runs off ledges when nothing else is left to try (`leap` in `walk.txt`). E3M6 needs that twice.
 
 Known ones in DOOM.WAD: E1M9, where it doesn't find the last switch, and E1M8, which has no exit line because it ends when its bosses die.
 
