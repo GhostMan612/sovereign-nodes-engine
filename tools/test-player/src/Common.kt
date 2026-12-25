@@ -70,22 +70,34 @@ object Common {
     }
 }
 
-/** One original map inside a joined map. Sector and line ranges: first included, last not. */
+/** One original map inside a joined map. Sector and line ranges: first included, last not. [reshaped]: rooms, numbered as in the
+ *  original, whose floor the plan put at another height. */
 class Origin(
     val name: String, val sector0: Int, val sector1: Int, val line0: Int,
     private val offsetX: Int, private val offsetY: Int, val turn: Int, val raise: Int,
+    private val islands: Map<Int, Pair<Int, Int>> = emptyMap(), val reshaped: Set<Int> = emptySet(),
 ) {
-    /** Where a point of the original map, in 1/65536 units, lies in the joined map. */
-    fun moved(x: Int, y: Int): Pair<Int, Int> = when (turn) {
-        90 -> (offsetX shl 16) - y to (offsetY shl 16) + x
-        180 -> (offsetX shl 16) - x to (offsetY shl 16) - y
-        270 -> (offsetX shl 16) + y to (offsetY shl 16) - x
-        else -> (offsetX shl 16) + x to (offsetY shl 16) + y
+    /** Where a point of the original map, in 1/65536 units, lies in the joined map. Rooms only a teleporter reaches may have
+     *  been moved on their own, so [sector], the room of the original map the point lies in, counts too. */
+    fun moved(x0: Int, y0: Int, sector: Int): Pair<Int, Int> {
+        val (dx, dy) = islands[sector] ?: (0 to 0); val x = x0 + (dx shl 16); val y = y0 + (dy shl 16)
+        return when (turn) {
+            90 -> (offsetX shl 16) - y to (offsetY shl 16) + x
+            180 -> (offsetX shl 16) - x to (offsetY shl 16) - y
+            270 -> (offsetX shl 16) + y to (offsetY shl 16) - x
+            else -> (offsetX shl 16) + x to (offsetY shl 16) + y
+        }
     }
 }
 
-/** The rooms and numbers between two maps. */
-class Join(val name: String, val sector0: Int, val sector1: Int, val tags: Set<Int>, val rooms: Map<Int, String>, val entryLine: Int) {
+/** A wall across a map's own corridor, inside a join. It opens with that map's own switch, so it carries that map's number. */
+class Gate(val sector: Int, val map: String, val tag: Int)
+
+/** The rooms and numbers between two maps. [exitLines] are the lines of the old exit, which open the way now. */
+class Join(
+    val name: String, val sector0: Int, val sector1: Int, val tags: Set<Int>, val rooms: Map<Int, String>,
+    val entryLine: Int, val exitLines: List<Int>, val gates: List<Gate>,
+) {
     operator fun contains(sector: Int) = sector in sector0 until sector1
 }
 
@@ -106,13 +118,18 @@ class Facts(val lump: String, val maps: List<Origin>, val joins: List<Join>) {
         private fun read(lump: String, root: JsonValue.Obj) = Facts(lump,
             root.list("maps").map { v -> val m = v as JsonValue.Obj
                 val sectors = m.ints("sectors"); val offset = m.ints("offset")
-                Origin(m.text("map"), sectors[0], sectors[1], m.ints("lines")[0], offset[0], offset[1], m.int("turn"), m.int("raise")) },
+                Origin(m.text("map"), sectors[0], sectors[1], m.ints("lines")[0], offset[0], offset[1], m.int("turn"), m.int("raise"),
+                    m.maybe("islands").flatMap { i -> val by = (i as JsonValue.Obj).ints("by"); i.ints("sectors").map { it to (by[0] to by[1]) } }.toMap(),
+                    ((m.fields["scenery"] as? JsonValue.Obj)?.numbers("floors")?.keys.orEmpty()).map { it.toInt() }.toSet()) },
             root.list("joins").map { v -> val j = v as JsonValue.Obj; val sectors = j.ints("sectors")
                 Join(j.text("name"), sectors[0], sectors[1], j.numbers("tags").values.toSet(),
-                    j.numbers("rooms").entries.associate { it.value to it.key.substringBefore(".") }, j.int("entry_line")) })
+                    j.numbers("rooms").entries.associate { it.value to it.key.substringBefore(".") }, j.int("entry_line"),
+                    listOf(j.int("switch_line")) + j.maybe("also_switch_lines").map { (it as JsonValue.Num).value.toInt() },
+                    j.maybe("gates").map { g -> Gate((g as JsonValue.Obj).int("sector"), g.text("map"), g.int("tag")) }) })
 
         private fun JsonValue.Obj.text(k: String) = (fields[k] as? JsonValue.Str)?.value ?: throw Stop("the facts lump has no text \"$k\"")
         private fun JsonValue.Obj.list(k: String) = (fields[k] as? JsonValue.Arr)?.items ?: throw Stop("the facts lump has no list \"$k\"")
+        private fun JsonValue.Obj.maybe(k: String) = (fields[k] as? JsonValue.Arr)?.items.orEmpty()
         private fun JsonValue.Obj.int(k: String) = (fields[k] as? JsonValue.Num)?.value?.toInt() ?: throw Stop("the facts lump has no number \"$k\"")
         private fun JsonValue.Obj.ints(k: String) = list(k).map { (it as JsonValue.Num).value.toInt() }
         private fun JsonValue.Obj.numbers(k: String): Map<String, Int> = (fields[k] as? JsonValue.Obj)?.fields.orEmpty()

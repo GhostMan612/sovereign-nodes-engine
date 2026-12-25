@@ -435,10 +435,20 @@ class GameStateMachine(
         // Merged Op1 secret return re-enters the lump at campaign
         // position E1M4 (origins start E1M1): bind it too, exit
         // advance rebases by exit origin (Op1MergedHost).
-        val mergedReturn = Op1MergedHost.isMergedCluster(origins) &&
+        // Merged Op3 secret return likewise re-enters E9M4 at
+        // position E2M6 (origins start E2M5).
+        val mergedDef = MergedOperationHost.definitionForOrigins(origins)
+        val mergedReturn = (Op1MergedHost.isMergedCluster(origins) &&
             position.mapIndex == Op1MergedHost.origins.indexOf("E1M4") &&
             SeamCaller.isConsecutiveCluster(
-                position.copy(mapIndex = 0), origins)
+                position.copy(mapIndex = 0), origins)) ||
+            (mergedDef?.returnOrigin != null &&
+                position.chapterIndex == mergedDef.entryChapterIndex &&
+                position.mapIndex == mergedDef.entryMapIndex +
+                    mergedDef.origins.indexOf(mergedDef.returnOrigin) &&
+                SeamCaller.isConsecutiveCluster(
+                    position.copy(mapIndex = mergedDef.entryMapIndex),
+                    origins))
         if (!mergedReturn &&
             !SeamCaller.isConsecutiveCluster(position, origins)) {
             endCluster()
@@ -483,6 +493,8 @@ class GameStateMachine(
         // past E1M9 and normal exits to E1M2's successor logic).
         val exitPosition = Op1MergedHost.exitAdvancePosition(
             position, cluster, sim.secretExit,
+        ) ?: MergedOperationHost.exitAdvancePosition(
+            position, cluster, sim.secretExit,
         ) ?: cluster?.let {
             SeamCaller.clusterExitPosition(position, it)
         } ?: position
@@ -506,6 +518,8 @@ class GameStateMachine(
         // Re-derive from the trophy-merged position so the rebase
         // carries trophies/branch state into the advance.
         val advanceFrom = Op1MergedHost.exitAdvancePosition(
+            position, cluster, sim.secretExit,
+        ) ?: MergedOperationHost.exitAdvancePosition(
             position, cluster, sim.secretExit,
         ) ?: cluster?.let {
             SeamCaller.clusterExitPosition(position, it)

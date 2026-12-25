@@ -17,8 +17,15 @@ How the pieces fit:
   * a join is a list of rooms in merged-map units. Rooms that share an edge
     are open to each other, a room edge on an opened map wall is a doorway,
     and every other edge is a wall.
+  * a map whose start lies deep inside it is reached by a tunnel: a join room
+    with `through` takes a stretch of one of the map's own corridors, and a
+    `gate` room beside it is a wall until the map's own switch opens it.
+  * a part of a map that is only reached by teleporter (`islands`) can be moved
+    on its own, things and all.
   * wall pictures run on from wall to wall and round corners. A `base` in a
-    style or room is the height they all stand on; `faces` set one wall.
+    style or room is the height they all stand on; `faces` set one wall. With
+    `line_up` in a join they also run on over doorways and steps, and start
+    from the map's own walls.
   * NODES, SEGS, SSECTORS and BLOCKMAP are built new for the whole map, so
     maps and joins may interlock. REJECT keeps the authored bits and marks
     sectors of different maps as unable to see each other.
@@ -26,7 +33,8 @@ How the pieces fit:
 import json, math, struct, sys
 
 NONE = 0xFFFF
-IMPASS, NOMON, TWOSIDED, UPPER_UNPEG, LOWER_UNPEG, SECRET, SOUNDBLOCK = 1, 2, 4, 8, 16, 32, 64
+IMPASS, NOMON, TWOSIDED, UPPER_UNPEG, LOWER_UNPEG, SECRET, SOUNDBLOCK, HIDDEN = 1, 2, 4, 8, 16, 32, 64, 128
+STARTS = (1, 2, 3, 4, 11)
 EXIT_NORMAL, EXIT_SECRET = {11, 52, 197}, {51, 124, 198}
 # Specials that act on the line itself or its back sector, so tag 0 is right.
 TAGLESS = {0, 1, 26, 27, 28, 31, 32, 33, 34, 117, 118, 48, 85, 255, 11, 51, 52, 124, 197, 198, 9999, 138}
@@ -223,6 +231,7 @@ class Operation:
             for fix in spec.get("fixes", []):
                 l = m.lines[fix["line"]]
                 l[3], l[4] = fix.get("special", l[3]), fix.get("tag", l[4])
+            shift = self.move_islands(m, spec.get("islands"))
             self.move_scenery(m, spec.get("scenery"))
             put = lambda p, q=q, o=(ox, oy): tuple(a + b for a, b in zip(turned(p, q), o))
             m.put = put
@@ -246,8 +255,11 @@ class Operation:
             self.sides += [s[:5] + [s[5] + cb] for s in m.sides]
             up = spec.get("raise", 0)                       # heights are only ever compared, so a whole map can go up or down
             self.sectors += [[s[0] + up, s[1] + up] + s[2:6] + [mt(s[6])] for s in m.sectors]
-            T = [list(put(t[:2])) + [(t[2] + 90 * q) % 360] + t[3:] for t in m.things]
-            keep = [t for t in T if not (k and t[3] in (1, 2, 3, 4, 11))]
+            T = [list(put((t[0] + d[0], t[1] + d[1]))) + [(t[2] + 90 * q) % 360] + t[3:] for t, d in zip(m.things, shift)]
+            keep = [t for t in T if not (k and t[3] in STARTS)]
+            if self.plan.get("leave_out_unplaced"):         # no skill flag: the original game never puts it in the level
+                m.unplaced = [i for i, t in enumerate(m.things) if not t[4] & 7 and t[3] not in STARTS]
+                keep = [t for t in keep if t[4] & 7 or t[3] in STARTS]
             self.log["removed_things"][m.name] = len(T) - len(keep)
             m.start = next((t[:3] for t in T if t[3] == 1), None)
             self.things += keep
@@ -259,20 +271,69 @@ class Operation:
         self.map_line_count = len(self.lines)
 
     def move_scenery(self, m, spec):
-        """move corners of rooms nobody can enter; refuse to touch any other room"""
+        """move corners of rooms nobody can enter, or change their floors; refuse to touch any other room"""
+        m.changed_rooms, m.unblocked = {}, []
         if not spec:
             return
-        ok = set(spec["sectors"]); to = {tuple(a): tuple(b) for a, b in spec["move"]}
+        ok = set(spec["sectors"]); to = {tuple(a): tuple(b) for a, b in spec.get("move", [])}
+        rooms = lambda i: {m.sector_of(i, s) for s in (0, 1)} - {None}
         for i, l in enumerate(m.lines):
             if any(m.verts[v] in to for v in l[:2]):
-                bad = {m.sector_of(i, s) for s in (0, 1)} - ok - {None}
+                bad = rooms(i) - ok
                 if bad:
                     raise PlanError("%s: moving line %d would change room %s" % (m.name, i, sorted(bad)))
         lost = set(to) - set(m.verts)
         if lost:
             raise PlanError("%s: no corner at %s" % (m.name, sorted(lost)))
-        self.log["moved_scenery"][m.name] = spec["move"]
+        for k, f in spec.get("floors", {}).items():         # a ledge becomes a step
+            if int(k) not in ok:
+                raise PlanError("%s: room %s is not in the list of scenery" % (m.name, k))
+            m.sectors[int(k)][0] = f; m.changed_rooms[int(k)] = f
+        for i in spec.get("unblock", []):                   # lines that kept the player off it, or off the automap
+            if not rooms(i) & ok:
+                raise PlanError("%s: line %d is not part of the scenery" % (m.name, i))
+            m.lines[i][2] &= ~(IMPASS | HIDDEN) if m.lines[i][6] != NONE else ~HIDDEN
+            m.unblocked.append(i)
+        self.log["moved_scenery"][m.name] = spec.get("move", [])
         m.verts = [to.get(v, v) for v in m.verts]
+        for chain in spec.get("run_on", []):                # carry the wall picture on along these walls
+            x = 0
+            for i in chain:
+                if not rooms(i) <= ok:
+                    raise PlanError("%s: line %d is not part of the scenery" % (m.name, i))
+                m.sides[m.lines[i][5]][0] = x; x += round(math.dist(*(m.verts[v] for v in m.lines[i][:2])))
+
+    def move_islands(self, m, specs):
+        """move rooms that no other room touches, with everything in them; how far each thing goes"""
+        m.islands = []; m.corner_moves = {}
+        if not specs:
+            return [(0, 0)] * len(m.things)
+        flat = type("Flat", (), {})(); flat.verts, flat.lines, flat.sides = list(m.verts), m.lines, m.sides
+        at = Rows(flat, range(len(m.lines))); home = [at.sector(t[0] + .01, t[1] + .01) for t in m.things]
+        out, verts, users = [(0, 0)] * len(m.things), list(m.verts), {}
+        for i, l in enumerate(m.lines):
+            for v in l[:2]: users.setdefault(v, []).append(i)
+        for isle in specs:
+            S, (dx, dy) = set(isle["sectors"]), isle["by"]
+            if dx % 64 or dy % 64:
+                raise PlanError("%s: rooms move by multiples of 64 so floor patterns stay put" % m.name)
+            mine = [i for i in range(len(m.lines)) if {m.sector_of(i, 0), m.sector_of(i, 1)} & S]
+            for i in mine:
+                if {m.sector_of(i, 0), m.sector_of(i, 1)} - S - {None}:
+                    raise PlanError("%s: line %d joins the rooms to move to another room" % (m.name, i))
+            V = {v for i in mine for v in m.lines[i][:2]}
+            if any(i not in set(mine) for v in V for i in users[v]):
+                raise PlanError("%s: the rooms to move share a corner with another room" % m.name)
+            xs, ys = [m.verts[v][0] for v in V], [m.verts[v][1] for v in V]; box = [min(xs), min(ys), max(xs), max(ys)]
+            if any(box[0] <= m.verts[v][0] <= box[2] and box[1] <= m.verts[v][1] <= box[3] for v in users if v not in V):
+                raise PlanError("%s: other rooms reach into the box of the rooms to move" % m.name)
+            for v in V:
+                verts[v] = (m.verts[v][0] + dx, m.verts[v][1] + dy); m.corner_moves[v] = verts[v]
+            for k, h in enumerate(home):
+                if h in S: out[k] = (dx, dy)
+            m.islands.append({"sectors": sorted(S), "box": box, "by": [dx, dy]})
+        m.verts = verts
+        return out
 
     # ---- new records
     def vert(self, p):
@@ -300,6 +361,15 @@ class Room:
     def __init__(self, op, join, spec, st):
         g = lambda k, d=None: spec.get(k, st.get(k, d))
         self.id, self.spec, self.door = spec["id"], spec, spec.get("door")
+        self.through, self.gate = spec.get("through"), spec.get("gate")
+        if self.through:                                    # a stretch of the map's own corridor, or a wall across it
+            k = op.index(self.through["map"]); own = op.sectors[op.sector_base[k] + self.through["sector"]]
+            self.within = MapRoom(op, op.sector_base[k] + self.through["sector"])
+            if own[6] or own[5]:
+                raise PlanError("%s: the corridor it goes through moves or does something, so it can't be cut" % spec["id"])
+            spec = dict(spec, floor=own[0], ceiling=own[1], floor_flat=own[2], ceiling_flat=own[3], light=own[4])
+        elif self.gate:
+            raise PlanError("%s: a gate needs `through`" % spec["id"])
         if "rect" in spec:
             x0, y0, x1, y1 = spec["rect"]; pts = [(x0, y0), (x0, y1), (x1, y1), (x1, y0)]
         else:
@@ -308,7 +378,11 @@ class Room:
             pts = pts[::-1]                                 # clockwise, so the room is on the right
         self.pts, self.inside = pts, spec.get("inside")
         self.floor = spec["floor"]
-        if self.door:
+        if self.gate:                                       # shut until the map's own switch opens it, as any room with that number
+            self.ceil = self.floor
+            self.wall, self.face = g("track"), self.gate["face"]
+            ff, cf, light = spec["floor_flat"], self.gate.get("ceiling_flat", spec["ceiling_flat"]), spec["light"]
+        elif self.door:
             self.ceil = self.floor
             self.wall, self.face = g("track"), g("door_face")
             ff, cf, light = g("door_floor"), g("door_ceiling"), g("light")
@@ -316,6 +390,7 @@ class Room:
             self.ceil = spec["ceiling"]
             self.wall, self.face = g("wall"), None
             ff, cf, light = g("floor_flat"), g("ceiling_flat"), g("light")
+        self.shuts = bool(self.door or self.gate)           # floor and ceiling meet
         self.lo, self.hi = spec.get("travels", [self.floor, self.floor])
         self.riser, self.head, self.sky = g("riser"), spec.get("head"), cf == "F_SKY1"
         self.base = g("base")                               # the height every wall picture stands on, None: it hangs from the ceiling
@@ -323,8 +398,23 @@ class Room:
             if t not in op.flat:
                 raise PlanError("flat %s is not in the source WAD" % t)
         tag = join.tag(spec.get("tag", self.door)) if (self.door or "tag" in spec) else 0
+        if self.gate:
+            tag = self.gate["tag"] + op.plan["maps"][k]["tag_base"]
+            if not any(s[6] == tag for s in op.sectors[op.sector_base[k]:op.sector_base[k] + len(op.maps[k].sectors)]):
+                raise PlanError("%s: no room of %s has the number %d" % (spec["id"], self.through["map"], self.gate["tag"]))
         op.sectors.append([self.floor, self.ceil, ff, cf, light, spec.get("special", 0), tag])
         self.sector, self.top = len(op.sectors) - 1, None
+
+
+class MapRoom:
+    """a room of a map, as the rooms of a join see it"""
+    door = gate = through = head = riser = None
+    shuts = False
+
+    def __init__(self, op, sector):
+        s = op.sectors[sector]
+        self.id, self.sector, self.floor, self.ceil, self.sky = "sector %d" % sector, sector, s[0], s[1], s[3] == "F_SKY1"
+        self.lo = self.hi = s[0]; self.wall = "-"; self.pts = []
 
 
 class Join:
@@ -334,7 +424,8 @@ class Join:
         self.tags, self.next_tag = {}, op.plan["seam_tag_base"] + 10 * idx
         for t in ("outer", "inner", "entry"):
             self.tag(t)
-        self.opened, self.trip_lines, self.my_lines, self.walls = [], [], [], []
+        self.opened, self.trip_lines, self.my_lines, self.walls, self.cuts = [], [], [], [], []
+        self.by_hand = set()                                # sides whose picture the plan places itself
 
     def tag(self, name):
         if name not in self.tags:
@@ -380,7 +471,11 @@ class Join:
         door = op.line_base[self.ka] + sp["from"].get("door", sp["from"]["line"])
         ent = op.line_base[self.kb] + sp["to"]["line"]
         self.switch, self.exit_wall, self.entry_wall = sw, door, ent
-        op.lines[sw][3], op.lines[sw][4] = sp["from"].get("special", S_OPEN), self.tag("outer")
+        self.also = [op.line_base[self.ka] + i for i in sp["from"].get("also", [])]
+        for li in [sw] + self.also:                         # an exit pad has a line on each side: all of them work the join now
+            if op.maps[self.ka].lines[li - op.line_base[self.ka]][3] not in EXIT_NORMAL | EXIT_SECRET:
+                raise PlanError("%s: line %d is no exit" % (self.name, li - op.line_base[self.ka]))
+            op.lines[li][3], op.lines[li][4] = sp["from"].get("special", S_OPEN), self.tag("outer")
         if op.lines[sw][0:2] and sw != door and op.lines[sw][3] == S_OPEN and op.lines[sw][6] != NONE:
             raise PlanError("%s: the switch must be a wall" % self.name)
         self.beside = [op.line_base[self.ka] + i for i in sp["from"].get("with", [])]
@@ -441,11 +536,18 @@ class Join:
                         raise PlanError("%s: rooms %s and %s overlap at %s" % (self.name, r.id, E[p, q].id, p))
                     E[p, q] = r
         hit, used, done = {li: [] for li in opens}, set(), set()
+        cut = {}
         for (p, q), r in E.items():
             if (p, q) in done:
                 continue
             li = next((li for li in opens if self.on_wall(li, p, q)), None)
             o = E.get((q, p)) or (self.by[r.inside] if r.inside else None)
+            for z, a, b in ((r, p, q), (o, q, p)):          # a stretch of the map's own wall now belongs to the tunnel
+                if z is not None and z.through:
+                    w = self.own_wall(z, a, b)
+                    if w is not None: cut.setdefault(w, {})[a, b] = z
+            if li is None and o is None and r.through and self.own_wall(r, p, q) is None:
+                o = r.within                                # open to the rest of the corridor
             if li is not None:
                 hit[li].append((p, q, r)); continue
             mine = lambda room: next((f for f in faces if room and self.by[f["room"]] is room and along(p, f["from"], f["to"]) is not None and along(q, f["from"], f["to"]) is not None), None)
@@ -458,23 +560,30 @@ class Join:
                     raise PlanError("%s: a trip line lies on a wall at %s" % (self.name, p))
                 w = f.get("texture", r.wall) if f else r.wall
                 x = None
+                if r.through and not r.gate and not f:      # the corridor's own wall stays as it was
+                    M = op.sides[op.lines[self.own_wall(r, p, q)][5]]; l = op.lines[self.own_wall(r, p, q)]
+                    s = op.side(r.sector, mid=M[4], x=int(M[0] + along(p, op.verts[l[0]], op.verts[l[1]])), y=M[1])
+                    self.my_lines.append(op.line(p, q, l[2], 0, 0, s, NONE)); continue
                 if f and "x" in f:                          # a face that says where its picture starts
                     x = f["x"] + min(math.dist(p, e) for e in (tuple(f["from"]), tuple(f["to"])) if (p[0] - e[0]) * d[0] + (p[1] - e[1]) * d[1] >= 0)
                 H = op.tex.get(w, (64, 128))[1]; base = (f or {}).get("base", r.base)
-                y = (f or {}).get("y", 0 if base is None or r.door else (base - r.ceil) % H)
+                y = (f or {}).get("y", 0 if base is None or r.shuts else (base - r.ceil) % H)
                 s = op.side(r.sector, mid=w, x=x or 0, y=y)
-                self.my_lines.append(op.line(p, q, IMPASS | (LOWER_UNPEG if r.door else 0), (f or {}).get("special", 0), self.tag(f["tag"]) if f and "tag" in f else 0, s, NONE))
-                if not r.door: self.walls.append([p, q, w, s, x])
+                self.my_lines.append(op.line(p, q, IMPASS | (LOWER_UNPEG if r.shuts else 0), (f or {}).get("special", 0), self.tag(f["tag"]) if f and "tag" in f else 0, s, NONE))
+                if f and ("x" in f or "y" in f): self.by_hand.add(s)
+                if not r.shuts: self.walls.append([p, q, w, s, x])
                 continue
             done.add((q, p))
-            if (fo and not fr) or (f is None and r.door and not o.door):
+            if (fo and not fr) or (f is None and r.shuts and not o.shuts):
                 p, q, r, o, fr, fo = q, p, o, r, fo, fr     # the front of a door or a call line faces the room that uses it
             sp_, tag = (t["special"], self.tag(t["tag"])) if t else ((f or {}).get("special", 0), self.tag(f["tag"]) if f and "tag" in f else 0)
             fl = TWOSIDED | (SOUNDBLOCK | NOMON if r.door or o.door else 0) | (IMPASS if (f or {}).get("rail") else 0)
+            fl |= HIDDEN if r.through and o.through or isinstance(o, MapRoom) else 0    # the automap shows the corridor as it was
             fl |= (UPPER_UNPEG if (f or {}).get("upper_from_ceiling") else 0) | (LOWER_UNPEG if (f or {}).get("lower_from_ceiling") else 0)
             a = op.side(r.sector, x=self.offset(p, q, r, o) + (fr or {}).get("x", 0), y=(fr or {}).get("y", 0), **self.steps(r, o, fr))
             b = op.side(o.sector, x=self.offset(q, p, o, r) + (fo or {}).get("x", 0), y=(fo or {}).get("y", 0), **self.steps(o, r, fo))
             li = op.line(p, q, fl, sp_, tag, a, b); self.my_lines.append(li)
+            self.by_hand |= {i for i, z in ((a, fr), (b, fo)) if z and ("x" in z or "y" in z)}
             if t: self.trip_lines.append((li, t))
         for t in trips:                                     # trip lines in the open floor of one room
             if id(t) in used:
@@ -490,7 +599,44 @@ class Join:
                 raise PlanError("%s: the face from %s to %s is on no edge of %s" % (self.name, f["from"], f["to"], f["room"]))
         for li, how in opens.items():
             self.open_wall(li, how, hit[li])
+        for li, parts in cut.items():
+            self.cut_wall(li, list(parts))
         self.wrap()
+        if self.spec.get("line_up"):
+            self.line_up()
+
+    def own_wall(self, r, p, q):
+        """the wall of the corridor that edge p-q of a tunnel room lies on"""
+        op, k = self.op, self.op.index(r.through["map"]); m, b = op.maps[k], op.line_base[k]
+        for i, l in enumerate(m.lines):
+            if l[6] == NONE and m.sector_of(i) == r.through["sector"]:
+                a, z = (m.put(m.verts[v]) for v in l[:2]); s, t = along(p, a, z), along(q, a, z)
+                if s is not None and t is not None and s < t:
+                    return b + i
+        return None
+
+    def cut_wall(self, li, parts):
+        """take the stretches the tunnel uses out of a wall of the map; what is left stays the map's"""
+        op = self.op; old = list(op.lines[li]); a, b = (op.verts[v] for v in old[:2]); M = op.sides[old[5]]
+        if old[3] or old[4]:
+            raise PlanError("%s: wall %d does something of its own, so it can't be cut" % (self.name, li))
+        if any(along(e, a, b) is None for p in parts for e in p):
+            raise PlanError("%s: wall %d was already cut there" % (self.name, li))
+        at = a; left = []
+        for p, q in sorted(parts, key=lambda e: along(e[0], a, b)):
+            if at != p: left.append((at, p))
+            at = q
+        if at != b: left.append((at, b))
+        if not left:
+            raise PlanError("%s: the tunnel takes the whole of wall %d" % (self.name, li))
+        pieces = []
+        for n, (p, q) in enumerate(left):
+            side = list(M); side[0] = int(M[0] + along(p, a, b)); op.sides.append(side)
+            if n == 0:
+                op.lines[li][0], op.lines[li][1], op.lines[li][5] = op.vert(p), op.vert(q), len(op.sides) - 1
+            else:
+                pieces.append(op.line(p, q, old[2], 0, 0, len(op.sides) - 1, NONE))
+        self.cuts.append({"line": li, "pieces": pieces})
 
     def wrap(self):
         """carry each wall picture on from one wall to the next, round corners and from room to room"""
@@ -508,6 +654,61 @@ class Join:
                 x += math.dist(w[0], w[1])
                 nxt = at.get((w[1], w[2]), [])
                 w = nxt[0] if len(nxt) == 1 and nxt[0][4] is None else None
+
+    def line_up(self):
+        """`line_up` in a join: the picture also runs on over doorways, under them and
+        across steps, all of it standing on the room's `base`, and starts from the
+        map's own walls where the join meets them"""
+        op, rooms = self.op, {r.sector: r for r in self.rooms}
+        mine, sides = {v for li in self.my_lines for v in op.lines[li][:2]}, {}
+        def add(li, k, tex, z0, z1, fixed):
+            l = op.lines[li]; a, b = l[k], l[1 - k]
+            sides.setdefault(l[5 + k], [fixed, []])[1].append((a, b, tex, z0, z1, math.dist(op.verts[a], op.verts[b])))
+        for li in self.my_lines + [o["line"] for o in self.opened]:
+            l = op.lines[li]; todo = []
+            for k in (0, 1):
+                if l[5 + k] == NONE: continue
+                s = op.sides[l[5 + k]]; me = rooms.get(s[5]); S = op.sectors[s[5]]
+                if l[6] == NONE:
+                    if me and not me.shuts: todo.append((k, me, s[4], "mid", S[0], S[1]))
+                    continue
+                ot = rooms.get(op.sides[l[6 - k]][5]); O = op.sectors[op.sides[l[6 - k]][5]]
+                lead = me if me and not me.through else ot if ot and ot.gate else None
+                if lead is None or me and me.shuts: continue
+                same = lead.gate["face"] if lead.gate else lead.wall
+                if s[2] == same and O[1] < S[1]: todo.append((k, lead, s[2], "up", O[1], S[1]))
+                if s[3] == same and O[0] > S[0]: todo.append((k, lead, s[3], "low", S[0], O[0]))
+            shut = l[6] != NONE and any(z and z.shuts for z in (rooms.get(op.sides[i][5]) for i in l[5:7]))
+            for k, lead, tex, part, z0, z1 in todo:
+                if part != "mid" and not shut: l[2] |= UPPER_UNPEG if part == "up" else LOWER_UNPEG
+            for k, lead, tex, part, z0, z1 in todo:
+                s, H = op.sides[l[5 + k]], op.tex[tex][1]; S = op.sectors[s[5]]
+                kept = l[5 + k] in self.by_hand or part == "mid" and lead.through is not None
+                add(li, k, tex, z0, z1, kept)
+                if not kept:                                # the height the picture hangs from, then the shift that stands it on the base
+                    top = S[1] if part == "mid" or l[2] & (UPPER_UNPEG if part == "up" else LOWER_UNPEG) else z0 + H if part == "up" else z1
+                    s[1] = ((S[1] if lead.base is None else lead.base) - top) % H
+        ours = set(self.my_lines)
+        for li, l in enumerate(op.lines):                   # the map's own walls that end where the join begins
+            if li not in ours and l[6] == NONE and l[5] not in sides and mine & set(l[:2]):
+                S = op.sectors[op.sides[l[5]][5]]; add(li, 0, op.sides[l[5]][4], S[0], S[1], True)
+        begin, end = {}, {}
+        for i, (_, parts) in sides.items():
+            for f in parts: begin.setdefault((f[0], f[2]), []).append((i, f)); end.setdefault((f[1], f[2]), []).append((i, f))
+        x = {i: float(op.sides[i][0]) for i, (fixed, _) in sides.items() if fixed}; todo = list(x)
+        rest = sorted((i for i in sides if i not in x), key=lambda i: any((f[0], f[2]) in end for f in sides[i][1]))
+        while todo or rest:
+            if not todo:
+                i = rest.pop(0)
+                if i in x: continue
+                x[i] = 0.0; todo.append(i)
+            i = todo.pop(0)
+            for f in sides[i][1]:
+                meet = lambda g: min(f[4], g[4]) > max(f[3], g[3]) and (g[0], g[1]) != (f[1], f[0])
+                for j, to in [(j, x[i] + f[5]) for j, g in begin.get((f[1], f[2]), []) if meet(g)] + [(j, x[i] - g[5]) for j, g in end.get((f[0], f[2]), []) if meet(g)]:
+                    if j not in x: x[j] = to; todo.append(j)
+        for i, (fixed, parts) in sides.items():
+            if not fixed: op.sides[i][0] = int(round(x[i])) % op.tex[parts[0][2]][0]
 
     def pieces(self, p, q):
         """a trip line, cut at every room edge it passes over"""
@@ -530,7 +731,7 @@ class Join:
     @staticmethod
     def offset(p, q, me, ot):
         """how far along the door or step the stretch p-q starts, so a cut edge keeps one picture"""
-        for r in ((ot, me) if ot.door else (me, ot)):
+        for r in ((ot, me) if ot.shuts else (me, ot)):
             for a, b in zip(r.pts, r.pts[1:] + r.pts[:1]):
                 if along(p, a, b) is not None and along(q, a, b) is not None:
                     return round(min(math.dist(p, e) for e in (a, b) if math.dist(p, e) <= math.dist(q, e)))
@@ -539,9 +740,9 @@ class Join:
     def steps(self, me, ot, f):
         """upper and lower textures a viewer in `me` sees against `ot`"""
         up = low = "-"
-        shut = ot.floor if ot.door else ot.ceil
-        if me.ceil > shut and not (me.sky and ot.sky) and not me.door:
-            up = ot.face if ot.door else (ot.head or me.wall)
+        shut = ot.floor if ot.shuts else ot.ceil
+        if me.ceil > shut and not (me.sky and ot.sky) and not me.shuts:
+            up = ot.face if ot.shuts else (ot.head or me.wall)
         if me.lo < ot.hi:
             low = ot.riser
         if f:
@@ -558,7 +759,7 @@ class Join:
             raise PlanError("%s: %d room edges lie on opened wall %d, it needs one" % (self.name, len(edges), li))
         q, p, r = edges[0]                                  # p nearer a
         s, t, L = along(p, a, b), along(q, a, b), math.dist(a, b)
-        if how == "door" and (s > 0 or t < L):
+        if how == "door" and (s > 0 or t < L) and not (li == self.exit_wall and self.spec["from"].get("part") and not old[3]):
             raise PlanError("%s: a door does not meet its map wall edge for edge" % self.name)
         M = op.sides[old[5]]; ms = op.sectors[M[5]]; tex = M[4]
         def piece(u, v, off):
@@ -595,7 +796,7 @@ class Join:
         """walk the rooms from the exit wall to the entry wall with doors open and lifts moving"""
         op = self.op; node = {}
         for r in self.rooms:
-            node[r.sector] = ({r.lo, r.hi, r.floor}, None if r.door else r.ceil)
+            if not r.gate: node[r.sector] = ({r.lo, r.hi, r.floor}, None if r.door else r.ceil)
         ends = {li: op.sides[op.lines[li][5]][5] for li in self.opens}
         for s in ends.values():
             node[s] = ({op.sectors[s][0]}, op.sectors[s][1])
@@ -657,7 +858,7 @@ def check_apart(op, joins, margin=4.0):
     for j in joins:
         for li in j.my_lines:
             owner[li] = j.name
-        for o in j.opened:
+        for o in j.opened + j.cuts:
             for li in [o["line"]] + o["pieces"]:
                 owner[li] = owner.get(o["line"], j.name)
                 door.setdefault(li, set()).add(j.name)
@@ -684,6 +885,8 @@ def check_apart(op, joins, margin=4.0):
         for j in joins:
             for q in j.rooms:
                 x, y = spot(q.pts)
+                if q.through and q.through["map"].upper() == name:
+                    continue                                # that is the idea; check_tunnels looks at these
                 if hit(r, x, y):
                     raise PlanError("%s: room %s sits inside %s" % (j.name, q.id, name))
         for k, m in enumerate(op.maps):
@@ -692,6 +895,26 @@ def check_apart(op, joins, margin=4.0):
                     x, y = m.put(m.verts[v])
                     if hit(r, x + .137, y + .211):
                         raise PlanError("%s overlaps %s at %s" % (m.name, name, (x, y)))
+
+
+def check_tunnels(op, joins):
+    """A tunnel room takes a clear stretch of one corridor: nothing of the map stands in it."""
+    for j in joins:
+        for r in j.rooms:
+            if not r.through:
+                continue
+            k = op.index(r.through["map"]); m = op.maps[k]; b = op.line_base[k]
+            x0, y0, x1, y1 = (min(p[0] for p in r.pts), min(p[1] for p in r.pts), max(p[0] for p in r.pts), max(p[1] for p in r.pts))
+            for i in range(b, b + len(m.lines)):
+                for v in op.lines[i][:2]:
+                    if in_poly(op.verts[v], r.pts) and x0 < op.verts[v][0] < x1 and y0 < op.verts[v][1] < y1:
+                        raise PlanError("%s: line %d of %s stands in tunnel room %s" % (j.name, i - b, m.name, r.id))
+            if r.gate:
+                for t in op.things:
+                    if x0 - 20 < t[0] < x1 + 20 and y0 - 20 < t[1] < y1 + 20:
+                        raise PlanError("%s: the thing %d at %s stands in the gate %s" % (j.name, t[3], t[:2], r.id))
+            if len({p for p in zip(r.pts, r.pts[1:] + r.pts[:1]) if j.own_wall(r, *p) is None}) > 2:
+                raise PlanError("%s: tunnel room %s does not reach from wall to wall" % (j.name, r.id))
 
 
 # ------------------------------------------------------------------ the tree
@@ -856,6 +1079,12 @@ def reject(op, joins):
         for i in c.rooms:
             for j in c.rooms:
                 clear(i.sector, j.sector)
+            if i.through:                                   # it sees, and is seen, as the corridor it was cut from
+                k = op.index(i.through["map"]); m, h = op.maps[k], i.through["sector"]; s = len(m.sectors)
+                for q in range(s):
+                    z = h * s + q
+                    if z >> 3 >= len(m.reject) or not (m.reject[z >> 3] >> (z & 7)) & 1:
+                        clear(i.sector, op.sector_base[k] + q)
         # A monster chasing the player may see into the part it can reach, up to
         # the inner door. Nobody in the next map sees out: it sleeps until entered.
         for r in c.rooms:
@@ -876,6 +1105,7 @@ def build(plan, wad):
     joins = [Join(op, i, j) for i, j in enumerate(plan["joins"])]
     for j in joins:
         j.build()
+    check_tunnels(op, joins)
     check_apart(op, joins)
     t = Tree(op).run()
     lim = {"vertexes": (len(op.verts), 65535), "linedefs": (len(op.lines), 65534), "sidedefs": (len(op.sides), 65534),
@@ -906,7 +1136,7 @@ def build(plan, wad):
 
 def list_exits(op):
     """Exits of joined maps become doors; every other exit has to be in the plan."""
-    joined = {(j["from"]["map"].upper(), j["from"]["line"]) for j in op.plan["joins"]}
+    joined = {(j["from"]["map"].upper(), i) for j in op.plan["joins"] for i in [j["from"]["line"]] + j["from"].get("also", [])}
     out = []
     for k, m in enumerate(op.maps):
         for i, l in enumerate(m.lines):
@@ -926,12 +1156,24 @@ def describe(op, joins, exits):
         maps.append({"map": m.name, "turn": 90 * op.turn[k], "raise": op.plan["maps"][k].get("raise", 0), "offset": list(op.off[k]), "box": list(op.box[k]), "tag_base": op.plan["maps"][k]["tag_base"], **({"tag_width": op.plan["maps"][k]["tag_width"]} if "tag_width" in op.plan["maps"][k] else {}),
                      "lines": [op.line_base[k], op.line_base[k] + len(m.lines)], "sectors": [op.sector_base[k], op.sector_base[k] + len(m.sectors)], "start": m.start,
                      "fixed_lines": [f["line"] for f in op.plan["maps"][k].get("fixes", [])], "moved_corners": (op.plan["maps"][k].get("scenery") or {}).get("move", [])})
+        if getattr(m, "unplaced", None):
+            maps[-1]["unplaced_things"] = m.unplaced
+        if m.islands:                                       # rooms that went somewhere else than their map
+            maps[-1]["islands"] = m.islands
+        sc = op.plan["maps"][k].get("scenery") or {}
+        if m.changed_rooms or m.unblocked or sc.get("run_on"):
+            maps[-1]["scenery"] = {"floors": {str(i): f for i, f in m.changed_rooms.items()}, "unblocked": m.unblocked, "run_on": sc.get("run_on", [])}
     J = []
     for j in joins:
         J.append({"name": j.name, "about": j.spec.get("about", ""), "from": op.maps[j.ka].name, "to": op.maps[j.kb].name,
                   "switch_line": j.switch, "exit_line": j.exit_wall, "entry_line": j.entry_wall, "opened": j.opened,
                   "sectors": [j.rooms[0].sector, j.rooms[-1].sector + 1], "rooms": {r.id: r.sector for r in j.rooms}, "tags": j.tags,
                   "trips": [{"line": li, "special": t["special"], "tag": j.tags[t["tag"]], "does": t.get("does", "")} for li, t in j.trip_lines], "route": j.spec["route"]})
+        if j.also:
+            J[-1]["also_switch_lines"] = j.also
+        if j.cuts:                                          # walls a tunnel runs through, and the walls that open with the map's own numbers
+            J[-1]["cuts"] = j.cuts
+            J[-1]["gates"] = [{"sector": r.sector, "map": op.maps[op.index(r.through["map"])].name, "tag": op.sectors[r.sector][6]} for r in j.rooms if r.gate]
     X, at = [], {m["map"]: m for m in maps}
     for x in op.plan.get("crossings", []):
         x = json.loads(json.dumps(x)); f, t = x["from"], x["to"]

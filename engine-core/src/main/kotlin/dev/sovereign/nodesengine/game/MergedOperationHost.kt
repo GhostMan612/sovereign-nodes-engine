@@ -7,22 +7,26 @@ import dev.sovereign.nodesengine.wad.MapData
 
 /**
  * Host routing for merged Operation lumps beyond Op1 (E9M2 =
- * E1M6+E1M7, E9M3 = E2M1..E2M4; E1M8 singleton between them,
- * no secret exits in either lump). Placements/sector ranges are
- * the handoff coordinates for those lumps; no map payload here.
+ * E1M6+E1M7, E9M3 = E2M1..E2M4, E9M4 = E2M5+E2M6+E2M7, E9M5 =
+ * E3M1+E3M2; E1M8/E2M8 boss and E2M9 secret stay singletons).
+ * Placements/sector ranges are the handoff coordinates for
+ * those lumps; no map payload here.
  *
- * Each lump carries its own facts lump (OPSEAM2 / OPSEAM3, same
+ * Each lump carries its own facts lump (OPSEAM2..OPSEAM5, same
  * format 2 as OPSEAMS) because a pack keeps only the last lump
  * of a name. The host activates merged routing only for a lump
  * whose facts parse and agree with the definition below -- a
- * bare E9M2/E9M3 map without them plays as a plain single map.
+ * bare merged map without them plays as a plain single map.
  *
  * Entry duties mirror Op1: first entry into each origin (by
  * merged sector range) clears held keys, arms the checkpoint
  * and reveals that origin on the automap; join sectors belong
- * to no origin. The lump's one live exit is its final origin's
- * normal exit, so campaign advance runs from the final origin
- * (E1M7 -> E1M8, E2M4 -> E2M5) via the generic cluster exit.
+ * to no origin. Campaign advance runs from the exit's origin:
+ * the final origin's normal exit (E1M7 -> E1M8, E2M4 -> E9M4
+ * via E2M5, E2M7 -> E2M8, E3M2 -> E3M3), or E9M4's internal
+ * secret exit (E2M5 -> E2M9, return landing at E2M6's start
+ * inside the lump with the snapshot restored, Op1 pattern).
+ * E9M5's live exit is the four sides of one walk-over pad.
  */
 object MergedOperationHost {
 
@@ -40,9 +44,27 @@ object MergedOperationHost {
         val entryMapIndex: Int,
         /** Final origin owning the lump's live normal exit. */
         val normalExitOrigin: String,
-        /** Merged-lump linedef index of that exit. */
-        val normalExitLine: Int,
+        /** Merged-lump linedef indices of that exit (one line,
+         *  or every side of a walk-over exit pad). */
+        val normalExitLines: List<Int>,
+        /** Origin owning an internal secret exit, if any. */
+        val secretExitOrigin: String? = null,
+        /** Merged-lump linedef index of the secret exit. */
+        val secretExitLine: Int? = null,
+        /** Singleton secret map the secret exit lands on. */
+        val secretMap: String? = null,
+        /** Secret map's own start: (x, y, angle). */
+        val secretLanding: Triple<Int, Int, Int>? = null,
+        /** Origin the secret map's return exit lands back in. */
+        val returnOrigin: String? = null,
+        /** Return exit linedef index inside the secret map. */
+        val returnFromLine: Int? = null,
+        /** Return landing inside the lump: (x, y, angle). */
+        val returnLanding: Triple<Int, Int, Int>? = null,
     ) {
+        /** First (usually only) live normal-exit linedef. */
+        val normalExitLine: Int get() = normalExitLines.first()
+
         val firstConnectiveSector: Int
             get() = sectorRanges.last().second.last + 1
 
@@ -69,7 +91,7 @@ object MergedOperationHost {
         entryChapterIndex = 0,
         entryMapIndex = 5,
         normalExitOrigin = "E1M7",
-        normalExitLine = 2162,
+        normalExitLines = listOf(2162),
     )
 
     val op2b = Definition(
@@ -91,10 +113,56 @@ object MergedOperationHost {
         entryChapterIndex = 1,
         entryMapIndex = 0,
         normalExitOrigin = "E2M4",
-        normalExitLine = 3886,
+        normalExitLines = listOf(3886),
     )
 
-    val definitions: List<Definition> = listOf(op2a, op2b)
+    val op3a = Definition(
+        mapName = "E9M4",
+        infoLump = "OPSEAM4",
+        origins = listOf("E2M5", "E2M6", "E2M7"),
+        sectorRanges = listOf(
+            "E2M5" to 0..240,
+            "E2M6" to 241..421,
+            "E2M7" to 422..744,
+        ),
+        starts = listOf(
+            Triple(240, -2368, 0), // E2M5
+            Triple(592, 400, 90), // E2M6
+            Triple(2384, 1168, 0), // E2M7
+        ),
+        entryChapterIndex = 1,
+        entryMapIndex = 4,
+        normalExitOrigin = "E2M7",
+        normalExitLines = listOf(3847),
+        secretExitOrigin = "E2M5",
+        secretExitLine = 1166,
+        secretMap = "E2M9",
+        secretLanding = Triple(64, -320, 90),
+        returnOrigin = "E2M6",
+        returnFromLine = 144,
+        returnLanding = Triple(592, 400, 90),
+    )
+
+    val op3b = Definition(
+        mapName = "E9M5",
+        infoLump = "OPSEAM5",
+        origins = listOf("E3M1", "E3M2"),
+        sectorRanges = listOf(
+            "E3M1" to 0..38,
+            "E3M2" to 39..106,
+        ),
+        starts = listOf(
+            Triple(288, -1568, 90), // E3M1
+            Triple(-800, 2496, 90), // E3M2
+        ),
+        entryChapterIndex = 2,
+        entryMapIndex = 0,
+        normalExitOrigin = "E3M2",
+        // The four sides of E3M2's walk-over exit pad.
+        normalExitLines = listOf(641, 642, 643, 644),
+    )
+
+    val definitions: List<Definition> = listOf(op2a, op2b, op3a, op3b)
 
     fun definitionForMap(mapName: String): Definition? =
         definitions.firstOrNull {
@@ -113,6 +181,55 @@ object MergedOperationHost {
             it.origins.first().equals(mapName, ignoreCase = true)
         }
 
+    /** Lump whose secret return lands in origin [mapName]
+     *  (E2M6 -> E9M4): a campaign boundary landing there from
+     *  the secret singleton re-enters the merged lump instead
+     *  of the single map, when the pack carries it registered.
+     *  Boss/secret singletons themselves (E2M8, E2M9) match no
+     *  definition and always play as single maps. */
+    fun definitionForReturnOrigin(mapName: String): Definition? =
+        definitions.firstOrNull {
+            it.returnOrigin?.equals(mapName, ignoreCase = true) == true
+        }
+
+    /**
+     * Campaign position a merged-lump exit advances from, or
+     * null when [position]/[clusterOrigins] is not a registered
+     * merged lump at its entry (or secret-return) position --
+     * caller keeps the generic cluster advance. Secret exit
+     * rebases to the secret origin (E2M5 -> E2M9); normal exit
+     * to the final origin. A secret exit in a lump with none
+     * registered returns null (legacy behaviour untouched).
+     */
+    fun exitAdvancePosition(
+        position: CampaignPosition,
+        clusterOrigins: List<String>?,
+        secretExit: Boolean,
+    ): CampaignPosition? {
+        val definition = definitionForOrigins(clusterOrigins)
+            ?: return null
+        if (position.chapterIndex != definition.entryChapterIndex) {
+            return null
+        }
+        val returnIndex = definition.returnOrigin
+            ?.let { definition.origins.indexOf(it) } ?: -1
+        if (position.mapIndex != definition.entryMapIndex &&
+            position.mapIndex !=
+                definition.entryMapIndex + returnIndex) return null
+        val base = position.copy(mapIndex = definition.entryMapIndex)
+        if (!SeamCaller.isConsecutiveCluster(base, definition.origins)) {
+            return null
+        }
+        val exitOrigin = if (secretExit) {
+            definition.secretExitOrigin ?: return null
+        } else {
+            definition.normalExitOrigin
+        }
+        return position.copy(
+            mapIndex = definition.entryMapIndex +
+                definition.origins.indexOf(exitOrigin))
+    }
+
     /** One join's connective sectors (belong to no origin). */
     data class JoinSpec(val name: String, val sectors: IntRange) {
         val seamId: String get() = "SEAM:$name"
@@ -124,6 +241,10 @@ object MergedOperationHost {
         /** Origin -> merged linedef range, first..last inclusive. */
         val lineRanges: List<Pair<String, IntRange>>,
         val joins: List<JoinSpec>,
+        /** Cut-wall pieces past the origins' line ranges ->
+         *  the origin whose wall they were cut from (automap
+         *  draws them with that origin, not with the join). */
+        val pieceOrigins: Map<Int, String> = emptyMap(),
     ) {
         val mapName: String get() = definition.mapName
 
@@ -140,9 +261,12 @@ object MergedOperationHost {
      * format other than 2, map other than the definition's,
      * origins/sector ranges/starts differing, non-contiguous
      * line ranges, joins not covering the connective sectors in
-     * order, the live normal exit differing, or any secret exit
-     * or crossing (these lumps have none -- one appearing means
-     * the lump is not the registered build).
+     * order, live exits differing from the definition's exact
+     * set (normal pad lines, plus the secret exit when the
+     * definition registers one), crossings differing from the
+     * registered secret/return pair (any crossing at all in a
+     * lump with no secret exit), or cut-wall pieces whose
+     * parent line belongs to no origin.
      */
     fun parseFacts(bytes: ByteArray, definition: Definition): Spec? {
         val root = (JsonParser.parse(bytes) as? Id24Result.Ok)?.value
@@ -188,6 +312,7 @@ object MergedOperationHost {
         val joinEntries = arr(root.fields["joins"]) ?: return null
         if (joinEntries.size != definition.origins.size - 1) return null
         val joins = mutableListOf<JoinSpec>()
+        val pieceOrigins = mutableMapOf<Int, String>()
         var nextSector = definition.firstConnectiveSector
         for ((i, entry) in joinEntries.withIndex()) {
             val j = obj(entry) ?: return null
@@ -198,17 +323,90 @@ object MergedOperationHost {
             if (lo != nextSector || hi <= lo) return null
             nextSector = hi
             joins += JoinSpec(name, lo..(hi - 1))
+            // Cut-wall pieces (opened door walls, tunnel cuts):
+            // each belongs to its parent line's origin.
+            for (key in listOf("opened", "cuts")) {
+                val entries = j.fields[key]?.let { arr(it) }
+                    ?: continue
+                for (pieceEntry in entries) {
+                    val pe = obj(pieceEntry) ?: return null
+                    val parent = int(pe.fields["line"]) ?: return null
+                    val origin = lineRanges.firstOrNull {
+                        parent in it.second
+                    }?.first ?: return null
+                    val pieces = arr(pe.fields["pieces"])
+                        ?: return null
+                    for (piece in pieces) {
+                        val line = int(piece) ?: return null
+                        if (line < nextLine) return null
+                        val prior = pieceOrigins.put(line, origin)
+                        if (prior != null && prior != origin) {
+                            return null
+                        }
+                    }
+                }
+            }
         }
+        // Live exits must be exactly the registered set: every
+        // normal-exit line (a walk-over pad lists all its
+        // sides) plus the secret exit when one is registered.
         val exits = arr(root.fields["exits"]) ?: return null
-        if (exits.size != 1) return null
-        val exit = obj(exits[0]) ?: return null
-        if (str(exit.fields["map"]) != definition.normalExitOrigin ||
-            int(exit.fields["merged_line"]) != definition.normalExitLine ||
-            str(exit.fields["kind"]) != "normal"
-        ) return null
+        val expectedExits = definition.normalExitLines.map {
+            Triple(definition.normalExitOrigin, it, "normal")
+        } + listOfNotNull(
+            definition.secretExitOrigin?.let { origin ->
+                definition.secretExitLine?.let { line ->
+                    Triple(origin, line, "secret")
+                }
+            })
+        val actualExits = exits.map { entry ->
+            val e = obj(entry) ?: return null
+            val map = str(e.fields["map"]) ?: return null
+            val line = int(e.fields["merged_line"]) ?: return null
+            val kind = str(e.fields["kind"]) ?: return null
+            Triple(map, line, kind)
+        }
+        if (actualExits.sortedBy { it.second } !=
+            expectedExits.sortedBy { it.second }) return null
+        // Crossings: exactly the registered secret/return pair
+        // with its landings, or none in a lump without a secret.
         val crossings = arr(root.fields["crossings"]) ?: return null
-        if (crossings.isNotEmpty()) return null
-        return Spec(definition, lineRanges, joins)
+        if (definition.secretExitOrigin == null) {
+            if (crossings.isNotEmpty()) return null
+        } else {
+            if (crossings.size != 2) return null
+            fun crossingOk(
+                fromMap: String, fromLine: Int,
+                toMap: String, land: Triple<Int, Int, Int>,
+            ): Boolean = crossings.any { c ->
+                val co = obj(c) ?: return@any false
+                val from = obj(co.fields["from"])
+                val to = obj(co.fields["to"])
+                val landArr = to?.let { arr(it.fields["land"]) }
+                from != null && to != null &&
+                    str(from.fields["map"]) == fromMap &&
+                    int(from.fields["line"]) == fromLine &&
+                    str(to.fields["map"]) == toMap &&
+                    landArr != null && landArr.size == 3 &&
+                    int(landArr[0]) == land.first &&
+                    int(landArr[1]) == land.second &&
+                    int(landArr[2]) == land.third
+            }
+            val secretMap = definition.secretMap ?: return null
+            val secretLanding = definition.secretLanding ?: return null
+            val returnOrigin = definition.returnOrigin ?: return null
+            val returnFromLine = definition.returnFromLine
+                ?: return null
+            val returnLanding = definition.returnLanding ?: return null
+            if (!crossingOk(
+                    definition.secretExitOrigin,
+                    definition.secretExitLine ?: return null,
+                    secretMap, secretLanding)) return null
+            if (!crossingOk(
+                    secretMap, returnFromLine,
+                    returnOrigin, returnLanding)) return null
+        }
+        return Spec(definition, lineRanges, joins, pieceOrigins)
     }
 
     /**
@@ -240,7 +438,8 @@ object MergedOperationHost {
         val lines = map.linedefs.mapIndexed { i, def ->
             val a = sectorOf(def.side0)
             val b = if (def.side1 >= 0) sectorOf(def.side1) else -1
-            val origin = spec.originForLine(i)
+            val origin = spec.pieceOrigins[i]
+                ?: spec.originForLine(i)
             if (origin == null) {
                 val join = spec.joins.firstOrNull {
                     a in it.sectors || b in it.sectors
@@ -330,5 +529,10 @@ object MergedOperationHost {
         fun markEntered(vararg originsToMark: String) {
             entered += originsToMark.filter { it in definition.origins }
         }
+
+        /** Origins entered so far, in lump order (held across
+         *  a secret detour so the return seeding is exact). */
+        fun enteredOrigins(): List<String> =
+            definition.origins.filter { it in entered }
     }
 }

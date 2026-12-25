@@ -12,6 +12,8 @@
 6 no two maps can see each other in REJECT
 7 every number (tag) is used by one map only, or by one join only, and no
   working line is left without the number it needs
+8 a tunnel through a map's own corridor: the walls it cut still cover what
+  they covered, and its gates carry a number of that map and no other
 """
 import json, math, random, struct, sys
 
@@ -139,47 +141,66 @@ def check(path, src, samples=60000):
                 at = max(at, hi)
             if at < L - 1.5: gaps.append((i, side, round(L), round(at)))
     res["seg_cover"] = {"faces": sum((l[5] != 0xFFFF) + (l[6] != 0xFFFF) for l in m["lines"]), "gaps": gaps[:10], "gap_count": len(gaps)}
-    odd = []
-    for i, (c, f) in enumerate(m["ss"]):
-        secs = {m["sides"][m["lines"][s[3]][5 + s[4]]][5] for s in m["segs"][f:f + c]}
-        if len(secs) != 1: odd.append((i, sorted(secs)))
-    res["subsectors_in_one_room"] = {"count": len(m["ss"]), "mixed": odd[:5], "mixed_count": len(odd)}
+    def mixed(m):
+        out = []
+        for i, (c, f) in enumerate(m["ss"]):
+            secs = {m["sides"][m["lines"][s[3]][5 + s[4]]][5] for s in m["segs"][f:f + c]}
+            if len(secs) != 1: out.append((i, sorted(secs)))
+        return out
+    # a room that is only a line, with no floor of its own, can't have a leaf to itself in any tree
+    known = {q + M["sectors"][0] for M in info["maps"] for q in range(M["sectors"][1] - M["sectors"][0]) if sum(S[M["map"]]["sides"][z][5] == q for l in S[M["map"]]["lines"] for z in l[5:] if z != 0xFFFF) < 3}
+    odd = [(i, q) for i, q in mixed(m) if len(set(q) - known) > 1]
+    res["subsectors_in_one_room"] = {"count": len(m["ss"]), "mixed": odd[:5], "mixed_count": len(odd), "rooms_that_are_only_a_line": sorted(known)}
     # 3, 4 authored content
-    opened = {j[k] for j in info["joins"] for k in ("exit_line", "entry_line", "switch_line")} | {o["line"] for j in info["joins"] for o in j["opened"]}
-    diff, spec_ok, spec_bad = [], 0, []
+    opened = {j[k] for j in info["joins"] for k in ("exit_line", "entry_line", "switch_line")} | {o["line"] for j in info["joins"] for o in j["opened"]} | {i for j in info["joins"] for i in j.get("also_switch_lines", [])}
+    cuts = {c["line"]: c["pieces"] for j in info["joins"] for c in j.get("cuts", [])}; gates = {g["sector"]: g for j in info["joins"] for g in j.get("gates", [])}
+    diff, spec_ok, spec_bad, nowhere = [], 0, [], []
     for M in info["maps"]:
         o = S[M["map"]]; ox, oy = M["offset"]; lb, sb = M["lines"][0], M["sectors"][0]; base = M["tag_base"]; up = M["raise"]
-        moved = {tuple(a): tuple(b) for a, b in M["moved_corners"]}; fixed = set(M["fixed_lines"])
+        moved = {tuple(a): tuple(b) for a, b in M["moved_corners"]}; fixed = set(M["fixed_lines"]); isles = M.get("islands", [])
+        for v in o["verts"]:
+            for q in isles:
+                if q["box"][0] <= v[0] <= q["box"][2] and q["box"][1] <= v[1] <= q["box"][3]: moved[tuple(v)] = (v[0] + q["by"][0], v[1] + q["by"][1])
+        sc = M.get("scenery", {}); free = set(sc.get("unblocked", [])); ran = {i for c in sc.get("run_on", []) for i in c}; floors = sc.get("floors", {})
         for i, l in enumerate(o["lines"]):
             k = m["lines"][lb + i]
             pos = [moved.get(tuple(o["verts"][v]), tuple(o["verts"][v])) for v in l[:2]]; now = [back(M, *V[v]) for v in k[:2]]
             tag = l[4] + base if l[4] else 0
             if lb + i in opened: continue
-            if pos != now or k[2] != l[2] or (k[3] != l[3] and i not in fixed) or k[4] != tag: diff.append((M["map"], i))
+            if lb + i in cuts:                              # a tunnel took a stretch of it
+                left = [m["lines"][z] for z in [lb + i] + cuts[lb + i]]
+                if any(dist(back(M, *V[v]), *pos) > .01 for z in left for v in z[:2]) or any(z[2] != l[2] or z[3] or z[6] != 0xFFFF or m["sides"][z[5]][5] - sb != o["sides"][l[5]][5] or tx(m["sides"][z[5]])[1:] != tx(o["sides"][l[5]])[1:] for z in left):
+                    diff.append((M["map"], i, "cut"))
+                continue
+            if pos != now or (k[2] != l[2] and not (i in free and k[2] == l[2] & ~(129 if l[6] != 0xFFFF else 128))) or (k[3] != l[3] and i not in fixed) or k[4] != tag: diff.append((M["map"], i))
             for sd in (5, 6):
-                if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF) or (l[sd] != 0xFFFF and (m["sides"][k[sd]][5] - sb != o["sides"][l[sd]][5] or tx(m["sides"][k[sd]]) != tx(o["sides"][l[sd]]))):
+                if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF) or (l[sd] != 0xFFFF and (m["sides"][k[sd]][5] - sb != o["sides"][l[sd]][5] or tx(m["sides"][k[sd]])[i in ran:] != tx(o["sides"][l[sd]])[i in ran:])):
                     diff.append((M["map"], i, "side"))
             if l[3] and l[4]:
-                was = sorted(q for q, s in enumerate(o["sectors"]) if s[6] == l[4]); is_ = sorted(q - sb for q, s in enumerate(m["sectors"]) if s[6] == k[4])
+                was = sorted(q for q, s in enumerate(o["sectors"]) if s[6] == l[4]); is_ = sorted(q - sb for q, s in enumerate(m["sectors"]) if s[6] == k[4] and q not in gates)
                 if was == is_ and was: spec_ok += 1
+                elif was == is_: nowhere.append((M["map"], i, l[3], l[4]))      # it had no target in its own map either
                 else: spec_bad.append((M["map"], i, l[3], l[4], was, is_))
         for i, s in enumerate(o["sectors"]):
             k = m["sectors"][sb + i]
             nz = lambda q, z=0: [q[0] - z, q[1] - z, q[2].split(b"\0")[0].upper(), q[3].split(b"\0")[0].upper(), q[4], q[5]]
+            if str(i) in floors: s = (floors[str(i)],) + tuple(s[1:])
             if nz(k, up) != nz(s) or k[6] != (s[6] + base if s[6] else 0): diff.append((M["map"], "sector", i))
     T = {}
     for t in m["things"]: T[t] = T.get(t, 0) + 1
     for n, M in enumerate(info["maps"]):                    # things: same spot, turned with their map
-        for t in S[M["map"]]["things"]:
-            if n and t[3] in (1, 2, 3, 4, 11): continue
-            x, y = turned(t[:2], M["turn"]); u = (x + M["offset"][0], y + M["offset"][1], (t[2] + M["turn"]) % 360, t[3], t[4])
+        for i, t in enumerate(S[M["map"]]["things"]):
+            if n and t[3] in (1, 2, 3, 4, 11) or i in M.get("unplaced_things", []): continue
+            d = next((q["by"] for q in M.get("islands", []) if q["box"][0] <= t[0] <= q["box"][2] and q["box"][1] <= t[1] <= q["box"][3]), (0, 0))
+            x, y = turned((t[0] + d[0], t[1] + d[1]), M["turn"]); u = (x + M["offset"][0], y + M["offset"][1], (t[2] + M["turn"]) % 360, t[3], t[4])
             if not T.get(u): diff.append((M["map"], "thing", t[:4]))
             else: T[u] -= 1
     res["things_added"] = sorted(t[3] for t, c in T.items() for _ in range(c))
     cutmaps = {}
     for x in diff: cutmaps.setdefault(x[0], []).append(x[1:])
     res["authored_unchanged"] = {"differences": cutmaps}
-    res["tagged_specials"] = {"same_target": spec_ok, "changed": spec_bad}
+    res["tagged_specials"] = {"same_target": spec_ok, "changed": spec_bad, **({"without_target_in_the_source_map_too": nowhere} if nowhere else {})}
+    res["left_out_things"] = {M["map"]: len(M["unplaced_things"]) for M in info["maps"] if M.get("unplaced_things")}
     starts = [t for t in m["things"] if t[3] in (1, 2, 3, 4, 11)]
     first = info["maps"][0]["box"]
     res["starts"] = {"count_by_type": {k: sum(t[3] == k for t in starts) for k in (1, 2, 3, 4, 11)}, "all_in_first_map": all(first[0] <= t[0] <= first[2] and first[1] <= t[1] <= first[3] for t in starts)}
@@ -208,7 +229,7 @@ def check(path, src, samples=60000):
     users, stray, table = {}, [], {}
     for i, s in enumerate(m["sectors"]):
         if s[6]:
-            w = who(i, "sectors") or next(j["name"] for j in info["joins"] if j["sectors"][0] <= i < j["sectors"][1])
+            w = who(i, "sectors") or (gates[i]["map"] if i in gates else None) or next(j["name"] for j in info["joins"] if j["sectors"][0] <= i < j["sectors"][1])
             users.setdefault(s[6], set()).add(w); table.setdefault(w, [set(), set(), 0, 0])[0].add(s[6])
     for i, l in enumerate(m["lines"]):
         w = who(i, "lines")
@@ -216,8 +237,8 @@ def check(path, src, samples=60000):
             w = seam.get(l[4])
         if l[4]:
             users.setdefault(l[4], set()).add(w); table.setdefault(w, [set(), set(), 0, 0])[1].add(l[4]); table[w][2] += 1
-            if l[3] and not any(s[6] == l[4] for s in m["sectors"]): stray.append((i, l[3], l[4], "no room has this number"))
-        elif l[3] and l[3] not in TAGLESS: stray.append((i, l[3], 0, "needs a number and has none"))
+            if l[3] and not any(s[6] == l[4] for s in m["sectors"]) and not any(w == q[0] and i - next(M["lines"][0] for M in info["maps"] if M["map"] == w) == q[1] for q in nowhere): stray.append((i, l[3], l[4], "no room has this number"))
+        elif l[3] and l[3] not in TAGLESS and not (w and S[w]["lines"][i - next(M["lines"][0] for M in info["maps"] if M["map"] == w)][3:5] == l[3:5]): stray.append((i, l[3], 0, "needs a number and has none"))
         if l[3] in TELEPORT: table.setdefault(w, [set(), set(), 0, 0])[3] += 1
     shared = {t: sorted(map(str, w)) for t, w in users.items() if len(w) > 1}
     outside = [(M["map"], t) for M in info["maps"] for t in table.get(M["map"], [set(), set()])[0] | table.get(M["map"], [set(), set()])[1] if not M["tag_base"] < t < M["tag_base"] + M.get("tag_width", 1000)]
@@ -228,7 +249,9 @@ def check(path, src, samples=60000):
     aim = [(i, l[4]) for i, l in enumerate(m["lines"]) if l[3] in TELEPORT and l[4] not in pads.get(who(i, "lines"), [])]
     res["numbers"] = {"owners": {k: {"room_numbers": len(v[0]), "line_numbers": len(v[1]), "numbered_lines": v[2], "teleporter_lines": v[3], "landing_pads": len(pads.get(k, []))} for k, v in table.items()},
                       "distinct": len(users), "shared": shared, "outside_their_block": outside, "boss_number_666": 666 in users or 667 in users, "stray": stray, "teleporters_without_a_pad_in_their_map": aim}
-    res["ok"] = not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
+    wrong = [i for i, g in gates.items() if m["sectors"][i][6] != g["tag"] or not any(m["sectors"][q][6] == g["tag"] for M in info["maps"] if M["map"] == g["map"] for q in range(*M["sectors"])) or m["sectors"][i][0] != m["sectors"][i][1]]
+    res["tunnels"] = {"walls_cut": len(cuts), "gates": len(gates), "gates_wrong": wrong}
+    res["ok"] = not wrong and not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
     return res
 
 

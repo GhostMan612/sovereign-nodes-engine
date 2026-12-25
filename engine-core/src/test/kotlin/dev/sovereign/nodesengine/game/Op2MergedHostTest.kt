@@ -16,7 +16,9 @@ class Op2MergedHostTest {
             "E9M3",
             MergedOperationHost.definitionForFirstOrigin("E2M1")?.mapName)
         assertNull(MergedOperationHost.definitionForFirstOrigin("E1M8"))
-        assertNull(MergedOperationHost.definitionForFirstOrigin("E2M5"))
+        assertEquals(
+            "E9M4",
+            MergedOperationHost.definitionForFirstOrigin("E2M5")?.mapName)
         assertEquals(0, MergedOperationHost.op2a.entryChapterIndex)
         assertEquals(5, MergedOperationHost.op2a.entryMapIndex)
         assertEquals(1, MergedOperationHost.op2b.entryChapterIndex)

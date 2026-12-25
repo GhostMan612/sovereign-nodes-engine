@@ -224,7 +224,17 @@ class EngineHost(
         op1Tracker.reset()
         op1SnapshotVault.clear()
         mergedTracker = null
+        mergedSnapshotVault.clear()
+        mergedSnapshotEntered = emptyList()
     }
+
+    /** Merged-lump snapshot held across a secret detour beyond
+     *  Op1 (E9M4 across E2M9), with the origins entered at the
+     *  secret exit so return seeding/key-clear stays exact.
+     *  Take-once; cleared wherever the Op1 vault is. */
+    private val mergedSnapshotVault =
+        Op1MergedHost.SnapshotVault<Simulator.Snapshot>()
+    private var mergedSnapshotEntered: List<String> = emptyList()
 
     /** Validated OPSEAMS registration of the installed pack's
      *  merged lump, parsed once per pack install. Null = no
@@ -1406,6 +1416,18 @@ class EngineHost(
             Op1MergedHost.isMergedCluster(shell.activeClusterOrigins)) {
             op1SnapshotVault.store(simulator.snapshot())
         }
+        // Merged Op3 secret exit (E2M5 inside E9M4): same hold
+        // across the E2M9 detour; entered origins ride along.
+        val secretDef = MergedOperationHost.definitionForOrigins(
+            shell.activeClusterOrigins)
+        if (simulator.secretExit &&
+            secretDef?.secretExitOrigin != null &&
+            simulator.map.name.equals(
+                secretDef.mapName, ignoreCase = true)) {
+            mergedSnapshotVault.store(simulator.snapshot())
+            mergedSnapshotEntered =
+                mergedTracker?.enteredOrigins().orEmpty()
+        }
         val result = shell.onLevelComplete(simulator)
         // Repeated cluster-exit event: boundary already advanced
         // and tolled exactly once; leave seam/carryover untouched.
@@ -1482,7 +1504,21 @@ class EngineHost(
         } else {
             null
         }
-        val session = if (mergedMapReturn || mergedNextDef != null) {
+        // Secret return beyond Op1: boundary lands on the return
+        // origin (E2M9 exit -> E2M6) but the lump to re-enter
+        // is the merged E9M4. With the vault held its snapshot
+        // restores; without one (direct E2M9 start, intermission
+        // save) the lump enters fresh at the return landing,
+        // origins up to the return origin seeded entered.
+        val mergedReturnDef = if (mergedReturn == null &&
+            !mergedMapReturn && mergedNextDef == null) {
+            MergedOperationHost.definitionForReturnOrigin(cp.toMap)
+                ?.takeIf { mergedSpec(it) != null }
+        } else {
+            null
+        }
+        val session = if (mergedMapReturn || mergedNextDef != null ||
+            mergedReturnDef != null) {
             null
         } else {
             mergedReturn ?: preparedClusterFor(shell.position)
@@ -1500,6 +1536,7 @@ class EngineHost(
             when {
                 mergedMapReturn -> Op1MergedHost.MERGED_MAP_NAME
                 mergedNextDef != null -> mergedNextDef.mapName
+                mergedReturnDef != null -> mergedReturnDef.mapName
                 else -> cp.toMap
             },
             cp.seed.toInt(), shell.config, shell.position,
@@ -1524,6 +1561,15 @@ class EngineHost(
                 built.simulator, listOf("E1M1", "E1M2", "E1M3"))
             mergedNextDef != null -> bindMergedMap(
                 built.simulator, mergedNextDef)
+            mergedReturnDef != null -> bindMergedMap(
+                built.simulator, mergedReturnDef,
+                if (mergedSnapshotVault.hasSnapshot) {
+                    mergedSnapshotEntered
+                } else {
+                    mergedReturnDef.origins.take(
+                        mergedReturnDef.origins.indexOf(
+                            mergedReturnDef.returnOrigin) + 1)
+                })
             else -> false
         }
         if (bound) {
@@ -1567,6 +1613,47 @@ class EngineHost(
                 }
                 applyOp1MergedSector(built.simulator)
             }
+            if (mergedReturnDef != null) {
+                // Restore merged-lump state, then land at the
+                // return origin's start (E2M6: 592, 400 facing
+                // 90); key-clear fires through the sector
+                // tracker iff that origin was never entered.
+                val snap = mergedSnapshotVault.take()
+                val restored = snap != null &&
+                    built.simulator.restore(snap)
+                if (restored) {
+                    built.simulator.clearLevelComplete()
+                    built.simulator.applyCarryover(
+                        cp.carryover.health, cp.carryover.armor,
+                        cp.carryover.armorType, cp.carryover.backpack,
+                        cp.carryover.ammo, cp.carryover.weapons,
+                        cp.carryover.currentWeapon,
+                    )
+                } else if (snap != null) {
+                    status = "Merged return snapshot restore failed; " +
+                        "fresh lump at ${mergedReturnDef.returnOrigin}"
+                }
+                mergedSnapshotEntered = emptyList()
+                val landing = mergedReturnDef.returnLanding!!
+                built.simulator.xRaw = landing.first shl 16
+                built.simulator.yRaw = landing.second shl 16
+                built.simulator.momXRaw = 0
+                built.simulator.momYRaw = 0
+                built.simulator.momZRaw = 0
+                built.simulator.sectors.getOrNull(
+                    built.simulator.playerSector)?.let {
+                    built.simulator.zRaw = it.floorRaw
+                }
+                built.simulator.angle = Angles.fromDegrees(
+                    landing.third.toDouble())
+                applyOp1MergedSector(built.simulator)
+                if (snap == null || restored) {
+                    status = "Playing ${mergedReturnDef.mapName} " +
+                        "(merged " +
+                        mergedReturnDef.origins.joinToString("-") +
+                        ", secret return)"
+                }
+            }
             if (session != null) {
                 applySeamHostEvents(
                     built.simulator,
@@ -1590,6 +1677,8 @@ class EngineHost(
                 applyOp1MergedSector(built.simulator)
                 status = "Playing ${mergedNextDef.mapName} (merged " +
                     mergedNextDef.origins.joinToString("-") + ")"
+            } else if (mergedReturnDef != null) {
+                // Status set by the secret-return block above.
             } else {
                 status = "Playing ${Op1MergedHost.MERGED_MAP_NAME} " +
                     "(merged E1M1-E1M5, secret return)"

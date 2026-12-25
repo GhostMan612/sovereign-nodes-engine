@@ -9,7 +9,8 @@ Nothing from any WAD is in this folder. You bring your own DOOM.WAD.
 | Tool | It proves | It doesn't prove |
 |---|---|---|
 | `walk` | There is a way from the start to the exit that the engine lets a player walk, using the ordinary controls: keys, switches, doors, lifts, teleporters. In a joined map, that the way leads through every map | How hard the map is. **The test player can't be hurt**, and with `monsters` it clears whatever comes within 110 units of it. It also doesn't prove that a map is broken when it says NOT FINISHED: it may only have failed to find the way |
-| `switches` | In a joined map, every switch, door, lift and teleporter line does exactly what it did in its original map, and moves nothing in another map | Anything about a single map. It has nothing to compare one with, so it stops and says so |
+| `back` | In a joined map, the player can go back through every join, wait until every door that shuts has shut, and come forward again, twice, and still reach the exit | That the whole of the old map is open again. A map may shut a door of its own behind the player, or ask for a key that was cleared on entering the next map. It says so and how far back it got |
+| `switches` | In a joined map, every switch, door, lift and teleporter line does exactly what it did in its original map, and moves nothing in another map. A wall that a join put across a map's own corridor counts as that map's, and has to open with it | Anything about a single map. It has nothing to compare one with, so it stops and says so |
 | `saves` | A save made in each room of each join, or every so many tics, loads and then runs exactly like the game it was saved from, for 30 seconds of the same input | The app's own save files and menus. It uses the engine's save code only |
 | `shots` | Nothing by itself. It takes pictures from the running game for you to look at | |
 | `view` | Which walls of a join have pictures that break at a corner (`check`). It also lets you stand in a plan, look around and change a join | Anything about play. It has its own small renderer |
@@ -70,6 +71,7 @@ Build the map first, outside the repo, then walk it and check it:
 mkdir -p "$TEST_PLAYER_OUT"
 python3 -I "$SNE_ROOT/scripts/build_operation.py" "$SNE_ROOT/scripts/plans/op1.json" "$DOOM_WAD" "$TEST_PLAYER_OUT/op1.wad"
 bash test-player.sh walk     E9M1 "$TEST_PLAYER_OUT/op1.wad"
+bash test-player.sh back     E9M1 "$TEST_PLAYER_OUT/op1.wad"
 bash test-player.sh switches E9M1 "$TEST_PLAYER_OUT/op1.wad"
 bash test-player.sh saves    E9M1 "$TEST_PLAYER_OUT/op1.wad"
 bash test-player.sh shots    E9M1 "$TEST_PLAYER_OUT/op1.wad"
@@ -86,11 +88,14 @@ What they print at `910aa16`:
 | E9M2 (Operation 2, first map) | FINISHED, 16,679 tics | 115 the same, 0 not |
 | E9M3 (Operation 2, second map) | FINISHED, 35,636 tics | 204 the same, 0 not; 30 of 30 teleporter lines land right |
 
+Operation 3 is `op3a.json` with E9M4 and `op3b.json` with E9M5. E9M4 can't be finished until pickups ride on moving floors (E2M7's red key), and neither can E2M7 on its own.
+
 Tics change when the engine's movement changes. FINISHED and the zeros should not.
 
 ## Options
 
 - `walk`: `monsters` leaves them in. `classic` uses Classic mode. `keepkeys` keeps keys from map to map; without it they are cleared on entering each map of a joined map, as the app does. `verbose` writes more into the log. `maxtics=N` gives up after N tics.
+- `back`: `classic`, `keepkeys`, `verbose` and `maxtics=N`, as for `walk`.
 - `switches`: `classic`.
 - `saves`: `every=N` also saves every N tics along the way. A single map gets `every=350` by itself.
 - `shots`: with nothing named, three pictures for each join. `TIC=NAME` is what the player sees at that tic. `TIC:X,Y,ANGLE=NAME` puts the camera somewhere else.
@@ -100,7 +105,7 @@ Only a plain `walk`, without `monsters`, `classic` or `keepkeys`, records the ro
 
 ## Results
 
-Everything lands in `$TEST_PLAYER_OUT/MAP/`: `walk.txt` (every step it took, and why it stopped), `route.txt`, `switches.txt`, `saves.txt` and `shots/`. The compiled engine is in `$TEST_PLAYER_OUT/classes/`, one folder for each version of the sources. Delete it whenever you like.
+Everything lands in `$TEST_PLAYER_OUT/MAP/`: `walk.txt` (every step it took, and why it stopped), `route.txt`, `back.txt`, `switches.txt`, `saves.txt` and `shots/`. The compiled engine is in `$TEST_PLAYER_OUT/classes/`, one folder for each version of the sources. Delete it whenever you like.
 
 A tool ends with 0 when its check passed, 1 when it did not, and 2 when something was missing.
 
@@ -129,7 +134,7 @@ The tools are compiled together with the engine's sources, so a renamed class sh
 |---|---|
 | `test-player.sh` | the one command, its settings and its checks |
 | `src/Bot.kt` | the player: plans on an 8-unit grid with the player's own size and step height, then steers with ordinary controls |
-| `src/Walk.kt`, `Switches.kt`, `Saves.kt`, `Shots.kt` | the four tools |
+| `src/Walk.kt`, `Back.kt`, `Switches.kt`, `Saves.kt`, `Shots.kt` | the five tools |
 | `src/Common.kt`, `Main.kt` | loading, the facts lump of joined maps, routes, options |
 | `viewer/mapcam.py` | the map viewer and join editor |
 

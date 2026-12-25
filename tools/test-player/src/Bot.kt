@@ -185,7 +185,7 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     fun reach(x: Double, y: Double): Int? = cost[k(snap(x), snap(y))]
     fun goals(): List<Goal> {
         val out = ArrayList<Goal>(); val lv = live
-        for (t in sim.things) if (t.alive && t.definition?.pickupKey != null) for (d in arrayOf(0 to 0, 8 to 0, 0 to 8, -8 to 0, 0 to -8, 16 to 0, 0 to 16, -16 to 0, 0 to -16, 32 to 0, 0 to 32, -32 to 0, 0 to -32, 40 to 0, 0 to 40, -40 to 0, 0 to -40)) { val x = snap(t.xRaw / 65536.0) + d.first; val y = snap(t.yRaw / 65536.0) + d.second; val c = cost[k(x, y)]; if (c != null) { out.add(Goal("key", t.id, x, y, c)); break } }
+        for (t in sim.things) if (t.alive && t.definition?.pickupKey != null) for (d in arrayOf(0 to 0, 8 to 0, 0 to 8, -8 to 0, 0 to -8, 16 to 0, 0 to 16, -16 to 0, 0 to -16, 32 to 0, 0 to 32, -32 to 0, 0 to -32, 40 to 0, 0 to 40, -40 to 0, 0 to -40, 8 to 8, -8 to 8, 8 to -8, -8 to -8)) { val x = snap(t.xRaw / 65536.0) + d.first; val y = snap(t.yRaw / 65536.0) + d.second; val c = cost[k(x, y)]; if (c != null) { out.add(Goal("key", t.id, x, y, c)); break } }
         for ((i, l) in L.withIndex()) {
             val d = def(lv[i]) ?: continue; if (i in avoid) continue
             val n = tried[i] ?: 0; if (n >= (if (isJump(i)) 14 else 3) || i in fired) continue

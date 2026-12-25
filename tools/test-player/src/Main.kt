@@ -15,7 +15,7 @@ class Ask(val map: String, val wads: List<String>, val out: File, private val op
     val shots get() = options.filter { it.first().isDigit() }
 }
 
-/** walk|switches|saves|shots MAP --out DIR --wad FILE [--wad FILE ...] [options]. Called by test-player.sh. */
+/** walk|back|switches|saves|shots MAP --out DIR --wad FILE [--wad FILE ...] [options]. Called by test-player.sh. */
 fun main(args: Array<String>) {
     val wads = ArrayList<String>(); val rest = ArrayList<String>(); var out: String? = null; var i = 0
     while (i < args.size) when (args[i]) {
@@ -24,13 +24,14 @@ fun main(args: Array<String>) {
         else -> rest += args[i++]
     }
     val good = try {
-        if (rest.size < 2 || out == null || wads.isEmpty()) throw Stop("usage: walk|switches|saves|shots MAP --out DIR --wad FILE [options]")
+        if (rest.size < 2 || out == null || wads.isEmpty()) throw Stop("usage: walk|back|switches|saves|shots MAP --out DIR --wad FILE [options]")
         val map = rest[1].uppercase()
         if (!Regex("[A-Z0-9_]{1,8}").matches(map)) throw Stop("map name \"$map\" is not a plain map name")
         val dir = File(out, map).also { it.mkdirs() }
         fun ask(vararg allowed: String) = Ask(map, wads, dir, rest.drop(2), allowed.toSet())
         when (rest[0]) {
             "walk" -> walk(ask("monsters", "classic", "keepkeys", "verbose", "maxtics"))
+            "back" -> back(ask("classic", "keepkeys", "verbose", "maxtics"))
             "switches" -> switches(ask("classic"))
             "saves" -> saves(ask("every"))
             "shots" -> shots(ask("SHOT"))

@@ -174,3 +174,7 @@ round 7; documentation and black-box demo evidence only.
 | Operation 2 specials, own choice: a 16/76 door that comes down on the player opens and stays open | Assumed, not documented: what such a door does when something is in its way |
 
 No GPL Doom/Boom/MBF source was consulted for Operation 2.
+
+| Operation 3: keys, ammo and other pickups go up and down with the floor they lie on | DoomWiki / Doom Wiki walkthrough prose for E2M7 ("push it, and the pillar will lower to reveal the red key. Take it"). Black-box walk of E2M7: with the item left at its old height the key can't be reached and the map can't be finished. By the floor under the item's middle, own choice. No code listings used |
+
+No GPL Doom/Boom/MBF source was consulted for Operation 3.

@@ -3,6 +3,7 @@
 #
 #   test-player.sh build
 #   test-player.sh walk     MAP [WAD ...] [monsters] [classic] [keepkeys] [verbose] [maxtics=N]
+#   test-player.sh back     MAP WAD [WAD ...] [classic] [keepkeys] [verbose] [maxtics=N]
 #   test-player.sh switches MAP WAD [WAD ...] [classic]
 #   test-player.sh saves    MAP [WAD ...] [every=N]
 #   test-player.sh shots    MAP [WAD ...] [TIC=NAME] [TIC:X,Y,ANGLE=NAME]
@@ -125,7 +126,7 @@ build() {
   mv "$work" "$CLASSES"
 }
 
-check() {     # walk, switches, saves and shots: MAP, then WADs and options in any order
+check() {     # walk, back, switches, saves and shots: MAP, then WADs and options in any order
   local command=$1 map=${2:-}; shift; [ $# -gt 0 ] && shift
   [ -n "$map" ] || stop "name a map, for example: test-player.sh $command E1M1"
   need_wad; local args=(--wad "$DOOM_WAD") a
@@ -155,7 +156,7 @@ view() {
 
 case "${1:-}" in
   build) build; echo "test-player: ready ($CLASSES)";;
-  walk|switches|saves|shots) check "$@";;
+  walk|back|switches|saves|shots) check "$@";;
   view) shift; view "$@";;
-  *) sed -n '2,20p' "$HERE/test-player.sh" | sed 's/^# \{0,1\}//'; exit 2;;
+  *) sed -n '2,21p' "$HERE/test-player.sh" | sed 's/^# \{0,1\}//'; exit 2;;
 esac

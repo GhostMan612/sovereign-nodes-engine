@@ -16,7 +16,7 @@ fun switches(ask: Ask): Boolean {
     val joined = Common.noMonsters(Common.map(w, ask.map))
     class Count { var lines = 0; var numbered = 0; var teleporters = 0; var landed = 0 }
     val counts = LinkedHashMap<String, Count>(); val kinds = LinkedHashMap<String, Int>(); val faults = ArrayList<String>(); val changed = ArrayList<String>()
-    var same = 0; var moved = 0
+    var same = 0; var moved = 0; var gateUses = 0; var gatesOpened = 0
 
     for (origin in facts.maps) {
         val own = Common.noMonsters(Common.map(w, origin.name)); val count = counts.getOrPut(origin.name) { Count() }
@@ -33,16 +33,20 @@ fun switches(ask: Ask): Boolean {
                 continue
             }
             Common.activate(a, i, def); Common.activate(b, j, def)
-            val ta = trace(a, 0, origin.sector1 - origin.sector0, 260, 0); val tb = trace(b, origin.sector0, origin.sector1 - origin.sector0, 260, origin.raise)
-            val outside = tb.moved.filter { it !in origin.sector0 until origin.sector1 }
-            val place = def.kind != SpecialKind.TELEPORT || origin.moved(a.xRaw, a.yRaw) == (b.xRaw to b.yRaw) &&
+            val ta = trace(a, 0, origin.sector1 - origin.sector0, 260, 0, origin.reshaped); val tb = trace(b, origin.sector0, origin.sector1 - origin.sector0, 260, origin.raise, origin.reshaped)
+            val inside = tb.moved.map { it - origin.sector0 }.filter { it in origin.reshaped }.toSet() == ta.moved.filter { it in origin.reshaped }.toSet()
+            // a gate in a join is part of the map whose number it carries
+            val gates = facts.joins.flatMap { it.gates }.filter { it.map == origin.name && it.tag == now.tag && now.tag != 0 }.map { it.sector }.toSet()
+            val outside = tb.moved.filter { it !in origin.sector0 until origin.sector1 && it !in gates }
+            if (gates.isNotEmpty() && ta.moved.isNotEmpty()) { gateUses++; if (tb.moved.containsAll(gates)) gatesOpened++ }
+            val place = def.kind != SpecialKind.TELEPORT || origin.moved(a.xRaw, a.yRaw, a.playerSector) == (b.xRaw to b.yRaw) &&
                 a.zUnits.toInt() + origin.raise == b.zUnits.toInt() && Math.floorMod(a.angleDegrees.toInt() + origin.turn - b.angleDegrees.toInt(), 360) == 0
             val end = a.levelComplete == b.levelComplete && a.secretExit == b.secretExit
             kinds[def.kind.name] = (kinds[def.kind.name] ?: 0) + 1
             count.lines++; if (line.tag != 0) count.numbered++
             if (def.kind == SpecialKind.TELEPORT) { count.teleporters++; if (place && facts.mapOf(b.playerSector) == origin) count.landed++ }
             if (ta.moved.isNotEmpty()) moved++
-            if (ta.heights == tb.heights && outside.isEmpty() && place && end) same++
+            if (ta.heights == tb.heights && inside && outside.isEmpty() && place && end) same++
             else faults += "${origin.name} line $i special ${line.special} tag ${line.tag}: moves ${ta.moved} there and ${tb.moved.map { it - origin.sector0 }} here, " +
                 "outside its map $outside, lands right $place, ends the level alike $end"
         }
@@ -62,11 +66,12 @@ fun switches(ask: Ask): Boolean {
         }
     }
 
-    val landed = counts.values.all { it.landed == it.teleporters }; val good = faults.isEmpty() && leaks.isEmpty() && landed
+    val landed = counts.values.all { it.landed == it.teleporters }; val good = faults.isEmpty() && leaks.isEmpty() && landed && gateUses == gatesOpened
     File(ask.out, if (classic) "switches-classic.txt" else "switches.txt").printWriter().use { log ->
         fun both(s: String) { log.println(s); println(s) }
         both("switches: $same lines do the same in the joined map, ${faults.size} do not; $moved of them move a floor or ceiling")
         both("joins: $ownRight uses of their own lines stay inside, ${leaks.size} do not")
+        if (gateUses > 0) both("gates: $gatesOpened of $gateUses switches that open a wall which reaches into a join open that part of it too")
         for ((n, c) in counts) both("  $n: ${c.lines} working lines, ${c.numbered} with a number, ${c.teleporters} teleporter lines, ${c.landed} of them land right")
         log.println("  by kind: $kinds"); changed.forEach { log.println("  changed: $it") }
         (faults + leaks).forEach { both("  FAULT $it") }
@@ -76,15 +81,15 @@ fun switches(ask: Ask): Boolean {
 
 private class Trace(val heights: List<Long>, val moved: Set<Int>)
 
-/** Runs the game on and notes the heights of [n] sectors from [from], less [raise], and every sector that moved anywhere. */
-private fun trace(s: Simulator, from: Int, n: Int, tics: Int, raise: Int): Trace {
+/** Runs the game on and notes the heights of [n] sectors from [from], less [raise] and without [skip], and every sector that moved anywhere. */
+private fun trace(s: Simulator, from: Int, n: Int, tics: Int, raise: Int, skip: Set<Int> = emptySet()): Trace {
     val floors = IntArray(s.sectors.size) { s.sectors[it].floorRaw }; val ceilings = IntArray(s.sectors.size) { s.sectors[it].ceilRaw }
     val heights = ArrayList<Long>(); val moved = HashSet<Int>()
     for (t in 0 until tics) {
         Rules.protect(s); s.tick(TicCmd.EMPTY)
         if (t % 5 == 0 || t == tics - 1) {
             var h = 7L
-            for (i in from until from + n) h = h * 31 + (s.sectors[i].floorRaw - (raise shl 16)) * 7L + (s.sectors[i].ceilRaw - (raise shl 16))
+            for (i in from until from + n) if (i - from !in skip) h = h * 31 + (s.sectors[i].floorRaw - (raise shl 16)) * 7L + (s.sectors[i].ceilRaw - (raise shl 16))
             heights += h
         }
         if (t % 20 == 10 || t == tics - 1) for (i in s.sectors.indices) if (s.sectors[i].floorRaw != floors[i] || s.sectors[i].ceilRaw != ceilings[i]) moved += i

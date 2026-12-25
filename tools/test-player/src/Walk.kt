@@ -14,8 +14,8 @@ fun walk(ask: Ask): Boolean {
     val logFile = File(ask.out, "$kind.txt")
     val ok = logFile.printWriter().use { log ->
         fun both(s: String) { log.println(s); println(s) }
-        // the switches that open the way into the next map come first; secret exits are left alone
-        val onward = map.linedefs.indices.filter { map.linedefs[it].special == 115 && map.linedefs[it].tag in facts?.joinTags.orEmpty() }.toSet()
+        // the lines that open the way into the next map come first; secret exits are left alone
+        val onward = facts?.joins.orEmpty().flatMap { it.exitLines }.toSet()
         val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }.toSet()
         // the line on the far side of a join only holds the door open for the way back; it is not a way forward
         val wayBack = facts?.joins.orEmpty().map { it.entryLine }.toSet()

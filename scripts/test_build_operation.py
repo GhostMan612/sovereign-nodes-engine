@@ -24,9 +24,11 @@ FLATS = ["TFLOOR", "TCEIL", "TLAMP"]
 p8 = lambda s: s.encode().ljust(8, b"\0")
 
 
-def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, room_tag=0, extra_exit=0):
+def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, room_tag=0, extra_exit=0, island=False, more=()):
     """Two rooms, 0..256 and 256..512, with a 64-wide switch wall in the east
-    wall (line 3) and a 64-wide plain wall in the west wall (line 7)."""
+    wall (line 3) and a 64-wide plain wall in the west wall (line 7). With
+    `island` a third room stands apart to the south, 0..128 and -384..-256,
+    with a landing pad in it. `more` things come last."""
     v = [(0, 0), (0, 96), (0, 160), (0, 256), (256, 256), (512, 256), (512, 160), (512, 96), (512, 0), (256, 0)]
     lines, sides, segs = [], [], [[], []]
     for i in range(10):
@@ -41,16 +43,24 @@ def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, r
     segs[1].append((9, 4, bo.bam(0, 1), 10, 0, 0))
     segs[0].append((4, 9, bo.bam(0, -1), 10, 1, 0))
     things = [(64, 64, 0, 1, 7), (96, 64, 0, 11, 7)] if start else []
-    things.append((400, 128, 0, 2015, 7))
-    flat = segs[0] + segs[1]
+    things.append((400, 128, 0, 2015, 7)); things += more
+    flat = segs[0] + segs[1]; leaves = [(len(segs[0]), 0), (len(segs[1]), len(segs[0]))]
+    nodes = struct.pack("<12hHH", 256, 0, 0, 256, 256, 0, 256, 512, 256, 0, 0, 256, 0x8001, 0x8000); tags = [0, room_tag]
+    if island:
+        n = len(v); v += [(0, -384), (0, -256), (128, -256), (128, -384)]; leaves.append((4, len(flat))); tags.append(0)
+        for i in range(4):
+            a, b = n + i, n + (i + 1) % 4
+            sides.append(struct.pack("<hh8s8s8sH", 0, 0, p8("-"), p8("-"), p8("TWALL"), 2)); lines.append(struct.pack("<7H", a, b, 1, 0, 0, len(sides) - 1, 0xFFFF))
+            flat.append((a, b, bo.bam(v[b][0] - v[a][0], v[b][1] - v[a][1]), len(lines) - 1, 0, 0))
+        nodes += struct.pack("<12hHH", 0, -128, 256, 0, -256, -384, 0, 128, 256, 0, 0, 512, 0x8002, 0)      # south of -128 lies the third room
+        things.append((64, -320, 0, 14, 7))
     pk = lambda f, rows: b"".join(struct.pack(f, *r) for r in rows)
     return [
         ("THINGS", pk("<hhHHH", things)), ("LINEDEFS", b"".join(lines)), ("SIDEDEFS", b"".join(sides)),
         ("VERTEXES", pk("<hh", v)), ("SEGS", pk("<6H", flat)),
-        ("SSECTORS", pk("<HH", [(len(segs[0]), 0), (len(segs[1]), len(segs[0]))])),
-        ("NODES", struct.pack("<12hHH", 256, 0, 0, 256, 256, 0, 256, 512, 256, 0, 0, 256, 0x8001, 0x8000)),
-        ("SECTORS", b"".join(struct.pack("<hh8s8shHH", floor, floor + 128, p8("TFLOOR"), p8("TCEIL"), 160, 0, t) for t in (0, room_tag))),
-        ("REJECT", b"\0"), ("BLOCKMAP", b""),
+        ("SSECTORS", pk("<HH", leaves)), ("NODES", nodes),
+        ("SECTORS", b"".join(struct.pack("<hh8s8shHH", floor, floor + 128, p8("TFLOOR"), p8("TCEIL"), 160, 0, t) for t in tags)),
+        ("REJECT", bytes(2 if island else 1)), ("BLOCKMAP", b""),
     ]
 
 
@@ -263,6 +273,94 @@ class BuildTest(unittest.TestCase):
         _, _, l = self.run_build(p, self.source((0, 40), inner_special=8, inner_tag=7, room_tag=7))
         self.assertEqual([lines_of(l)[i][3] for i in (10, 21)], [8, 12608])
 
+    # ---- ways into a map whose start lies deep inside it, and rooms that go somewhere else
+    def tunnel_plan(self, tag=7):
+        """from E1M1 underneath E1M2, up through its first room from wall to wall, and in by its north wall"""
+        p = plan((0, 0)); through = {"map": "E1M2", "sector": 0}; gate = {"tag": tag, "face": "TWALL"}
+        p["joins"][0].update(to={"map": "E1M2", "line": 4}, rooms=[
+            {"id": "outer", "door": "outer", "rect": [512, 96, 528, 160], "floor": 0},
+            {"id": "bend", "poly": [[528, -192], [528, 192], [656, 192], [656, -64], [1152, -64], [1152, -192]], "floor": 0, "ceiling": 96},
+            {"id": "mouth", "rect": [1088, -64, 1152, 0], "floor": 0, "ceiling": 72},
+            {"id": "tunnel", "through": through, "rect": [1088, 0, 1152, 256]},
+            {"id": "gate-w", "through": through, "gate": gate, "rect": [1072, 0, 1088, 256]},
+            {"id": "gate-e", "through": through, "gate": gate, "rect": [1152, 0, 1168, 256]},
+            {"id": "out", "rect": [1088, 256, 1152, 272], "floor": 0, "ceiling": 72},
+            {"id": "hall", "rect": [1088, 272, 1536, 400], "floor": 0, "ceiling": 96},
+            {"id": "entry", "door": "entry", "rect": [1280, 256, 1536, 272], "floor": 0}],
+            trips=[{"from": [528, 0], "to": [656, 0], "special": 106, "tag": "outer"}, {"from": [1200, 272], "to": [1200, 400], "special": 106, "tag": "entry"}],
+            route=[[512, 128], [592, 128], [592, -128], [1120, -128], [1120, 330], [1400, 330], [1400, 256]])
+        return p
+
+    def test_tunnel_through_a_maps_own_room(self):
+        src = self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7)
+        _, r, l = self.run_build(self.tunnel_plan(), src)
+        info = json.loads(l["OPSEAMS"])["joins"][0]; rooms = rooms_of(l)
+        self.assertEqual([(g["map"], g["tag"]) for g in info["gates"]], [("E1M2", 1007)] * 2)
+        for g in info["gates"]:
+            self.assertEqual(rooms[g["sector"]][:2] + rooms[g["sector"]][6:], (0, 0, 1007))    # shut, and it answers to E1M2's own number
+        self.assertEqual(rooms[info["rooms"]["tunnel"]][:2], (0, 128))                         # as high as the room it goes through
+        self.assertEqual(sorted(c["line"] for c in info["cuts"]), [11 + 3, 11 + 9])
+        self.assertEqual([len(c["pieces"]) for c in info["cuts"]], [1, 1])                     # what is left of each wall, on both sides of it
+
+    def test_a_gate_with_another_maps_number_is_caught(self):
+        src_bytes = self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7)
+        lumps = dict(bo.build(self.tunnel_plan(), bo.Wad(src_bytes))[0]); g = json.loads(lumps["OPSEAMS"])["joins"][0]["gates"][0]["sector"]
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); src, out = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(src, "wb") as f: f.write(src_bytes)
+        for number, good in ((1007, True), (7, False)):
+            b = lumps["SECTORS"]; lumps["SECTORS"] = b[:26 * g + 24] + struct.pack("<H", number) + b[26 * g + 26:]
+            bo.write_wad(out, list(lumps.items())); self.assertEqual(vo.check(out, src, 4000)["ok"], good, number)
+
+    def test_bad_tunnels_are_refused(self):
+        src = self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7)
+        self.refused(self.tunnel_plan(tag=9), src, "has the number 9")
+        for r, change, words in (("tunnel", {"rect": [1088, 0, 1152, 200]}, "cannot get from the exit"), ("gate-w", {"through": None}, "a gate needs `through`")):
+            p = self.tunnel_plan(); room = next(q for q in p["joins"][0]["rooms"] if q["id"] == r); room.update(change)
+            self.refused(p, src, words)
+
+    def test_a_tunnel_without_gates_is_open_to_the_corridor(self):
+        p = self.tunnel_plan(); p["joins"][0]["rooms"] = [r for r in p["joins"][0]["rooms"] if not r["id"].startswith("gate")]
+        _, _, l = self.run_build(p, self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7))
+        self.assertEqual(json.loads(l["OPSEAMS"])["joins"][0]["gates"], [])
+
+    def test_a_room_on_its_own_moves_with_its_things(self):
+        """a room that only a teleporter reaches can stand somewhere else than its map"""
+        p = plan((0, 40)); p["maps"][0]["islands"] = [{"sectors": [2], "by": [-128, -256]}]
+        src = wad_bytes([("E1M1", room_map(0, island=True)), ("E1M2", room_map(40))])
+        _, _, l = self.run_build(p, src)
+        v = list(struct.iter_unpack("<hh", l["VERTEXES"]))
+        self.assertEqual(sorted(v[lines_of(l)[i][0]] for i in range(11, 15)), [(-128, -640), (-128, -512), (0, -640), (0, -512)])
+        self.assertIn((-64, -576, 0, 14, 7), list(struct.iter_unpack("<hhHHH", l["THINGS"])))
+        self.assertEqual(json.loads(l["OPSEAMS"])["maps"][0]["islands"][0]["sectors"], [2])
+        p["maps"][0]["islands"] = [{"sectors": [1], "by": [-128, -256]}]
+        self.refused(p, src, "joins the rooms to move to another room")
+        p["maps"][0]["islands"] = [{"sectors": [2], "by": [-100, 0]}]
+        self.refused(p, src, "multiples of 64")
+
+    def test_every_line_of_an_exit_pad_opens_the_way(self):
+        p = plan((0, 0)); p["joins"][0]["from"].update(also=[4], special=106)
+        src = wad_bytes([("E1M1", room_map(0, extra_exit=52)), ("E1M2", room_map(0))])
+        _, _, l = self.run_build(p, src)
+        self.assertEqual([lines_of(l)[i][3:5] for i in (4, 6)], [(106, 30000)] * 2)
+        self.assertEqual(json.loads(l["OPSEAMS"])["joins"][0]["also_switch_lines"], [4])
+        p["joins"][0]["from"]["also"] = [5]; p["exits_kept"].append({"map": "E1M1", "line": 4})
+        self.refused(p, src, "line 5 is no exit")
+
+    def test_things_for_no_skill_level_can_stay_behind(self):
+        src = wad_bytes([("E1M1", room_map(0, more=[(32, 200, 0, 62, 0), (32, 230, 0, 62, 4)])), ("E1M2", room_map(40))])
+        for leave, left in ((False, 2), (True, 1)):
+            _, _, l = self.run_build(plan(leave_out_unplaced=leave), src)
+            self.assertEqual(sum(t[3] == 62 for t in struct.iter_unpack("<hhHHH", l["THINGS"])), left)
+            self.assertEqual(json.loads(l["OPSEAMS"])["maps"][0].get("unplaced_things"), [3] if leave else None)
+
+    def test_a_ledge_becomes_a_step(self):
+        p = plan(); p["maps"][0]["scenery"] = {"sectors": [0], "floors": {"0": -16}, "unblock": [10], "run_on": [[0, 1, 2]]}
+        _, _, l = self.run_build(p, self.source())
+        s = list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"]))
+        self.assertEqual(rooms_of(l)[0][0], -16); self.assertEqual([s[lines_of(l)[i][5]][0] for i in (0, 1, 2)], [0, 96, 160])
+        p["maps"][0]["scenery"]["floors"] = {"1": 8}
+        self.refused(p, self.source(), "room 1 is not in the list of scenery")
+
     # ---- numbers
     def test_same_number_in_two_maps_stays_apart(self):
         _, r, l = self.run_build(plan(), self.source((0, 40), inner_special=88, inner_tag=7, room_tag=7))
@@ -314,6 +412,31 @@ class BuildTest(unittest.TestCase):
         rooms = rooms_of(l); s = list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"]))
         got = {(rooms[s[f][5]][1] + s[f][1]) % 128 for _, _, _, _, _, f, k in lines_of(l)[2 * 11:] if k == 0xFFFF and bo.nm(s[f][4]) == "TWALL"}
         self.assertEqual(got, {40})                         # ceiling + offset is the same everywhere, counted in whole pictures
+
+    def test_lined_up_joins_have_no_breaks(self):
+        """with line_up the picture runs on over doorways, under them and across steps too"""
+        def breaks(l):
+            v = list(struct.iter_unpack("<hh", l["VERTEXES"])); s = list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"])); R = rooms_of(l); F = []
+            for a, b, fl, _, _, f, k in lines_of(l)[2 * 11:]:
+                for p, q, me, ot in ((a, b, f, k), (b, a, k, f)):
+                    if me == 0xFFFF: continue
+                    x, y, up, low, mid, r = s[me]; lo, hi = R[r][:2]
+                    if ot == 0xFFFF:
+                        parts = [(mid, lo, hi, hi)]
+                    else:
+                        flo, fhi = R[s[ot][5]][:2]
+                        parts = [(up, fhi, hi, hi if fl & 8 else fhi + 128)] * (fhi < hi) + [(low, lo, flo, hi if fl & 16 else flo)] * (flo > lo)
+                    F += [(v[p], v[q], x, (top + y) % 128, z0, z1) for t, z0, z1, top in parts if bo.nm(t) == "TWALL"]
+            n = lambda f: abs(f[0][0] - f[1][0]) + abs(f[0][1] - f[1][1])
+            pairs = [(f, g) for f in F for g in F if f[1] == g[0] and f[0] != g[1] and min(f[5], g[5]) > max(f[4], g[4])]
+            return len(pairs), sum((f[2] + n(f) - g[2]) % 64 != 0 or f[3] != g[3] for f, g in pairs)
+        found = []
+        for line_up in (False, True):
+            p = plan((0, 40)); p["styles"]["default"].update(base=0, door_face="TWALL"); p["joins"][0].update(line_up=line_up)
+            rooms = {r["id"]: r for r in p["joins"][0]["rooms"]}; rooms["lamp"]["wall"] = "TSWITCH"
+            rooms["inner"]["rect"][2] = rooms["landing"]["rect"][0] = 688       # once round landing, steps and hall is now a whole number of pictures
+            _, _, l = self.run_build(p, self.source((0, 40))); found.append(breaks(l))
+        self.assertGreater(found[0][1], 0); self.assertEqual(found[1][1], 0); self.assertGreater(found[1][0], 20)
 
     def test_a_face_sets_its_own_start(self):
         p = plan((0, 0)); j = p["joins"][0]

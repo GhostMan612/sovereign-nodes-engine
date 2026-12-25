@@ -2515,7 +2515,10 @@ class Simulator(
                     blaze = mover.speedRaw >= (4 shl 16))
                 continue
             }
-            if (mover.ceiling) state.ceilRaw = next else state.floorRaw = next
+            if (mover.ceiling) state.ceilRaw = next else {
+                state.floorRaw = next
+                carryItems(mover.sector, current, next)
+            }
             // Boom/vanilla crusher damage (basic): occupants under a
             // crushing ceiling take periodic damage.
             if (mover.crush && mover.ceiling && tic % 4 == 0 &&
@@ -2528,6 +2531,19 @@ class Simulator(
                     ) damageThing(thing, 10, -1)
                 }
             }
+        }
+    }
+
+    /** Keys, ammo and other pickups that lie on a moving floor go up
+     *  and down with it. Without this a key on a pedestal stays in the
+     *  air when the pedestal sinks (E2M7's red key) and is out of
+     *  reach. By the floor under the item's middle, as at level start. */
+    private fun carryItems(sector: Int, fromRaw: Int, toRaw: Int) {
+        for (thing in things) {
+            if (thing.zRaw != fromRaw || thing.phase == ThingPhase.REMOVED) continue
+            val kind = thing.definition?.pickupKind ?: continue
+            if (kind == PickupKind.NONE) continue
+            if (sectorIndexAt(thing.xRaw, thing.yRaw) == sector) thing.zRaw = toRaw
         }
     }
 

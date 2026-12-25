@@ -20,13 +20,14 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * Four behaviours that E1M6, E2M1, E2M2 and E2M4 depend on, shown on
- * a made-up row of rooms: 128 units each, west to east, the player in
- * the first one facing east. No map data from any game is used.
+ * Behaviours that E1M6, E2M1, E2M2 and E2M4 depend on, and from
+ * Operation 3 on E2M7, shown on a made-up row of rooms: 128 units
+ * each, west to east, the player in the first one facing east. No map
+ * data from any game is used.
  */
 class Operation2SpecialsTest {
     private class Room(
-        val tag: Int = 0, val ceil: Int = 128, val flat: String = "FLOOR1",
+        val tag: Int = 0, val ceil: Int = 128, val flat: String = "FLOOR1", val floor: Int = 0,
         /** Special and tag of the line on this room's west edge. */
         val line: Int = 0, val lineTag: Int = 0,
         /** False: the line's front side looks east instead of west. */
@@ -69,7 +70,7 @@ class Operation2SpecialsTest {
             if (i == n - 1) Node.SUBSECTOR_FLAG or i else nodes.size - 1,
             Node.SUBSECTOR_FLAG or (i - 1))
         return MapData("E1M1", listOf(Thing(64, 0, 0, 1, 7)) + things, lines, sides, vertexes,
-            segs, leaves, nodes, rooms.map { Sector(0, it.ceil, it.flat, "CEIL1", 160, 0, it.tag) },
+            segs, leaves, nodes, rooms.map { Sector(it.floor, it.ceil, it.flat, "CEIL1", 160, 0, it.tag) },
             0, null)
     }
 
@@ -160,5 +161,41 @@ class Operation2SpecialsTest {
         s.walkTo(140)
         s.wait(300)
         assertEquals(listOf(0, 8, 16, 24, 32, 0), (0..5).map { s.floor(it) })
+    }
+
+    private fun Simulator.key(type: Int) = things.first { it.type == type }
+
+    @Test
+    fun `a key on a pedestal comes down with it and can be picked up`() {
+        val red = 13
+        val s = sim(row(listOf(Room(), Room(line = 38, lineTag = 5), Room(), Room(tag = 5, floor = 96), Room()),
+            listOf(Thing(448, 0, 0, red, 7), Thing(320, 40, 0, red, 7))))
+        assertEquals(96, s.key(red).zRaw shr 16, "it starts on the pedestal")
+        s.walkTo(150)
+        s.wait(60)
+        val floor = s.floor(3)
+        assertTrue(floor in 1..95, "on its way down, at $floor")
+        assertEquals(floor, s.key(red).zRaw shr 16, "the key is on the floor all the way")
+        assertEquals(0, s.things.last { it.type == red }.zRaw, "the key in the next room stays where it is")
+        s.wait(300)
+        assertEquals(0, s.floor(3))
+        assertTrue(s.keysHeld.isEmpty())
+        s.walkTo(440)
+        s.wait(5)
+        assertTrue(s.keysHeld.isNotEmpty(), "and the player can take it")
+    }
+
+    @Test
+    fun `a pickup on a lift goes up and down with it`() {
+        val clip = 2007
+        val s = sim(row(listOf(Room(), Room(line = 88, lineTag = 5), Room(), Room(tag = 5, floor = 96), Room()),
+            listOf(Thing(448, 0, 0, clip, 7))))
+        s.walkTo(150)
+        s.wait(60)
+        assertEquals(0, s.floor(3), "the lift is down")
+        assertEquals(0, s.key(clip).zRaw)
+        s.wait(300)
+        assertEquals(96, s.floor(3), "and up again")
+        assertEquals(96, s.key(clip).zRaw shr 16)
     }
 }
