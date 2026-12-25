@@ -61,6 +61,11 @@ object MergedOperationHost {
         val returnFromLine: Int? = null,
         /** Return landing inside the lump: (x, y, angle). */
         val returnLanding: Triple<Int, Int, Int>? = null,
+        /** Total linedefs in the registered build: the upper
+         *  bound every facts line index must stay under. A
+         *  rebuilt lump with a different count is a different
+         *  build and fails closed until this is updated. */
+        val totalLines: Int,
     ) {
         /** First (usually only) live normal-exit linedef. */
         val normalExitLine: Int get() = normalExitLines.first()
@@ -92,6 +97,7 @@ object MergedOperationHost {
         entryMapIndex = 5,
         normalExitOrigin = "E1M7",
         normalExitLines = listOf(2162),
+        totalLines = 2345,
     )
 
     val op2b = Definition(
@@ -114,6 +120,7 @@ object MergedOperationHost {
         entryMapIndex = 0,
         normalExitOrigin = "E2M4",
         normalExitLines = listOf(3886),
+        totalLines = 4101,
     )
 
     val op3a = Definition(
@@ -141,6 +148,7 @@ object MergedOperationHost {
         returnOrigin = "E2M6",
         returnFromLine = 144,
         returnLanding = Triple(592, 400, 90),
+        totalLines = 4324,
     )
 
     val op3b = Definition(
@@ -160,6 +168,7 @@ object MergedOperationHost {
         normalExitOrigin = "E3M2",
         // The four sides of E3M2's walk-over exit pad.
         normalExitLines = listOf(641, 642, 643, 644),
+        totalLines = 706,
     )
 
     val definitions: List<Definition> = listOf(op2a, op2b, op3a, op3b)
@@ -211,11 +220,17 @@ object MergedOperationHost {
         if (position.chapterIndex != definition.entryChapterIndex) {
             return null
         }
+        // Only a lump with a registered secret return has a
+        // second valid position. Without one, entryMapIndex - 1
+        // (the map before the lump) must not pass as a "return"
+        // position via a -1 index.
         val returnIndex = definition.returnOrigin
             ?.let { definition.origins.indexOf(it) } ?: -1
-        if (position.mapIndex != definition.entryMapIndex &&
-            position.mapIndex !=
-                definition.entryMapIndex + returnIndex) return null
+        val atEntry = position.mapIndex == definition.entryMapIndex
+        val atReturn = returnIndex >= 0 &&
+            position.mapIndex ==
+                definition.entryMapIndex + returnIndex
+        if (!atEntry && !atReturn) return null
         val base = position.copy(mapIndex = definition.entryMapIndex)
         if (!SeamCaller.isConsecutiveCluster(base, definition.origins)) {
             return null
@@ -225,9 +240,10 @@ object MergedOperationHost {
         } else {
             definition.normalExitOrigin
         }
+        val exitIndex = definition.origins.indexOf(exitOrigin)
+        if (exitIndex < 0) return null
         return position.copy(
-            mapIndex = definition.entryMapIndex +
-                definition.origins.indexOf(exitOrigin))
+            mapIndex = definition.entryMapIndex + exitIndex)
     }
 
     /** One join's connective sectors (belong to no origin). */
@@ -266,7 +282,13 @@ object MergedOperationHost {
      * definition registers one), crossings differing from the
      * registered secret/return pair (any crossing at all in a
      * lump with no secret exit), or cut-wall pieces whose
-     * parent line belongs to no origin.
+     * parent line belongs to no origin. An opened/cuts field
+     * that is present but not an array is malformed, not
+     * absent. A piece line must lie past the origins' ranges,
+     * under the registered build's total line count, and must
+     * not collide with a join line the facts name (switch /
+     * exit / entry / also-switch / trip) or a live exit line,
+     * nor be claimed twice.
      */
     fun parseFacts(bytes: ByteArray, definition: Definition): Spec? {
         val root = (JsonParser.parse(bytes) as? Id24Result.Ok)?.value
@@ -309,8 +331,35 @@ object MergedOperationHost {
             nextLine = lineHi
             lineRanges += definition.origins[i] to (lineLo..(lineHi - 1))
         }
+        if (nextLine > definition.totalLines) return null
         val joinEntries = arr(root.fields["joins"]) ?: return null
         if (joinEntries.size != definition.origins.size - 1) return null
+        // Lines a cut-wall piece may never claim: the live exits
+        // and every join line the facts name. Present-but-
+        // malformed join fields fail closed, like opened/cuts.
+        val reservedLines = mutableSetOf<Int>()
+        reservedLines += definition.normalExitLines
+        definition.secretExitLine?.let { reservedLines += it }
+        for (entry in joinEntries) {
+            val j = obj(entry) ?: return null
+            for (key in listOf(
+                "switch_line", "exit_line", "entry_line")) {
+                val raw = j.fields[key] ?: continue
+                reservedLines += int(raw) ?: return null
+            }
+            j.fields["also_switch_lines"]?.let { raw ->
+                for (v in arr(raw) ?: return null) {
+                    reservedLines += int(v) ?: return null
+                }
+            }
+            j.fields["trips"]?.let { raw ->
+                for (v in arr(raw) ?: return null) {
+                    val trip = obj(v) ?: return null
+                    reservedLines +=
+                        int(trip.fields["line"]) ?: return null
+                }
+            }
+        }
         val joins = mutableListOf<JoinSpec>()
         val pieceOrigins = mutableMapOf<Int, String>()
         var nextSector = definition.firstConnectiveSector
@@ -326,8 +375,10 @@ object MergedOperationHost {
             // Cut-wall pieces (opened door walls, tunnel cuts):
             // each belongs to its parent line's origin.
             for (key in listOf("opened", "cuts")) {
-                val entries = j.fields[key]?.let { arr(it) }
-                    ?: continue
+                // Present but not an array = malformed facts,
+                // not an absent field: fail closed.
+                val raw = j.fields[key] ?: continue
+                val entries = arr(raw) ?: return null
                 for (pieceEntry in entries) {
                     val pe = obj(pieceEntry) ?: return null
                     val parent = int(pe.fields["line"]) ?: return null
@@ -338,10 +389,11 @@ object MergedOperationHost {
                         ?: return null
                     for (piece in pieces) {
                         val line = int(piece) ?: return null
-                        if (line < nextLine) return null
-                        val prior = pieceOrigins.put(line, origin)
-                        if (prior != null && prior != origin) {
-                            return null
+                        if (line < nextLine ||
+                            line >= definition.totalLines ||
+                            line in reservedLines) return null
+                        if (pieceOrigins.put(line, origin) != null) {
+                            return null // claimed twice
                         }
                     }
                 }

@@ -311,6 +311,63 @@ class BuildTest(unittest.TestCase):
             b = lumps["SECTORS"]; lumps["SECTORS"] = b[:26 * g + 24] + struct.pack("<H", number) + b[26 * g + 26:]
             bo.write_wad(out, list(lumps.items())); self.assertEqual(vo.check(out, src, 4000)["ok"], good, number)
 
+    def halved_piece_verdict(self, p, src_bytes, pick):
+        """Build, then shorten one parent/piece line to half its length
+        (new midpoint vertex, so no shared corner moves) and re-check:
+        the stretch it no longer covers must fail the union check."""
+        lumps = dict(bo.build(p, bo.Wad(src_bytes))[0])
+        info = json.loads(lumps["OPSEAMS"])["joins"][0]
+        piece = pick(info)
+        lines, verts = lines_of(lumps), list(struct.iter_unpack("<hh", lumps["VERTEXES"]))
+        a, b = verts[lines[piece][0]], verts[lines[piece][1]]
+        mid = ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2)
+        self.assertNotIn(mid, (a, b))
+        lumps["VERTEXES"] += struct.pack("<hh", *mid)
+        row = list(lines[piece]); row[1] = len(verts)
+        lumps["LINEDEFS"] = lumps["LINEDEFS"][:14 * piece] + struct.pack("<7H", *row) + lumps["LINEDEFS"][14 * piece + 14:]
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        src, out = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(src, "wb") as f: f.write(src_bytes)
+        bo.write_wad(out, list(lumps.items()))
+        return vo.check(out, src, 4000)
+
+    def test_halved_cut_piece_is_caught(self):
+        """R62 review: parent+pieces on the segment is not enough --
+        their union (with the tunnel stretch) must cover it."""
+        src = self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7)
+        r = self.halved_piece_verdict(self.tunnel_plan(), src,
+                                      lambda info: info["cuts"][0]["pieces"][0])
+        self.assertFalse(r["ok"], json.dumps(r))
+        self.assertIn("cut-union", json.dumps(r["authored_unchanged"]))
+
+    def test_halved_opened_piece_is_caught(self):
+        p = plan((0, 0)); j = p["joins"][0]
+        j["rooms"] = [r for r in j["rooms"] if r["id"] in ("outer", "airlock")] + [
+            {"id": "side", "rect": [592, 192, 656, 320], "floor": 0, "ceiling": 72},
+            {"id": "alcove", "rect": [320, 256, 384, 320], "floor": 0, "ceiling": 72},
+            {"id": "top", "rect": [320, 320, 1000, 384], "floor": 0, "ceiling": 72},
+            {"id": "down", "rect": [936, 64, 1000, 320], "floor": 0, "ceiling": 72},
+            {"id": "entry", "door": "entry", "rect": [1000, 96, 1024, 160], "floor": 0}]
+        j["opens"] = [{"map": "E1M1", "line": 4}]; j["trips"] = j["trips"][:1]
+        j["trips"].append({"from": [936, 192], "to": [1000, 192], "special": 106, "tag": "entry"})
+        r = self.halved_piece_verdict(p, self.source((0, 0)),
+                                      lambda info: next(o["pieces"][0] for o in info["opened"] if o["line"] == 4))
+        self.assertFalse(r["ok"], json.dumps(r))
+        self.assertIn("opened-union", json.dumps(r["authored_unchanged"]))
+
+    def test_zero_length_line_fails_not_crashes(self):
+        src_bytes = self.source()
+        lumps = dict(bo.build(plan(), bo.Wad(src_bytes))[0])
+        row = list(lines_of(lumps)[0]); row[1] = row[0]
+        lumps["LINEDEFS"] = struct.pack("<7H", *row) + lumps["LINEDEFS"][14:]
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        src, out = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(src, "wb") as f: f.write(src_bytes)
+        bo.write_wad(out, list(lumps.items()))
+        r = vo.check(out, src, 4000)
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["zero_length_lines"], [0])
+
     def test_bad_tunnels_are_refused(self):
         src = self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7)
         self.refused(self.tunnel_plan(tag=9), src, "has the number 9")

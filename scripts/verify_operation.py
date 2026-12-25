@@ -14,6 +14,10 @@
   working line is left without the number it needs
 8 a tunnel through a map's own corridor: the walls it cut still cover what
   they covered, and its gates carry a number of that map and no other
+9 a wall a join opened or cut: parent and pieces lie on the original
+  segment, do not overlap, and with any join wall lying on that segment
+  (the tunnel/gate stretch) their union covers it end to end; a
+  zero-length line anywhere fails the check instead of crashing it
 """
 import json, math, random, struct, sys
 
@@ -101,8 +105,11 @@ def check(path, src, samples=60000):
     x0, y0, x1, y1 = (min(v[0] for v in V), min(v[1] for v in V), max(v[0] for v in V), max(v[1] for v in V))
     while len(pts) < samples:
         pts.append((rnd.uniform(x0, x1), rnd.uniform(y0, y1)))
+    zero_lines = [i for i, l in enumerate(m["lines"]) if V[l[0]] == V[l[1]]]
     for l in m["lines"]:
-        a, b = V[l[0]], V[l[1]]; L = math.dist(a, b); n = ((b[1] - a[1]) / L, -(b[0] - a[0]) / L)
+        a, b = V[l[0]], V[l[1]]; L = math.dist(a, b)
+        if not L: continue
+        n = ((b[1] - a[1]) / L, -(b[0] - a[0]) / L)
         for t in (.1, .37, .5, .81):
             for s in (3.0, -3.0):
                 pts.append((a[0] + (b[0] - a[0]) * t + n[0] * s, a[1] + (b[1] - a[1]) * t + n[1] * s))
@@ -133,7 +140,9 @@ def check(path, src, samples=60000):
     for i, l in enumerate(m["lines"]):
         for side in (0, 1):
             if l[5 + side] == 0xFFFF: continue
-            a, b = V[l[0]], V[l[1]]; L = math.dist(a, b); d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            a, b = V[l[0]], V[l[1]]; L = math.dist(a, b)
+            if not L: continue                       # counted in zero_length_lines, ok=False
+            d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
             iv = sorted(sorted(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) for p in s) for s in cover.get((i, side), []))
             at = 0
             for lo, hi in iv:
@@ -153,7 +162,48 @@ def check(path, src, samples=60000):
     res["subsectors_in_one_room"] = {"count": len(m["ss"]), "mixed": odd[:5], "mixed_count": len(odd), "rooms_that_are_only_a_line": sorted(known)}
     # 3, 4 authored content
     opened = {j[k] for j in info["joins"] for k in ("exit_line", "entry_line", "switch_line")} | {o["line"] for j in info["joins"] for o in j["opened"]} | {i for j in info["joins"] for i in j.get("also_switch_lines", [])}
+    opened_pieces = {o["line"]: o["pieces"] for j in info["joins"] for o in j["opened"]}
     cuts = {c["line"]: c["pieces"] for j in info["joins"] for c in j.get("cuts", [])}; gates = {g["sector"]: g for j in info["joins"] for g in j.get("gates", [])}
+    def union_covers(M, pos, own):
+        """Parent+pieces of an opened/cut wall, in merged coordinates:
+        each on the original segment, none zero-length, no two
+        overlapping, and their union -- plus any other line lying on
+        the segment (the tunnel/gate stretch a cut removed, the
+        doorway an opened wall became is the parent itself) --
+        covers the original segment end to end. A shortened
+        (e.g. halved) piece leaves a stretch nothing covers."""
+        a = tuple(c + o for c, o in zip(turned(pos[0], M["turn"]), M["offset"]))
+        b = tuple(c + o for c, o in zip(turned(pos[1], M["turn"]), M["offset"]))
+        L = math.dist(a, b)
+        if not L: return False
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        def interval(li):
+            p, q = V[m["lines"][li][0]], V[m["lines"][li][1]]
+            if any(abs((r[0] - a[0]) * u[1] - (r[1] - a[1]) * u[0]) > .1 for r in (p, q)):
+                return None                          # not on the segment's line
+            t = sorted((r[0] - a[0]) * u[0] + (r[1] - a[1]) * u[1] for r in (p, q))
+            return t[0], t[1]
+        mine = []
+        for li in own:
+            iv = interval(li)
+            if iv is None or iv[1] - iv[0] <= .1: return False
+            if iv[0] < -.1 or iv[1] > L + .1: return False
+            mine.append(iv)
+        mine.sort()
+        if any(mine[i + 1][0] < mine[i][1] - .1 for i in range(len(mine) - 1)):
+            return False                             # parent/pieces overlap
+        cover = list(mine)
+        for li in range(len(m["lines"])):
+            if li in own: continue
+            iv = interval(li)
+            if iv:
+                iv = max(0.0, iv[0]), min(L, iv[1])
+                if iv[1] - iv[0] > .1: cover.append(iv)
+        at = 0.0
+        for lo, hi in sorted(cover):
+            if lo > at + .1: return False
+            at = max(at, hi)
+        return at >= L - .1
     diff, spec_ok, spec_bad, nowhere = [], 0, [], []
     for M in info["maps"]:
         o = S[M["map"]]; ox, oy = M["offset"]; lb, sb = M["lines"][0], M["sectors"][0]; base = M["tag_base"]; up = M["raise"]
@@ -166,12 +216,16 @@ def check(path, src, samples=60000):
             k = m["lines"][lb + i]
             pos = [moved.get(tuple(o["verts"][v]), tuple(o["verts"][v])) for v in l[:2]]; now = [back(M, *V[v]) for v in k[:2]]
             tag = l[4] + base if l[4] else 0
-            if lb + i in opened: continue
-            if lb + i in cuts:                              # a tunnel took a stretch of it
-                left = [m["lines"][z] for z in [lb + i] + cuts[lb + i]]
-                if any(dist(back(M, *V[v]), *pos) > .01 for z in left for v in z[:2]) or any(z[2] != l[2] or z[3] or z[6] != 0xFFFF or m["sides"][z[5]][5] - sb != o["sides"][l[5]][5] or tx(m["sides"][z[5]])[1:] != tx(o["sides"][l[5]])[1:] for z in left):
-                    diff.append((M["map"], i, "cut"))
+            if lb + i in opened_pieces or lb + i in cuts:
+                own = [lb + i] + opened_pieces.get(lb + i, []) + cuts.get(lb + i, [])
+                if not union_covers(M, pos, own):
+                    diff.append((M["map"], i, "cut-union" if lb + i in cuts else "opened-union"))
+                if lb + i in cuts:                          # a tunnel took a stretch of it
+                    left = [m["lines"][z] for z in [lb + i] + cuts[lb + i]]
+                    if any(dist(back(M, *V[v]), *pos) > .01 for z in left for v in z[:2]) or any(z[2] != l[2] or z[3] or z[6] != 0xFFFF or m["sides"][z[5]][5] - sb != o["sides"][l[5]][5] or tx(m["sides"][z[5]])[1:] != tx(o["sides"][l[5]])[1:] for z in left):
+                        diff.append((M["map"], i, "cut"))
                 continue
+            if lb + i in opened: continue
             if pos != now or (k[2] != l[2] and not (i in free and k[2] == l[2] & ~(129 if l[6] != 0xFFFF else 128))) or (k[3] != l[3] and i not in fixed) or k[4] != tag: diff.append((M["map"], i))
             for sd in (5, 6):
                 if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF) or (l[sd] != 0xFFFF and (m["sides"][k[sd]][5] - sb != o["sides"][l[sd]][5] or tx(m["sides"][k[sd]])[i in ran:] != tx(o["sides"][l[sd]])[i in ran:])):
@@ -251,7 +305,8 @@ def check(path, src, samples=60000):
                       "distinct": len(users), "shared": shared, "outside_their_block": outside, "boss_number_666": 666 in users or 667 in users, "stray": stray, "teleporters_without_a_pad_in_their_map": aim}
     wrong = [i for i, g in gates.items() if m["sectors"][i][6] != g["tag"] or not any(m["sectors"][q][6] == g["tag"] for M in info["maps"] if M["map"] == g["map"] for q in range(*M["sectors"])) or m["sectors"][i][0] != m["sectors"][i][1]]
     res["tunnels"] = {"walls_cut": len(cuts), "gates": len(gates), "gates_wrong": wrong}
-    res["ok"] = not wrong and not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
+    res["zero_length_lines"] = zero_lines
+    res["ok"] = not zero_lines and not wrong and not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
     return res
 
 

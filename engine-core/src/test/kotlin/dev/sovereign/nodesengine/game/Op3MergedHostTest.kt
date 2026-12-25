@@ -253,4 +253,64 @@ class Op3MergedHostTest {
             MergedOperationHost.parseFacts(
                 "not json".toByteArray(), MergedOperationHost.op3a))
     }
+
+    @Test
+    fun `malformed opened cuts and piece lines fail closed`() {
+        // R62 review: present-but-non-array opened/cuts is
+        // malformed, not absent.
+        fun variant(from: String, to: String): ByteArray {
+            val text = String(opseam4())
+            assertTrue(text.contains(from), from)
+            return text.replace(from, to).toByteArray()
+        }
+        assertNull(MergedOperationHost.parseFacts(
+            variant(
+                "\"opened\":[{\"line\":1169,\"pieces\":[]},",
+                "\"opened\":\"x\",\"unused\":[{\"line\":1169,\"pieces\":[]},"),
+            MergedOperationHost.op3a))
+        assertNull(MergedOperationHost.parseFacts(
+            variant(
+                "\"cuts\":[{\"line\":1802,\"pieces\":[4292]},",
+                "\"cuts\":7,\"unused\":[{\"line\":1802,\"pieces\":[4292]},"),
+            MergedOperationHost.op3a))
+        // Piece at/past the registered build's total line count.
+        assertNull(MergedOperationHost.parseFacts(
+            variant("\"pieces\":[4292]", "\"pieces\":[4324]"),
+            MergedOperationHost.op3a))
+        assertNull(MergedOperationHost.parseFacts(
+            variant("\"pieces\":[4292]", "\"pieces\":[99999]"),
+            MergedOperationHost.op3a))
+        // Piece colliding with a named join (trip) line.
+        assertNull(MergedOperationHost.parseFacts(
+            variant(
+                "\"opened\":[{\"line\":1169",
+                "\"trips\":[{\"line\":4292}],\"opened\":[{\"line\":1169"),
+            MergedOperationHost.op3a))
+        // Same piece claimed twice.
+        assertNull(MergedOperationHost.parseFacts(
+            variant("\"pieces\":[4293]", "\"pieces\":[4292]"),
+            MergedOperationHost.op3a))
+        // The unmodified facts still register.
+        assertTrue(MergedOperationHost.parseFacts(
+            opseam4(), MergedOperationHost.op3a) != null)
+    }
+
+    @Test
+    fun `no-secret lump has no return position before entry`() {
+        // R62 review: entryMapIndex - 1 must not pass as a
+        // secret-return position in a lump with no secret exit.
+        assertNull(MergedOperationHost.exitAdvancePosition(
+            CampaignPosition(chapterIndex = 0, mapIndex = 4),
+            MergedOperationHost.op2a.origins, secretExit = false))
+        assertNull(MergedOperationHost.exitAdvancePosition(
+            CampaignPosition(chapterIndex = 2, mapIndex = -1),
+            MergedOperationHost.op3b.origins, secretExit = false))
+        assertNull(MergedOperationHost.exitAdvancePosition(
+            CampaignPosition(chapterIndex = 1, mapIndex = -1),
+            MergedOperationHost.op2b.origins, secretExit = false))
+        // Entry positions still advance.
+        assertTrue(MergedOperationHost.exitAdvancePosition(
+            CampaignPosition(chapterIndex = 0, mapIndex = 5),
+            MergedOperationHost.op2a.origins, secretExit = false) != null)
+    }
 }

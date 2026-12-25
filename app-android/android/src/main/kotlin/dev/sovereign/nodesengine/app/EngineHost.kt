@@ -1410,28 +1410,36 @@ class EngineHost(
             PlayerCarryover.PISTOL_START else PlayerCarryover.from(simulator)
         val fromMap = simulator.map.name
         val exitHash = simulator.stateHash()
-        // Merged Op1 secret exit: hold the lump snapshot across
-        // the E1M9 detour so the return restores E1M1..E1M3 state.
-        if (simulator.secretExit &&
-            Op1MergedHost.isMergedCluster(shell.activeClusterOrigins)) {
-            op1SnapshotVault.store(simulator.snapshot())
-        }
-        // Merged Op3 secret exit (E2M5 inside E9M4): same hold
-        // across the E2M9 detour; entered origins ride along.
+        // Merged secret exits hold the lump snapshot across the
+        // detour (Op1: E1M9, return restores E1M1..E1M3 state;
+        // Op3: E2M5 inside E9M4 across E2M9, entered origins
+        // ride along). Decide before the shell unbinds the
+        // cluster, but store only after the AlreadyAdvanced
+        // check: a repeated exit event must not clobber the
+        // vault with a later snapshot. Safe to snapshot after
+        // shell.onLevelComplete -- it reads the simulator and
+        // mutates only shell position/carryover/latch.
+        val op1SecretHold = simulator.secretExit &&
+            Op1MergedHost.isMergedCluster(shell.activeClusterOrigins)
         val secretDef = MergedOperationHost.definitionForOrigins(
             shell.activeClusterOrigins)
-        if (simulator.secretExit &&
+        val mergedSecretHold = simulator.secretExit &&
             secretDef?.secretExitOrigin != null &&
             simulator.map.name.equals(
-                secretDef.mapName, ignoreCase = true)) {
+                secretDef.mapName, ignoreCase = true)
+        val result = shell.onLevelComplete(simulator)
+        // Repeated cluster-exit event: boundary already advanced
+        // and tolled exactly once; leave seam/carryover and the
+        // snapshot vaults untouched.
+        if (result is AdvanceResult.AlreadyAdvanced) return
+        if (op1SecretHold) {
+            op1SnapshotVault.store(simulator.snapshot())
+        }
+        if (mergedSecretHold) {
             mergedSnapshotVault.store(simulator.snapshot())
             mergedSnapshotEntered =
                 mergedTracker?.enteredOrigins().orEmpty()
         }
-        val result = shell.onLevelComplete(simulator)
-        // Repeated cluster-exit event: boundary already advanced
-        // and tolled exactly once; leave seam/carryover untouched.
-        if (result is AdvanceResult.AlreadyAdvanced) return
         seam = null
         // Simulator construction truth, not possibly-reconfigured
         // shell config: capture() normalizes the save to sim
