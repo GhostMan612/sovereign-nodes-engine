@@ -30,7 +30,7 @@
  "flag_tripped": false,
  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
  "gothicdm_host": "MAP24",
- "head": "74d0ed0",
+ "head": "74d0ed08629bf1f104cde0c380287055d2940381",
  "official_census": "228 seams GREEN0 YELLOW0 YELLOW-AIRLOCK111 RED117 denials767 k=0 (real-pack, not re-measured R62)",
  "official_clusters": "6/6 VOID_AIRLOCK (Freedoom smoke R34)",
  "official_smoke": "175/0/21 (R32, not re-run R62); Freedoom smoke 68/0/128 R34",
