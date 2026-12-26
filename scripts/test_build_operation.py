@@ -259,6 +259,19 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([lines[i][3:5] for i in (5, 6, 7)], [(0, 0), (115, 30000), (0, 0)])
         self.assertEqual({rooms_of(l)[s[lines[i][6]][5]][6] for i in (5, 6, 7)}, {30000})   # one door behind all three
 
+    def test_a_gate_over_parts_of_two_walls(self):
+        """a gate may take a stretch of each wall it lifts, if the plan says `part`; what is left stays wall"""
+        p = self.close_plan(); p["joins"][0]["rooms"][0]["poly"] = [[512, 64], [512, 192], [576, 160], [576, 96]]
+        self.refused(p, self.source((0, 0)), "edge for edge")
+        p["joins"][0]["from"]["part"] = True
+        _, _, l = self.run_build(p, self.source((0, 0)))
+        lines, v = lines_of(l), list(struct.iter_unpack("<hh", l["VERTEXES"])); o = {o["line"]: o["pieces"] for o in json.loads(l["OPSEAMS"])["joins"][0]["opened"]}
+        ends = lambda i: sorted(v[q][1] for q in lines[i][:2])
+        self.assertEqual({i: (ends(i), [ends(q) for q in o[i]]) for i in (5, 6, 7)},
+                         {7: ([64, 96], [[0, 64]]), 6: ([96, 160], []), 5: ([160, 192], [[192, 256]])})
+        self.assertTrue(all(lines[q][6] == 0xFFFF for i in (5, 7) for q in o[i]))
+        self.assertEqual(bo.build(p, bo.Wad(self.source((0, 0))))[2][0].gap(), 128)     # only the opening counts as the way through
+
     def test_walls_that_cannot_lift_together_are_refused(self):
         p = self.close_plan(); p["joins"][0]["from"]["with"] = [5, 3]
         self.refused(p, self.source((0, 0)), "must join up with it")

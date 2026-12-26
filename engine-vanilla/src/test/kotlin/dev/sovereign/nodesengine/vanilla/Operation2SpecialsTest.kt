@@ -285,4 +285,41 @@ class Operation2SpecialsTest {
                 "$profile: the one in E4M6 is enough, whatever lives in E4M2")
         }
     }
+
+    @Test
+    fun `a floor that rises out of the slime takes the picture beside its switch and stops hurting`() {
+        // E4M7: the bridge to the way out is two rooms of slime that a
+        // switch raises (20). E4M8 has a slab of lava like it.
+        for (compat in listOf(CompatLevel.BOOM, CompatLevel.VANILLA)) for (special in listOf(22, 95, 59, 93)) {
+            val s = sim(row(listOf(Room(flat = "STEP1"), Room(line = special, lineTag = 5),
+                Room(tag = 5, flat = "SLIME"), Room(floor = 16))),
+                if (compat == CompatLevel.VANILLA) EngineProfile.VANILLA_STRICT else EngineProfile.SOVEREIGN_EXTENDED,
+                compat)
+            s.sectors[0].special = 1
+            s.sectors[2].special = 7
+            s.walkTo(150)
+            s.wait(100)
+            val byAmount = special == 59 || special == 93
+            assertEquals(if (byAmount) 24 else 16, s.floor(2), "special $special raises it")
+            assertEquals("STEP1", s.sectors[2].floorFlat, "special $special changes the picture ($compat)")
+            assertEquals(if (byAmount) 1 else 0, s.sectors[2].special, "special $special changes the type ($compat)")
+        }
+        // The same rise with no change named (119) leaves both alone.
+        val s = sim(row(listOf(Room(flat = "STEP1"), Room(line = 119, lineTag = 5),
+            Room(tag = 5, flat = "SLIME"), Room(floor = 16))))
+        s.sectors[2].special = 7
+        s.walkTo(150)
+        s.wait(100)
+        assertEquals(16, s.floor(2)); assertEquals("SLIME", s.sectors[2].floorFlat); assertEquals(7, s.sectors[2].special)
+    }
+
+    @Test
+    fun `every raise and change type says what it changes`() {
+        val r = EngineRegistries().also { VanillaContent.registerInto(it) }
+        fun mode(number: Int) = r.linedefSpecials[number]?.boom?.changeMode ?: 0
+        for (n in listOf(14, 20, 22, 47, 67, 68, 95)) assertEquals(1, mode(n), "$n: picture, and the type to nothing")
+        for (n in listOf(15, 66)) assertEquals(2, mode(n), "$n: picture only")
+        for (n in listOf(59, 93)) assertEquals(3, mode(n), "$n: picture and type")
+        for (n in listOf(5, 18, 58, 69, 92, 119, 128)) assertEquals(0, mode(n), "$n: nothing")
+    }
 }

@@ -94,6 +94,8 @@ Operation 4 is `op4.json` with E9M6. It can't be finished until stairs climb onl
 
 Operation 5 is `op5.json` with E9M7. It can't be finished until the last boss's death opens the bars in E4M6, and neither can E4M6 on its own. A plain walk leaves that boss in, because the way out waits for it.
 
+Operation 6 is `op6.json` with E9M8. It can't be finished until stairs are measured from the step before them, and neither can E4M8 on its own: the room at the top of its flight goes up too far and shuts the way to the last yard.
+
 Tics change when the engine's movement changes. FINISHED and the zeros should not.
 
 ## Options
@@ -121,7 +123,7 @@ A tool ends with 0 when its check passed, 1 when it did not, and 2 when somethin
 
 The player also runs off ledges when nothing else is left to try (`leap` in `walk.txt`). E3M6 needs that twice. In a joined map it tries the newest map first and goes back to an older one only when nothing is left there.
 
-Known ones in DOOM.WAD: E1M9, where it doesn't find the last switch, and E1M8, which has no exit line because it ends when its bosses die and the player gets hurt in the room behind them. It doesn't finish E4M8 either.
+Known ones in DOOM.WAD: E1M9, where it doesn't find the last switch, and E1M8, which has no exit line because it ends when its bosses die and the player gets hurt in the room behind them. It finishes E4M8 once the stairs there are measured from the step before them.
 
 ## Do not
 

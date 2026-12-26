@@ -603,11 +603,14 @@ class Join:
                     seen.add(li); todo.append(li)
         if len(seen) != len(row) or len({op.sides[op.lines[li][5]][5] for li in row}) != 1:
             raise PlanError("%s: the walls that lift with the exit wall must join up with it, in one room" % self.name)
-        n = {}
-        for li in row:
+
+    def gap(self):
+        """how wide a gap the exit wall and the walls in `with` leave when they are up; of a wall that opens in part, that part"""
+        op, n = self.op, {}
+        for li in [self.exit_wall] + self.beside:
             for v in op.lines[li][:2]: n[v] = n.get(v, 0) + 1
         ends = [op.verts[v] for v, c in n.items() if c == 1]
-        self.gap = math.dist(*ends) if len(ends) == 2 else 0    # how wide a gap they leave when they are up
+        return math.dist(*ends) if len(ends) == 2 else 0
 
     # ---- rooms to lines
     def edges(self, opens):
@@ -851,7 +854,7 @@ class Join:
         s, t, L = along(p, a, b), along(q, a, b), math.dist(a, b)
         if p == a: s = 0
         if q == b: t = L                                    # exact on slanted walls too
-        part = self.spec["from"].get("part") and not old[3] if li == self.exit_wall else li == self.entry_wall and self.spec["to"].get("part")
+        part = self.spec["from"].get("part") and not old[3] if li in [self.exit_wall] + self.beside else li == self.entry_wall and self.spec["to"].get("part")
         if how == "door" and (s > 0 or t < L) and not part:
             raise PlanError("%s: a door does not meet its map wall edge for edge" % self.name)
         M = op.sides[old[5]]; ms = op.sectors[M[5]]; tex = M[4]
@@ -901,13 +904,13 @@ class Join:
             k = op.index(o["map"]); own += range(op.line_base[k], op.line_base[k] + len(op.maps[k].lines))
             for i, s in enumerate(op.maps[k].sectors):
                 node[op.sector_base[k] + i] = ({op.sectors[op.sector_base[k] + i][0]}, op.sectors[op.sector_base[k] + i][1])
-        adj = {}
+        adj, gap = {}, self.gap()
         for li in self.my_lines + list(self.opens) + own:
             l = op.lines[li]
             if l[6] == NONE or l[2] & IMPASS:
                 continue
             a, b = op.sides[l[5]][5], op.sides[l[6]][5]
-            wide = self.gap if li == self.exit_wall or li in self.beside else math.dist(op.verts[l[0]], op.verts[l[1]])
+            wide = gap if li == self.exit_wall or li in self.beside else math.dist(op.verts[l[0]], op.verts[l[1]])
             if a == b or a not in node or b not in node or wide < 33:
                 continue
             for u, v in ((a, b), (b, a)):

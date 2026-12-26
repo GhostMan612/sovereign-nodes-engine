@@ -310,9 +310,10 @@ object VanillaContent {
             target: MoveTarget = MoveTarget.LOWEST_NEIGHBOR_FLOOR,
             amount: Int = 0, tagged: Boolean = true,
             key: KeyColor? = null, monstersOnly: Boolean = false,
+            boom: BoomParams? = null,
         ) = r.linedefSpecials.register(
             LinedefSpecial(number, name, false, trigger, kind, repeatable, key,
-                speedRaw, waitTics, target, amount, tagged, monstersOnly)
+                speedRaw, waitTics, target, amount, tagged, monstersOnly, boom)
         )
         val use = SpecialTrigger.USE; val walk = SpecialTrigger.WALK; val shoot = SpecialTrigger.SHOOT
         // Manual doors (sector behind the line).
@@ -410,14 +411,17 @@ object VanillaContent {
         reg(74, "WR crusher stop", walk, SpecialKind.CRUSHER, true, floor, amount = -9998)
         reg(77, "WR crusher start fast", walk, SpecialKind.CRUSHER, true, blaze)
         // Floor movers: (number, trigger, repeatable, target, amount, speed)
+        // and what the floor takes from the room on the switch's front side
+        // as it rises (documented): 1 its picture, and no type any more,
+        // 2 its picture alone, 3 its picture and its type.
         val floorMoves = listOf(
             FloorSpec(5, walk, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, -8, floor),
-            FloorSpec(14, use, false, MoveTarget.FLOOR_PLUS, 32, floor),
-            FloorSpec(15, use, false, MoveTarget.FLOOR_PLUS, 24, floor),
+            FloorSpec(14, use, false, MoveTarget.FLOOR_PLUS, 32, floor, change = 1),
+            FloorSpec(15, use, false, MoveTarget.FLOOR_PLUS, 24, floor, change = 2),
             FloorSpec(18, use, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
             FloorSpec(19, walk, false, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
-            FloorSpec(20, use, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
-            FloorSpec(22, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(20, use, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
+            FloorSpec(22, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
             FloorSpec(23, use, false, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(24, shoot, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(30, walk, false, MoveTarget.SHORTEST_LOWER_TEXTURE, 0, floor),
@@ -425,18 +429,18 @@ object VanillaContent {
             FloorSpec(37, walk, false, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(38, walk, false, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(45, use, true, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
-            FloorSpec(47, shoot, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(47, shoot, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
             FloorSpec(53, walk, false, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(55, use, false, MoveTarget.BELOW_LOWEST_CEILING, 8, floor),
             FloorSpec(56, walk, false, MoveTarget.BELOW_LOWEST_CEILING, 8, floor),
             FloorSpec(58, walk, false, MoveTarget.FLOOR_PLUS, 24, floor),
-            FloorSpec(59, walk, false, MoveTarget.FLOOR_PLUS, 24, floor),
+            FloorSpec(59, walk, false, MoveTarget.FLOOR_PLUS, 24, floor, change = 3),
             FloorSpec(60, use, true, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(64, use, true, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(65, use, true, MoveTarget.BELOW_LOWEST_CEILING, 8, floor),
-            FloorSpec(66, use, true, MoveTarget.FLOOR_PLUS, 24, floor),
-            FloorSpec(67, use, true, MoveTarget.FLOOR_PLUS, 32, floor),
-            FloorSpec(68, use, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(66, use, true, MoveTarget.FLOOR_PLUS, 24, floor, change = 2),
+            FloorSpec(67, use, true, MoveTarget.FLOOR_PLUS, 32, floor, change = 1),
+            FloorSpec(68, use, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
             FloorSpec(69, use, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
             FloorSpec(70, use, true, MoveTarget.ABOVE_HIGHEST_FLOOR, 8, fastFloor),
             FloorSpec(71, use, false, MoveTarget.ABOVE_HIGHEST_FLOOR, 8, fastFloor),
@@ -446,9 +450,9 @@ object VanillaContent {
             FloorSpec(87, walk, true, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(91, walk, true, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(92, walk, true, MoveTarget.FLOOR_PLUS, 24, floor),
-            FloorSpec(93, walk, true, MoveTarget.FLOOR_PLUS, 24, floor),
+            FloorSpec(93, walk, true, MoveTarget.FLOOR_PLUS, 24, floor, change = 3),
             FloorSpec(94, walk, true, MoveTarget.BELOW_LOWEST_CEILING, 8, floor),
-            FloorSpec(95, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(95, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
             FloorSpec(96, walk, true, MoveTarget.SHORTEST_LOWER_TEXTURE, 0, floor),
             FloorSpec(98, walk, true, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(101, use, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
@@ -464,7 +468,9 @@ object VanillaContent {
             val perpetual = spec.number == 53 || spec.number == 87
             reg(spec.number, "floor move", spec.trigger, SpecialKind.FLOOR_MOVE,
                 spec.repeatable, spec.speed, if (perpetual) 0 else -1, spec.target,
-                if (perpetual) -9999 else spec.amount)
+                if (perpetual) -9999 else spec.amount,
+                boom = if (spec.change == 0) null
+                    else BoomParams(boom = false, changeMode = spec.change))
         }
         reg(54, "W1 floor stop", walk, SpecialKind.NONE, false)
         reg(89, "WR floor stop", walk, SpecialKind.NONE, true)
@@ -492,6 +498,6 @@ object VanillaContent {
 
     private data class FloorSpec(
         val number: Int, val trigger: SpecialTrigger, val repeatable: Boolean,
-        val target: MoveTarget, val amount: Int, val speed: Int,
+        val target: MoveTarget, val amount: Int, val speed: Int, val change: Int = 0,
     )
 }

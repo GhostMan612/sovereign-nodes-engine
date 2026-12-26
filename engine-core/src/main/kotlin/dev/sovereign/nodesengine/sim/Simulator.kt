@@ -2176,7 +2176,7 @@ class Simulator(
         ceiling: Boolean, force: Boolean = false,
     ) {
         val boom = def.boom ?: return
-        if (!boomActive) return
+        if (boom.boom && !boomActive) return
         val mode = if (force) maxOf(boom.changeMode, 3) else boom.changeMode
         if (mode == 0) return
         val line = map.linedefs[lineIndex]
@@ -2190,10 +2190,10 @@ class Simulator(
         } ?: return
         val state = sectors[sector]
         val modelState = sectors[model]
-        if (mode == 2 || mode == 3) {
-            if (ceiling) state.ceilFlat = modelState.ceilFlat
-            else state.floorFlat = modelState.floorFlat
-        }
+        // Every change takes the picture; what differs is the type
+        // (documented): 1 clears it, 2 leaves it, 3 copies it too.
+        if (ceiling) state.ceilFlat = modelState.ceilFlat
+        else state.floorFlat = modelState.floorFlat
         if (mode == 1) state.special = 0
         if (mode == 3) state.special = modelState.special
     }
@@ -2229,10 +2229,20 @@ class Simulator(
         // raising it leaves 48 units of headroom.
         var current = sector
         var stepIndex = 0
+        // Every step goes to the height of the step before it plus one
+        // more (documented), wherever its own floor lay. The room at
+        // the top of E4M8's flight lies 96 units above the foot
+        // already: measured from its own floor it would rise another
+        // 96 and shut the only way to the last yard. A step that has
+        // to go against the flight's direction gets there at once
+        // (documented).
+        val foot = sectors[sector].floorRaw
         while (stepIndex < 64) {
-            addMover(Mover(current, false,
-                sectors[current].floorRaw + (amount * (stepIndex + 1) shl 16),
-                def.speedRaw, -1, null, crush = def.boom?.crush == true))
+            val goal = foot + (amount * (stepIndex + 1) shl 16)
+            val way = goal - sectors[current].floorRaw
+            addMover(Mover(current, false, goal,
+                if (way > 0 == amount > 0) def.speedRaw else maxOf(kotlin.math.abs(way), 1),
+                -1, null, crush = def.boom?.crush == true))
             val from = current
             current = map.linedefs.firstNotNullOfOrNull { l ->
                 if (l.side1 < 0 || sides[l.side0].sector != from) return@firstNotNullOfOrNull null

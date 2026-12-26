@@ -366,6 +366,29 @@ class SimulatorTest {
     }
 
     @Test
+    fun `each stair step ends one above the step before it, wherever its own floor lay`() {
+        // E4M8: the room at the top of the flight already lies as high as the last step ends.
+        for (start in listOf(16, 4, 0, -24, 40)) {
+            val s = sim(SyntheticMapWad.stairsChain(8))
+            s.sectors[2].floorRaw = start shl 16
+            repeat(12) { s.tick(TicCmd(forward = 50)) }
+            repeat(260) { s.tick(TicCmd()) }
+            assertEquals(listOf(0, 8, 16), List(3) { s.sectors[it].floorRaw shr 16 }, "second step from $start")
+        }
+    }
+
+    @Test
+    fun `a stair step that lies too high drops to its height at once`() {
+        val s = sim(SyntheticMapWad.stairsChain(8))
+        s.sectors[2].floorRaw = 40 shl 16
+        var tics = 0
+        while (s.sectors[1].floorRaw == 0 && tics++ < 60) s.tick(TicCmd(forward = 50))
+        s.tick(TicCmd())
+        assertTrue(s.sectors[1].floorRaw shr 16 in 0..7, "the first step is still on its way: ${s.sectors[1].floorRaw shr 16}")
+        assertEquals(16, s.sectors[2].floorRaw shr 16)
+    }
+
+    @Test
     fun `candles and the hanging bodies that block nobody let the player through`() {
         for ((type, stops) in listOf(34 to false, 59 to false, 60 to false, 61 to false, 62 to false, 63 to false,
             30 to true, 35 to true, 53 to true)) {

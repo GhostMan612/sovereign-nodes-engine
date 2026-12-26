@@ -5,6 +5,11 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import dev.sovereign.nodesengine.wad.MapError
+import dev.sovereign.nodesengine.wad.MapLoader
+import dev.sovereign.nodesengine.wad.MapResult
+import dev.sovereign.nodesengine.wad.WadFile
+import dev.sovereign.nodesengine.wad.WadKind
 
 class Op3MergedHostTest {
     @Test
@@ -61,12 +66,10 @@ class Op3MergedHostTest {
         assertEquals(5301, MergedOperationHost.op4.normalExitLine)
         assertEquals(5424, MergedOperationHost.op4.totalLines)
         // Op5: E9M7 = E4M1..E4M6, secret E4M2 -> E4M9,
-        // return into E4M3; E4M7/E4M8/E4M9 stay singletons.
+        // return into E4M3; E4M9 stays a singleton.
         assertEquals(
             "E9M7",
             MergedOperationHost.definitionForFirstOrigin("E4M1")?.mapName)
-        assertNull(MergedOperationHost.definitionForFirstOrigin("E4M7"))
-        assertNull(MergedOperationHost.definitionForFirstOrigin("E4M8"))
         assertNull(MergedOperationHost.definitionForFirstOrigin("E4M9"))
         assertNull(MergedOperationHost.definitionForMap("E4M7"))
         assertNull(MergedOperationHost.definitionForMap("E4M9"))
@@ -82,6 +85,29 @@ class Op3MergedHostTest {
         assertEquals("E4M6", MergedOperationHost.op5.normalExitOrigin)
         assertEquals(5020, MergedOperationHost.op5.normalExitLine)
         assertEquals(5193, MergedOperationHost.op5.totalLines)
+        // Op6: E9M8 = E4M7+E4M8, no secret; E4M8 is the one
+        // boss finale co-resident in a merged lump, while
+        // E1M8/E2M8/E3M8 stay singletons.
+        assertEquals(
+            "E9M8",
+            MergedOperationHost.definitionForFirstOrigin("E4M7")?.mapName)
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E4M8"))
+        assertNull(MergedOperationHost.definitionForMap("E4M8"))
+        assertEquals(
+            "E9M8",
+            MergedOperationHost.definitionForMap("E9M8")?.mapName)
+        assertNull(MergedOperationHost.definitionForReturnOrigin("E4M8"))
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E1M8"))
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E2M8"))
+        assertEquals(3, MergedOperationHost.op6.entryChapterIndex)
+        assertEquals(6, MergedOperationHost.op6.entryMapIndex)
+        assertEquals("OPSEAM8", MergedOperationHost.op6.infoLump)
+        assertEquals("E4M8", MergedOperationHost.op6.normalExitOrigin)
+        assertEquals(
+            listOf(2248, 2249, 2250, 2251, 2252, 2253, 2254, 2255),
+            MergedOperationHost.op6.normalExitLines)
+        assertNull(MergedOperationHost.op6.secretExitOrigin)
+        assertEquals(2680, MergedOperationHost.op6.totalLines)
     }
 
     @Test
@@ -129,6 +155,13 @@ class Op3MergedHostTest {
         assertEquals("E4M6", d.originForSector(875))
         assertNull(d.originForSector(876)) // first join sector
         assertNull(d.originForSector(906)) // last join sector
+        val f = MergedOperationHost.op6
+        assertEquals("E4M7", f.originForSector(0))
+        assertEquals("E4M7", f.originForSector(287))
+        assertEquals("E4M8", f.originForSector(288))
+        assertEquals("E4M8", f.originForSector(510))
+        assertNull(f.originForSector(511)) // first join sector
+        assertNull(f.originForSector(515)) // last join sector
     }
 
     @Test
@@ -272,6 +305,51 @@ class Op3MergedHostTest {
                     chapterIndex = 3, mapIndex = 1))
                 .beginCluster(
                     MergedOperationHost.op5.origins, "E9M7"))
+        // Op6: E9M7's normal exit lands on E4M7, which now
+        // enters E9M8; E9M8's exit advances from E4M8 across
+        // the chapter boundary to E5M1 (SIGIL). No secret.
+        assertEquals(
+            "E9M8",
+            MergedOperationHost.definitionForFirstOrigin("E4M7")?.mapName)
+        val atE4M7 = CampaignPosition(chapterIndex = 3, mapIndex = 6)
+        assertTrue(MergedOperationHost.isConsecutive(
+            MergedOperationHost.op6, atE4M7))
+        val exit6 = MergedOperationHost.exitAdvancePosition(
+            atE4M7, MergedOperationHost.op6.origins, secretExit = false)!!
+        assertEquals("E4M8", exit6.mapLumpName())
+        val next6 = CampaignAdvance.advance(exit6, secretExit = false)
+        assertTrue(next6 is AdvanceResult.NextMap)
+        assertEquals(
+            "E5M1",
+            (next6 as AdvanceResult.NextMap).position.mapLumpName())
+        assertTrue(next6.chapterBoundary)
+        assertNull(
+            MergedOperationHost.exitAdvancePosition(
+                atE4M7, MergedOperationHost.op6.origins, secretExit = true))
+        // Wrong position/cluster fails closed; binds at E4M7
+        // only, not at E4M6 or E4M8. The stitch guard still
+        // refuses a boss-finale graft outright.
+        assertNull(
+            MergedOperationHost.exitAdvancePosition(
+                atE4M1, MergedOperationHost.op6.origins, secretExit = false))
+        assertNull(
+            MergedOperationHost.exitAdvancePosition(
+                atE4M7, listOf("E4M7"), secretExit = false))
+        assertTrue(
+            GameStateMachine(position = atE4M7).beginCluster(
+                MergedOperationHost.op6.origins, "E9M8"))
+        assertFalse(
+            GameStateMachine(position = atE4M1).beginCluster(
+                MergedOperationHost.op6.origins, "E9M8"))
+        assertFalse(
+            GameStateMachine(
+                position = CampaignPosition(
+                    chapterIndex = 3, mapIndex = 7))
+                .beginCluster(
+                    MergedOperationHost.op6.origins, "E9M8"))
+        assertFalse(
+            SeamCaller.isConsecutiveCluster(
+                atE4M7, MergedOperationHost.op6.origins))
         // The stitch guard still refuses E3M3..E3M7 grafts
         // (unassigned in the stitch plan), but the registered
         // merged lump binds at entry and at the E3M7 return.
@@ -474,6 +552,32 @@ class Op3MergedHostTest {
          "crossings":$crossings}
     """.trimIndent().toByteArray()
 
+    private fun opseam8(
+        exits: String = """[
+         {"map":"E4M8","line":877,"merged_line":2248,"kind":"normal"},
+         {"map":"E4M8","line":878,"merged_line":2249,"kind":"normal"},
+         {"map":"E4M8","line":879,"merged_line":2250,"kind":"normal"},
+         {"map":"E4M8","line":880,"merged_line":2251,"kind":"normal"},
+         {"map":"E4M8","line":881,"merged_line":2252,"kind":"normal"},
+         {"map":"E4M8","line":882,"merged_line":2253,"kind":"normal"},
+         {"map":"E4M8","line":883,"merged_line":2254,"kind":"normal"},
+         {"map":"E4M8","line":884,"merged_line":2255,"kind":"normal"}]""",
+    ): ByteArray = """
+        {"format":2,"map":"E9M8","maps":[
+         {"map":"E4M7","lines":[0,1371],"sectors":[0,288],
+          "start":[0,-192,90],"tag_base":0},
+         {"map":"E4M8","lines":[1371,2651],"sectors":[288,511],
+          "start":[32,2592,90],"tag_base":1000}],
+         "joins":[{"name":"E4M7-E4M8","sectors":[511,516],
+          "switch_line":1177,"exit_line":456,"entry_line":1553,
+          "opened":[{"line":456,"pieces":[2677]},
+                    {"line":1553,"pieces":[2678]},
+                    {"line":1019,"pieces":[2679]}],
+          "trips":[{"line":2655},{"line":2676}]}],
+         "exits":$exits,
+         "crossings":[]}
+    """.trimIndent().toByteArray()
+
     @Test
     fun `OPSEAM4 and OPSEAM5 format 2 register the lumps`() {
         val a = MergedOperationHost.parseFacts(
@@ -523,6 +627,27 @@ class Op3MergedHostTest {
         assertEquals("E4M5", e.pieceOrigins[5172])
         assertEquals("E4M2", e.originForLine(1145))
         assertEquals("E4M6", e.originForLine(5020))
+        // Op6: gate pieces 2677/2679 draw with E4M7, entry
+        // piece 2678 with E4M8; boss regions carry both
+        // origins' sector ranges and tag bases (E4M8's 666
+        // is 1666, its 999 is 1999).
+        val g = MergedOperationHost.parseFacts(
+            opseam8(), MergedOperationHost.op6)!!
+        assertEquals("E9M8", g.mapName)
+        assertEquals(listOf("E4M7-E4M8"), g.joins.map { it.name })
+        assertEquals("E4M7", g.pieceOrigins[2677])
+        assertEquals("E4M8", g.pieceOrigins[2678])
+        assertEquals("E4M7", g.pieceOrigins[2679])
+        assertEquals("E4M7", g.originForLine(456))
+        assertEquals("E4M7", g.originForLine(1019))
+        assertEquals("E4M8", g.originForLine(1553))
+        assertEquals(2, g.bossRegions.size)
+        assertEquals("E4M7", g.bossRegions[0].map)
+        assertEquals(0..287, g.bossRegions[0].sectors)
+        assertEquals(0, g.bossRegions[0].tagBase)
+        assertEquals("E4M8", g.bossRegions[1].map)
+        assertEquals(288..510, g.bossRegions[1].sectors)
+        assertEquals(1000, g.bossRegions[1].tagBase)
     }
 
     @Test
@@ -652,6 +777,30 @@ class Op3MergedHostTest {
         assertNull(
             MergedOperationHost.parseFacts(
                 opseam7(), MergedOperationHost.op4))
+        // Op6: exit pad must list all eight sides, exactly;
+        // a secret exit or cross-definition fails closed.
+        assertNull(
+            MergedOperationHost.parseFacts(
+                opseam8(
+                    exits = """[
+                     {"map":"E4M8","merged_line":2248,"kind":"normal"}]"""),
+                MergedOperationHost.op6))
+        assertNull(
+            MergedOperationHost.parseFacts(
+                opseam8(
+                    exits = """[
+                     {"map":"E4M8","merged_line":2248,"kind":"secret"},
+                     {"map":"E4M8","merged_line":2249,"kind":"normal"},
+                     {"map":"E4M8","merged_line":2250,"kind":"normal"},
+                     {"map":"E4M8","merged_line":2251,"kind":"normal"},
+                     {"map":"E4M8","merged_line":2252,"kind":"normal"},
+                     {"map":"E4M8","merged_line":2253,"kind":"normal"},
+                     {"map":"E4M8","merged_line":2254,"kind":"normal"},
+                     {"map":"E4M8","merged_line":2255,"kind":"normal"}]"""),
+                MergedOperationHost.op6))
+        assertNull(
+            MergedOperationHost.parseFacts(
+                opseam8(), MergedOperationHost.op5))
     }
 
     @Test
@@ -718,9 +867,33 @@ class Op3MergedHostTest {
         assertNull(MergedOperationHost.exitAdvancePosition(
             CampaignPosition(chapterIndex = 1, mapIndex = -1),
             MergedOperationHost.op2b.origins, secretExit = false))
+        assertNull(MergedOperationHost.exitAdvancePosition(
+            CampaignPosition(chapterIndex = 3, mapIndex = 5),
+            MergedOperationHost.op6.origins, secretExit = false))
         // Entry positions still advance.
         assertTrue(MergedOperationHost.exitAdvancePosition(
             CampaignPosition(chapterIndex = 0, mapIndex = 5),
             MergedOperationHost.op2a.origins, secretExit = false) != null)
+    }
+
+    @Test
+    fun `E9M8 exit without SIGIL in pack fails closed, no crash`() {
+        // The campaign order crosses to E5M1 whether or not
+        // SIGIL is in the pack; loading the absent map is a
+        // typed Err (host buildSimulator returns null, seam
+        // restores READY/intermission), never a throw.
+        val atE4M7 = CampaignPosition(chapterIndex = 3, mapIndex = 6)
+        val exit6 = MergedOperationHost.exitAdvancePosition(
+            atE4M7, MergedOperationHost.op6.origins, secretExit = false)!!
+        val next = CampaignAdvance.advance(exit6, secretExit = false)
+            as AdvanceResult.NextMap
+        assertEquals("E5M1", next.position.mapLumpName())
+        assertTrue(next.chapterBoundary)
+        val emptyPack = WadFile(WadKind.PWAD, emptyList())
+        val loaded = MapLoader.load(emptyPack, next.position.mapLumpName())
+        assertTrue(loaded is MapResult.Err)
+        assertEquals(
+            MapError.MapNotFound("E5M1"),
+            (loaded as MapResult.Err).error)
     }
 }

@@ -9,13 +9,14 @@ import dev.sovereign.nodesengine.wad.MapData
 /**
  * Host routing for merged Operation lumps beyond Op1 (E9M2 =
  * E1M6+E1M7, E9M3 = E2M1..E2M4, E9M4 = E2M5+E2M6+E2M7, E9M5 =
- * E3M1+E3M2, E9M6 = E3M3..E3M7, E9M7 = E4M1..E4M6;
- * E1M8/E2M8/E3M8 boss and E2M9/E3M9/E4M9 secret stay
- * singletons; E4M7/E4M8 stay singletons too).
+ * E3M1+E3M2, E9M6 = E3M3..E3M7, E9M7 = E4M1..E4M6,
+ * E9M8 = E4M7+E4M8; E1M8/E2M8/E3M8 boss and
+ * E2M9/E3M9/E4M9 secret stay singletons. E4M8 is the one
+ * boss finale co-resident in a merged lump).
  * Placements/sector ranges are the handoff coordinates for
  * those lumps; no map payload here.
  *
- * Each lump carries its own facts lump (OPSEAM2..OPSEAM7, same
+ * Each lump carries its own facts lump (OPSEAM2..OPSEAM8, same
  * format 2 as OPSEAMS) because a pack keeps only the last lump
  * of a name. The host activates merged routing only for a lump
  * whose facts parse and agree with the definition below -- a
@@ -27,13 +28,15 @@ import dev.sovereign.nodesengine.wad.MapData
  * to no origin. Campaign advance runs from the exit's origin:
  * the final origin's normal exit (E1M7 -> E1M8, E2M4 -> E9M4
  * via E2M5, E2M7 -> E2M8, E3M2 -> E9M6 via E3M3,
- * E3M7 -> E3M8, E4M6 -> E4M7), or an internal secret exit
+ * E3M7 -> E3M8, E4M6 -> E9M8 via E4M7, E4M8 -> E5M1
+ * across the chapter boundary), or an internal secret exit
  * (E9M4: E2M5 ->
  * E2M9, return landing at E2M6's start inside the lump with
  * the snapshot restored, Op1 pattern; E9M6: E3M6 -> E3M9,
  * return landing at E3M7's start likewise; E9M7: E4M2 ->
  * E4M9, return landing at E4M3's start likewise).
- * E9M5's live exit is the four sides of one walk-over pad.
+ * E9M5's live exit is the four sides of one walk-over pad;
+ * E9M8's is all eight sides of E4M8's exit pad.
  */
 object MergedOperationHost {
 
@@ -245,8 +248,29 @@ object MergedOperationHost {
         totalLines = 5193,
     )
 
+    val op6 = Definition(
+        mapName = "E9M8",
+        infoLump = "OPSEAM8",
+        origins = listOf("E4M7", "E4M8"),
+        sectorRanges = listOf(
+            "E4M7" to 0..287,
+            "E4M8" to 288..510,
+        ),
+        starts = listOf(
+            Triple(0, -192, 90), // E4M7
+            Triple(32, 2592, 90), // E4M8
+        ),
+        entryChapterIndex = 3,
+        entryMapIndex = 6,
+        normalExitOrigin = "E4M8",
+        // All eight sides of E4M8's walk-over exit pad.
+        normalExitLines = listOf(
+            2248, 2249, 2250, 2251, 2252, 2253, 2254, 2255),
+        totalLines = 2680,
+    )
+
     val definitions: List<Definition> =
-        listOf(op2a, op2b, op3a, op3b, op4, op5)
+        listOf(op2a, op2b, op3a, op3b, op4, op5, op6)
 
     fun definitionForMap(mapName: String): Definition? =
         definitions.firstOrNull {
@@ -279,8 +303,11 @@ object MergedOperationHost {
     /**
      * True iff [definition]'s origins are the consecutive
      * campaign maps starting at its entry position in
-     * [position]'s chapter, ending before the chapter finale
-     * (the boss singleton is never co-resident). Deliberately
+     * [position]'s chapter, ending at or before the chapter
+     * finale: every registered lump ends before it except
+     * E9M8, which ends on E4M8 itself (its exit then crosses
+     * the chapter boundary to E5M1). Ending past the finale
+     * is refused. Deliberately
      * not [SeamCaller.isConsecutiveCluster]: that guard also
      * refuses stitch-plan-unassigned maps (E3M3..E3M7), which
      * is right for prepared stitch grafts but would refuse
@@ -296,7 +323,7 @@ object MergedOperationHost {
         }
         val finalIndex =
             definition.entryMapIndex + definition.origins.size - 1
-        if (finalIndex >= position.normalFinaleIndex) return false
+        if (finalIndex > position.normalFinaleIndex) return false
         return definition.origins.indices.all { i ->
             definition.origins[i] == CampaignMaps.mapName(
                 position.chapter.id, definition.entryMapIndex + i)
