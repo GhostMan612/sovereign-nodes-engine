@@ -1,0 +1,39 @@
+{
+ "date": "2026-12-17",
+ "round": "D5 round34 round3-final census+displacement+gate+disjoint",
+ "baseline": "2faa872 (engine cc7c979)",
+ "corpus": "0/8",
+ "ladderFULL": 6977,
+ "player": "199/932/77",
+ "wake": "40/165/1475/96",
+ "candidate": {
+  "form": "d3far256+jhnonproj",
+  "FULL": 9845,
+  "deaths": "739/253/2091/604/922/4253/473/510",
+  "reg": [
+   "E3M9.stuck125->131",
+   "MAP10.stuck33->93"
+  ],
+  "playerWake": "byte-identical md5 33ece826/c4f7db50 (round33)"
+ },
+ "census": {
+  "MAP10": "stuck93=35<=1817+58 gained-window+0 after; PLAYER_ONLY window72",
+  "E3M9": "stuck131 all<=1659, gained-window0"
+ },
+ "formsRun": 81,
+ "censusRuns": 6,
+ "eyes": 3,
+ "survivors": 0,
+ "integrated": false,
+ "brackets": {
+  "cap40+lkstephitscan": 10708,
+  "cap40+lkstepproj": 10112,
+  "lkstepproj": 9985,
+  "d3far256": 9413,
+  "far288+jhnonproj": 7409
+ },
+ "gate": "plateau224-272 exact, cliff(272,288]",
+ "knockback": "all falsified best kbmelee8073/15reg",
+ "recovery": "prior agent restart-drain at 40/73, resumed 33+8 crosses, 0 re-runs",
+ "status": "pass"
+}

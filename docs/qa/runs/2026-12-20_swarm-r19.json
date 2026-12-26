@@ -1,0 +1,54 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "2b5fbf00b93ab33316bc4fd99d4e0285858fbd5d",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R15; python verifier last-wins follow-up still open (fail-closed direction)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Lane01 cluster patch integrated: SeamCaller campaignClusterSpecs/specForPosition/routeStartPrepared/mayStitchEntry/entrySingleMap + EngineHost seamHosts map, prepareCampaignClusters both clusters independently fail-closed, startCampaignEntry E1M1-or-E1M4 routing, enterSeamNext rejoin build on cluster-first-origin arrival, cluster-save load either lump; SNSV untouched; +10 tests",
+    "E1M4+E1M5 rejoin cluster now prepared/routed (opening E1M1-E1M3 + rejoin E1M4+E1M5; E1M9 secret singleton excluded, returns to E1M4 where rejoin routes); real-pack/device UNTESTED",
+    "Lane02 latch fix FLAG-EXCLUDED untouched (flag call_01a293018810776db3e933ee5217f9c5 on initial recon exec; latch fix not attempted, flagged material not read; resume needs Glenn go-ahead naming that call); docs/QA done by integrator"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance + laptop real-pack bake both-cluster GRAFTED vs fallback report (incl. OP1-E1M4-E1M5 graft, boot cost x2, mid-rejoin save/load)",
+    "Lane02 latch fix resume only on Glenn go-ahead naming call_01a293018810776db3e933ee5217f9c5",
+    "Python catalog verifier duplicate hardening (object_pairs_hook) follow-up"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "flag_note": "lane02 latch fix flag-excluded untouched call_01a293018810776db3e933ee5217f9c5; resume needs Glenn go-ahead naming that call; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "e957c624f29036341351a7468d18037053921c17",
+  "lanes_integrated": [
+    "lane01-cluster"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane02-latch-fix flag-excluded untouched"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added",
+  "pr": 11,
+  "production_sources": 65,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert e957c624f29036341351a7468d18037053921c17 plus R19 docs/QA commit",
+  "run": "swarm-r19-integration",
+  "status": "pass",
+  "suite": "666/666",
+  "suite_base": "656/656",
+  "suite_first_run": "666/666 integrator manual kotlinc/JUnit run in shared clone (636 core/vanilla/ext + 30 tools-wad); counts derived review_packet.py counts base 2b5fbf0 -> head e957c62 @Test 656->666 production_sources 65->65; anchor unchanged no playsim/sim/renderer/save diff"
+}

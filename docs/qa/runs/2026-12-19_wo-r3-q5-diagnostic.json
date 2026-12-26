@@ -1,0 +1,29 @@
+{
+  "run": "wo-r3-q5-synthetic-save-diagnostic",
+  "date": "2026-12-19",
+  "status": "fail",
+  "pr": 11,
+  "base": "a5d630e5ad9ac7c04cdbed7d5ef91c6deb001d1c",
+  "head": "d1e9868414ef6995ceb547dda5ce67b0ad3dfc7b",
+  "tested_tree": "56ef8caca842bf1abc8b812962d585d56b2af1b5",
+  "scope": "SNE-TEST-Q5-001, ten external JUnit cases on the same compiled engine-core classes. The Q6 integration did not change the save implementation.",
+  "suite": "3/10",
+  "repetitions": 2,
+  "same_failures": true,
+  "test_source_sha256": "41b901b95727209003779c1cf1fb91a270cba439151820c33eb696c9fb675cc2",
+  "controls": ["strictCleanContinuation", "matchingExtendedConfigurationsLoad", "seedMismatchIsAtomic"],
+  "failed": [
+    "strictBytesDiscardDecisionsAndTriggers",
+    "strictBytesDiscardZoneState",
+    "strictRoundTripHasUnchangedHashAtSameTic",
+    "strictDirectApplyRejectsDirectorBeforeMutation",
+    "classicDirectApplyRejectsDirectorBeforeMutation",
+    "compatibilityMismatchIsAtomic",
+    "settingsMismatchIsAtomic"
+  ],
+  "fixture": "Synthetic three-room map, seed 42, skill 3, five forward commands. Inject one Director decision and one fired trigger with an empty zone. Test zone marker separately.",
+  "clean_tic_5": "74c68ca491272c407dea257df98624d9682ffadcabaae5381df02bb8b87f06f1",
+  "restored_tic_5": "c01de679950954ee6703ceb583a8605a7850a1d25dcb1049172fb3aaaa00ba89",
+  "device": "untested",
+  "rollback": "No production save changes in d1e9868414ef6995ceb547dda5ce67b0ad3dfc7b; diagnostic used in-memory fixtures only."
+}

@@ -1,0 +1,437 @@
+{
+ "output_map": "E9M7",
+ "info_lump": "OPSEAM7",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "maps": [
+  {"name": "E4M1", "turn": 270, "at": [576, -4672], "tag_base": 0},
+  {"name": "E4M2", "turn": 0, "at": [640, -3520], "tag_base": 1000},
+  {
+   "name": "E4M3",
+   "turn": 0,
+   "at": [0, 0],
+   "tag_base": 2000,
+   "fixes": [
+    {
+     "line": 253,
+     "special": 33,
+     "why": "the red door before the exit stays open once the key has opened it: keys are taken away at the next map, so a door that shuts again would end the way back from E4M4, or lock the player in behind it"
+    },
+    {
+     "line": 306,
+     "special": 33,
+     "why": "the red door before the exit stays open once the key has opened it: keys are taken away at the next map, so a door that shuts again would end the way back from E4M4, or lock the player in behind it"
+    }
+   ]
+  },
+  {"name": "E4M4", "turn": 0, "at": [3392, 960], "raise": 168, "tag_base": 3000},
+  {
+   "name": "E4M5",
+   "turn": 180,
+   "at": [5248, 2688],
+   "raise": 160,
+   "tag_base": 4000,
+   "fixes": [
+    {"line": 817, "special": 34, "why": "the yellow door before the exit stays open once the key has opened it, for the same reason as in E4M3"},
+    {"line": 824, "special": 34, "why": "the yellow door before the exit stays open once the key has opened it, for the same reason as in E4M3"},
+    {"line": 308, "special": 0, "why": "works a room that is not there"},
+    {"line": 309, "special": 0, "why": "works a room that is not there"},
+    {"line": 310, "special": 0, "why": "works a room that is not there"},
+    {"line": 311, "special": 0, "why": "works a room that is not there"},
+    {"line": 312, "special": 0, "why": "works a room that is not there"},
+    {"line": 331, "special": 0, "why": "works a room that is not there"}
+   ],
+   "rocks": [
+    {
+     "why": "a causeway through the blood, from the exit switch to the far wall: the rock is filled by the rooms of the join, and all its sides are open",
+     "wall": "GSTONE1",
+     "clear": [132, 134],
+     "poly": [
+      [784, 1640],
+      [784, 1704],
+      [648, 1704],
+      [648, 1800],
+      [672, 1800],
+      [696, 1800],
+      [696, 1864],
+      [672, 1864],
+      [648, 1864],
+      [648, 2048],
+      [648, 2100],
+      [584, 2100],
+      [584, 2032],
+      [584, 1640]
+     ]
+    }
+   ]
+  },
+  {"name": "E4M6", "turn": 0, "at": [5120, -256], "raise": -320, "tag_base": 5000}
+ ],
+ "styles": {
+  "default": {
+   "light": 128,
+   "wall": "GSTONE1",
+   "floor_flat": "FLAT5_1",
+   "ceiling_flat": "FLOOR7_2",
+   "riser": "GSTONE1",
+   "track": "SUPPORT3",
+   "door_face": "GSTONE1",
+   "door_floor": "FLAT5_1",
+   "door_ceiling": "FLAT5_1"
+  },
+  "marble": {
+   "light": 128,
+   "wall": "GSTONE1",
+   "floor_flat": "MFLR8_4",
+   "ceiling_flat": "DEM1_5",
+   "riser": "GSTONE1",
+   "track": "SUPPORT3",
+   "door_face": "GSTONE1",
+   "door_floor": "MFLR8_4",
+   "door_ceiling": "MFLR8_4"
+  },
+  "wood": {
+   "light": 128,
+   "wall": "WOOD1",
+   "floor_flat": "FLAT5_2",
+   "ceiling_flat": "FLAT5_1",
+   "riser": "STEP5",
+   "track": "SUPPORT3",
+   "door_face": "WOOD1",
+   "door_floor": "FLAT5_2",
+   "door_ceiling": "FLAT5_2"
+  },
+  "rock": {
+   "light": 128,
+   "wall": "SP_ROCK1",
+   "floor_flat": "MFLR8_3",
+   "ceiling_flat": "MFLR8_3",
+   "riser": "SP_ROCK1",
+   "track": "SP_ROCK1",
+   "door_face": "SP_ROCK1",
+   "door_floor": "MFLR8_3",
+   "door_ceiling": "MFLR8_3"
+  }
+ },
+ "joins": [
+  {
+   "name": "E4M1-E4M2",
+   "line_up": true,
+   "about": "step onto the exit gate and the wall behind it lifts: one room, and E4M2's first room through its far corner",
+   "from": {"map": "E4M1", "line": 443, "door": 441, "special": 106},
+   "to": {"map": "E4M2", "line": 1},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [384, -3520, 448, -3504], "floor": 8},
+    {
+     "id": "room",
+     "poly": [[368, -3504], [368, -3376], [592, -3376], [629, -3403], [693, -3467], [656, -3488], [656, -3504]],
+     "floor": 0,
+     "ceiling": 128,
+     "base": 0
+    },
+    {
+     "id": "lamp",
+     "inside": "room",
+     "rect": [464, -3472, 512, -3424],
+     "floor": 0,
+     "ceiling": 136,
+     "wall": "SUPPORT3",
+     "ceiling_flat": "TLITE6_5",
+     "light": 176
+    },
+    {"id": "entry", "door": "entry", "poly": [[629, -3403], [640, -3392], [704, -3456], [693, -3467]], "floor": 0}
+   ],
+   "trips": [
+    {"from": [384, -3504], "to": [448, -3504], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [592, -3504], "to": [592, -3376], "special": 106, "tag": "entry", "does": "open the wall into E4M2"}
+   ],
+   "things": [
+    {"type": 3001, "at": [600, -3424], "angle": 180, "flags": 15},
+    {"type": 3001, "at": [560, -3472], "angle": 180, "flags": 14},
+    {"type": 2008, "at": [392, -3400]},
+    {"type": 2011, "at": [632, -3480]}
+   ],
+   "route": [[416, -3520], [430, -3470], [672, -3424]]
+  },
+  {
+   "name": "E4M2-E4M3",
+   "line_up": true,
+   "style": "wood",
+   "about": "the wall with the exit switch lifts: a landing, stairs down, and the wall beside the lift at E4M3's start",
+   "from": {"map": "E4M2", "line": 593},
+   "to": {"map": "E4M3", "line": 448, "part": true},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [736, -1000, 800, -984], "floor": 184},
+    {"id": "landing", "rect": [656, -984, 880, -912], "floor": 184, "ceiling": 312, "base": 64},
+    {
+     "id": "landing-lamp",
+     "inside": "landing",
+     "rect": [688, -968, 736, -928],
+     "floor": 184,
+     "ceiling": 320,
+     "wall": "SUPPORT3",
+     "ceiling_flat": "TLITE6_5",
+     "light": 176
+    },
+    {"id": "stairs", "steps": 7, "climbs": "n", "rect": [784, -912, 880, -576], "floor": [184, 64], "ceiling": 288, "base": 64},
+    {"id": "hall", "rect": [784, -576, 880, -144], "floor": 64, "ceiling": 192, "base": 64},
+    {
+     "id": "hall-lamp-1",
+     "inside": "hall",
+     "rect": [808, -528, 856, -480],
+     "floor": 64,
+     "ceiling": 200,
+     "wall": "SUPPORT3",
+     "ceiling_flat": "TLITE6_5",
+     "light": 176
+    },
+    {
+     "id": "hall-lamp-2",
+     "inside": "hall",
+     "rect": [808, -256, 856, -208],
+     "floor": 64,
+     "ceiling": 200,
+     "wall": "SUPPORT3",
+     "ceiling_flat": "TLITE6_5",
+     "light": 176
+    },
+    {"id": "entry", "door": "entry", "rect": [784, -144, 880, -128], "floor": 64}
+   ],
+   "trips": [
+    {"from": [736, -984], "to": [800, -984], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [784, -320], "to": [880, -320], "special": 106, "tag": "entry", "does": "open the wall into E4M3"}
+   ],
+   "things": [
+    {"type": 3001, "at": [848, -944], "angle": 180, "flags": 15},
+    {"type": 3002, "at": [832, -400], "angle": 270, "flags": 14},
+    {"type": 3001, "at": [832, -176], "angle": 270, "flags": 15},
+    {"type": 2012, "at": [680, -968]},
+    {"type": 2008, "at": [680, -932]},
+    {"type": 2008, "at": [804, -448]},
+    {"type": 2011, "at": [860, -304]}
+   ],
+   "route": [[768, -1000], [832, -948], [832, -128]]
+  },
+  {
+   "name": "E4M3-E4M4",
+   "line_up": true,
+   "style": "wood",
+   "about": "step on the exit pad and a gate in the long wall of the exit room lifts: one small room, and the hidden door behind E4M4's start",
+   "from": {"map": "E4M3", "line": 518, "also": [519, 520, 521], "door": 223, "part": true, "face": "WOODGARG", "special": 106},
+   "to": {"map": "E4M4", "line": 20},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [1984, -752, 2000, -688], "floor": 168},
+    {"id": "room", "rect": [2000, -800, 2080, -640], "floor": 168, "ceiling": 272, "base": 168},
+    {"id": "entry", "door": "entry", "rect": [2080, -768, 2096, -704], "floor": 168}
+   ],
+   "trips": [
+    {"from": [2000, -752], "to": [2000, -688], "special": 106, "tag": "outer", "does": "keep the gate open behind the player (two-way join)"},
+    {"from": [2032, -800], "to": [2032, -640], "special": 106, "tag": "entry", "does": "open the hidden door behind E4M4's start"}
+   ],
+   "things": [{"type": 3001, "at": [2040, -668], "angle": 270, "flags": 14}, {"type": 2008, "at": [2060, -780]}, {"type": 2011, "at": [2020, -780]}],
+   "route": [[1984, -720], [2096, -736]]
+  },
+  {
+   "name": "E4M4-E4M5",
+   "line_up": true,
+   "style": "marble",
+   "about": "step into the light of the exit and the wall behind it lifts: a stone room, round one corner, and the wall in front of E4M5's start",
+   "from": {"map": "E4M4", "line": 412, "also": [411, 413], "door": 409, "special": 106},
+   "to": {"map": "E4M5", "line": 783, "part": true},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [3488, 1152, 3616, 1168], "floor": 264},
+    {
+     "id": "room",
+     "poly": [[3344, 1168], [3616, 1168], [3616, 1216], [3520, 1216], [3392, 1344], [3392, 1424], [3288, 1424], [3304, 1344]],
+     "floor": 264,
+     "ceiling": 392,
+     "base": 264
+    },
+    {
+     "id": "lamp",
+     "inside": "room",
+     "rect": [3400, 1184, 3448, 1232],
+     "floor": 264,
+     "ceiling": 400,
+     "wall": "SUPPORT3",
+     "ceiling_flat": "TLITE6_5",
+     "light": 176
+    },
+    {"id": "entry", "door": "entry", "rect": [3288, 1424, 3384, 1440], "floor": 264}
+   ],
+   "trips": [
+    {"from": [3488, 1168], "to": [3616, 1168], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [3304, 1344], "to": [3392, 1344], "special": 106, "tag": "entry", "does": "open the wall in front of E4M5's start"}
+   ],
+   "things": [
+    {"type": 3002, "at": [3376, 1256], "angle": 0, "flags": 15},
+    {"type": 3001, "at": [3368, 1312], "angle": 315, "flags": 14},
+    {"type": 2012, "at": [3592, 1192]},
+    {"type": 2008, "at": [3320, 1392]},
+    {"type": 2008, "at": [3352, 1400]}
+   ],
+   "route": [[3552, 1152], [3500, 1190], [3336, 1440]]
+  },
+  {
+   "name": "E4M5-E4M6",
+   "line_up": true,
+   "style": "rock",
+   "about": "a stone causeway leads from the exit switch across the blood to the far wall. The switch lifts the wall: a cave, and the rock beside E4M6's start",
+   "from": {"map": "E4M5", "line": 860, "door": 1070, "special": 115},
+   "to": {"map": "E4M6", "line": 123},
+   "opens": [
+    {"map": "E4M5", "line": 1071},
+    {"map": "E4M5", "line": 1072},
+    {"map": "E4M5", "line": 1073},
+    {"map": "E4M5", "line": 1074},
+    {"map": "E4M5", "line": 1075},
+    {"map": "E4M5", "line": 1076},
+    {"map": "E4M5", "line": 1077},
+    {"map": "E4M5", "line": 1078},
+    {"map": "E4M5", "line": 1079},
+    {"map": "E4M5", "line": 1080},
+    {"map": "E4M5", "line": 1081},
+    {"map": "E4M5", "line": 1082}
+   ],
+   "rooms": [
+    {
+     "id": "causeway",
+     "poly": [
+      [4464, 1048],
+      [4464, 984],
+      [4480, 984],
+      [4600, 984],
+      [4600, 888],
+      [4600, 824],
+      [4600, 640],
+      [4600, 624],
+      [4664, 624],
+      [4664, 656],
+      [4664, 1048],
+      [4480, 1048]
+     ],
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "floor_flat": "FLAT10",
+     "ceiling_flat": "DEM1_5",
+     "light": 144,
+     "floor": -224,
+     "ceiling": 32,
+     "base": -224
+    },
+    {
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "floor_flat": "FLAT10",
+     "ceiling_flat": "DEM1_5",
+     "light": 144,
+     "floor": -240,
+     "ceiling": 32,
+     "base": -224,
+     "id": "step-1",
+     "rect": [4576, 824, 4600, 888]
+    },
+    {
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "floor_flat": "FLAT10",
+     "ceiling_flat": "DEM1_5",
+     "light": 144,
+     "floor": -264,
+     "ceiling": 32,
+     "base": -224,
+     "id": "step-2",
+     "rect": [4552, 824, 4576, 888]
+    },
+    {"id": "outer", "door": "outer", "rect": [4600, 608, 4664, 624], "floor": -224, "track": "SUPPORT3", "door_face": "GSTLION"},
+    {
+     "id": "cave",
+     "poly": [[4600, 608], [4664, 608], [4728, 592], [4752, 544], [4736, 512], [4690, 495], [4594, 455], [4552, 480], [4536, 544], [4560, 592]],
+     "floor": -224,
+     "ceiling": -96,
+     "base": -224
+    },
+    {"id": "entry", "door": "entry", "poly": [[4594, 455], [4690, 495], [4696, 480], [4600, 440]], "floor": -224}
+   ],
+   "trips": [
+    {"from": [4600, 608], "to": [4664, 608], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [4536, 544], "to": [4752, 544], "special": 106, "tag": "entry", "does": "open the rock beside E4M6's start"}
+   ],
+   "things": [
+    {"type": 3002, "at": [4640, 540], "angle": 90, "flags": 15},
+    {"type": 3001, "at": [4712, 560], "angle": 135, "flags": 14},
+    {"type": 3001, "at": [4576, 512], "angle": 45, "flags": 14},
+    {"type": 2012, "at": [4692, 576]},
+    {"type": 2008, "at": [4580, 576]},
+    {"type": 2048, "at": [4576, 548]},
+    {"type": 2035, "at": [4520, 896]},
+    {"type": 2035, "at": [4528, 784]}
+   ],
+   "route": [[4464, 1016], [4632, 1016], [4632, 608], [4642, 490], [4648, 460]],
+   "faces": [{"room": "step-1", "from": [4600, 888], "to": [4600, 824], "x": 40}, {"room": "step-2", "from": [4576, 888], "to": [4576, 824], "x": 64}]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E4M2", "line": 674, "why": "secret exit to E4M9, which stays its own map"},
+  {"map": "E4M6", "line": 1311, "why": "leads to E4M7, which stays its own map"}
+ ],
+ "crossings": [
+  {"name": "E4M2-E4M9", "from": {"map": "E4M2", "line": 674}, "to": {"map": "E4M9", "land": [128, 384, 270]}},
+  {"name": "E4M9-E4M3", "from": {"map": "E4M9", "line": 1622}, "to": {"map": "E4M3"}}
+ ],
+ "umapinfo": [
+  "MAP E9M1",
+  "{",
+  "  levelname = \"Operation 1\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M1\"",
+  "  next = \"E9M2\"",
+  "  nextsecret = \"E1M9\"",
+  "}",
+  "MAP E9M2",
+  "{",
+  "  levelname = \"Operation 2\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M6\"",
+  "  next = \"E1M8\"",
+  "}",
+  "MAP E9M3",
+  "{",
+  "  levelname = \"Operation 2, part 2\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M1\"",
+  "  next = \"E9M4\"",
+  "}",
+  "MAP E9M4",
+  "{",
+  "  levelname = \"Operation 3\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M5\"",
+  "  next = \"E2M8\"",
+  "  nextsecret = \"E2M9\"",
+  "}",
+  "MAP E9M5",
+  "{",
+  "  levelname = \"Operation 3, part 2\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M1\"",
+  "  next = \"E9M6\"",
+  "}",
+  "MAP E9M6",
+  "{",
+  "  levelname = \"Operation 4\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M3\"",
+  "  next = \"E3M8\"",
+  "  nextsecret = \"E3M9\"",
+  "}",
+  "MAP E9M7",
+  "{",
+  "  levelname = \"Operation 5\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E3M4\"",
+  "  next = \"E4M7\"",
+  "  nextsecret = \"E4M9\"",
+  "}"
+ ]
+}

@@ -1,0 +1,55 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-r26-head-device-untested",
+  "base": "f95f41ff3012451357cc8ad9f2e8f6cfea8514f5",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R26 (Python verifier strict duplicate keys stands 117/117)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Lane01 E3M1+E3M2 sixth cluster plan-shape integrated under Glenn go-ahead despite flags call_01a294f56e21755eb5505710c971d8e6 + call_01a2950c1689712181e841dadc50b90c: stitch plan ends at E3M1+E3M2 (702 linedefs), no E3M3 census/seam in-repo so E3M3 not grafted (Glenn plan change if wanted); OP3-E3M1-E3M2 spec, 6 clusters route order, E3M8 boss/E3M9 secret guarded singletons, no E3 secret leg asserted; +13 tests 698->711; README/START-HERE device truth updated with Glenn 20 Dec screenshot graft-denied fallback"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Lane02 secret-exit patch flag-excluded call_01a2950f5daa779ca5b229a255778493: not read/applied/pruned, Glenn fresh go-ahead naming that flag required",
+    "Literal E3M1+E3M2+E3M3 lump / E3M3 cluster assignment = plan change (Ops 4-30 transcription), Glenn call if wanted",
+    "E3 secret host/leg + CampaignMaps.secretExitTarget all-episode table fix Glenn call",
+    "Graft-denial fix device lane: all four shown clusters HOST-DRIVEN FALLBACK on Glenn 20 Dec screenshot, fail-closed proven, physical graft not accepted on real pack; denial-reason detail next",
+    "Current-head (R26) device acceptance laptop bake -> BLU B160V -> Moto G, six-cluster GRAFTED vs fallback report",
+    "Menu status strip 3-line cap: 4th/5th/6th cluster log/HUD only"
+  ],
+  "demo_sync_claimed": false,
+  "device": "glenn-screenshot-20dec-current-build-graft-denied-fallback-r26-head-untested-earlier-apk-tested",
+  "device_note": "Glenn screenshot 20 Dec 2026 14:05 CST: current build on device (tier=STANDARD mode=RETRO DEMO HUD 50/100), all four shown clusters HOST-DRIVEN FALLBACK - GRAFT DENIED (OP1-E1M1-E1M3 reasons=2, OP1-E1M4-E1M5 reasons=1, OP2-E1M6-E1M7 reasons=1, OP2-E2M1-E2M4 reasons=3): fail-closed fallback proven on device, physical graft NOT accepted on real pack. Earlier APK installed/tested by Glenn (joystick/buttons, Doomguy-photo start/escape menu, BLU slow/choppy 16 Dec 2026). R26 head device-UNTESTED; laptop bake -> BLU B160V -> Moto G owed",
+  "flag_note": "integrated under Glenn go-ahead despite flags call_01a294f56e21755eb5505710c971d8e6 + call_01a2950c1689712181e841dadc50b90c; lane02 secret patch EXCLUDED untouched new flag call_01a2950f5daa779ca5b229a255778493",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "42d38dd22c088d33897e07d550594af453c7377c",
+  "lanes_integrated": [
+    "lane01-e3"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane02-secret flag-excluded call_01a2950f5daa779ca5b229a255778493 untouched"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits",
+  "pr": 11,
+  "production_sources": 65,
+  "python_suite": "117/117 (corpus-oracle 58 + qa 43 + scripts 16; integrator run)",
+  "replay": "match",
+  "rollback": "revert 42d38dd22c088d33897e07d550594af453c7377c plus R26 docs/QA commit",
+  "run": "swarm-r26-integration",
+  "status": "pass",
+  "suite": "711/711",
+  "suite_base": "698/698",
+  "suite_first_run": "711/711 integrator run manual kotlinc 2.2.10 + JUnit Console (118 engine sources 681/681 71 containers + 22 tools-wad 30/30 11 containers, 0 failed); counts review_packet.py f95f41f->42d38dd @Test 698->711 production_sources 65->65; anchor unchanged no playsim/sim/save diff, replay not re-run"
+}

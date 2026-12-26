@@ -1,0 +1,82 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "untested-no-sdk-vm",
+  "base": "fe1ee2c39c4a3b07545d04f9004d02ca71e1f360",
+  "byo_branch": "removed-grep-verified",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-19",
+  "decisions_applied": [
+    "Integrated lane03-svul, lane05-device, lane06-docs patches in order, no conflicts; integrator STATUS-ROUND11 + README/START-HERE refreshed to 618",
+    "Lane03: SVULSKY1 last-resort sky fallback (never shadows commercial/episode sky); svul-expansion-proof differential in-engine proof checkerPixels=0, rotations 8/8, frame cycling; +4 tests; music D_SVUL01/02/03 not auditioned, SVULHUD1 no HUD consumer yet",
+    "Lane05: device acceptance package refreshed to R10 cold-start core + recorder script + D15 template; nothing run on real device",
+    "Lane06: README/START-HERE/docs-qa current-state refresh, R11 prep STATUS + QA template",
+    "Lane01 stitch, lane02 renderer, lane04 megadoom FLAG-STOPPED on clone/copy setup: excluded untouched, not read, not integrated, no retry/route-around; flagged swarm-r8 reports not read",
+    "Counts derived via review_packet counts: production_sources 60->61 (SvulExpansionProof.kt), @Test 614->618"
+  ],
+  "decisions_new": [
+    "Glenn fresh go-ahead naming flagged step to resume lane01 stitch / lane02 renderer / lane04 megadoom",
+    "SVUL music audition/placement and SVULHUD1 HUD placement are Glenn calls; SVULSW01 deprecate at production bake",
+    "PR #11 merge Glenn call after CI green on final head + independent review"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop Freedoom bake -> assemblePersonalDebug -> BLU B160V + Moto G owed; lane05 package refreshed, recorder not run on real adb device; CI android-compile is compile evidence only",
+  "eyes": "anchor walk frames regenerated at integration (complete.png frameSha256 9efce2e7), state hash unchanged; lane03 proof images in lane report, payload git-ignored not in diff",
+  "flag_note": "Integrator tripped no flag. Lane01/02/04 flag-stopped per parent handoff, excluded untouched, not read or implemented, not retried or routed around; queued for Glenn fresh go-ahead naming the step.",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "e8bd5dd72cd14c80b3c3ef79dba2bf84adc6103f",
+  "lanes_integrated": [
+    "lane03-svul",
+    "lane05-device",
+    "lane06-docs"
+  ],
+  "lanes_separate_track": [
+    "lane01-stitch-flagged-excluded",
+    "lane02-renderer-flagged-excluded",
+    "lane04-megadoom-flagged-excluded"
+  ],
+  "lanes_skipped": [
+    "lane01-stitch",
+    "lane02-renderer",
+    "lane04-megadoom"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added (grep-verified added lines)",
+  "pr": 11,
+  "production_sources": 61,
+  "replay": "match",
+  "review_packet": {
+    "diff_files_integration": 14,
+    "diff_files_pr_total": 15,
+    "expectation_drift_disposition": "prep 3 lanes 0 changed constants 0 removed literals 0 flagged assertions, 11 untouched tests exercising changed classes all ran green; expectation-drift failures 0, code-defect failures 0",
+    "expectation_drift_flagged_files": [],
+    "lanes_discovered": [
+      "lane03-svul",
+      "lane05-device",
+      "lane06-docs"
+    ],
+    "lanes_expected": [
+      "lane03-svul",
+      "lane05-device",
+      "lane06-docs"
+    ],
+    "missing_lanes": [],
+    "path": "Drive swarm-r11-2026-12-19/integrator/REVIEW-PACKET.json (generated after QA commit, validate strict recorded in integrator log on Drive)",
+    "schema_version": 2,
+    "validate_strict": "run after QA commit; qa-numeric-crosscheck 0 mismatches required; result in Drive integrator packet-validate.log"
+  },
+  "rollback": "revert e8bd5dd72cd14c80b3c3ef79dba2bf84adc6103f (SVUL sky fallback line + proof tooling + docs; no save-format/playsim change, no data consequence)",
+  "run": "swarm-r11-integration",
+  "status": "pass",
+  "suite": "618/618",
+  "suite_base": "614/614",
+  "suite_first_run": "618/618 first full run 0 skipped (engine-core 550 + engine-vanilla 34 + engine-ext 8 + tools-wad 26), manual kotlinc 2.2.10 per-module + JUnit console from repo root; python corpus-oracle 58/58 + qa 43/43 + scripts 10/10 = 111/111; anchor Freedoom E1M1 walk tic1244 HP100 kills5/17 stateSha256 5eefbb22 replay match=true"
+}

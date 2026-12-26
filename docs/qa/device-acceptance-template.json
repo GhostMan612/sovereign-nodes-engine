@@ -1,0 +1,50 @@
+{
+  "anchor": "5eefbb22",
+  "corpus": "0/8",
+  "date": "YYYY-MM-DD",
+  "demo_sync_claimed": false,
+  "head": "708b6d2",
+  "package_doc": "docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md",
+  "phases": [
+    {
+      "android_release": "FILL-ME",
+      "anr_count": 0,
+      "apk": "app-personal-debug.apk | app-personal-release-signed.apk",
+      "apk_bytes": 0,
+      "apk_sha256": "FILL-ME",
+      "audio_focus_and_deck": "pass | fail | untested",
+      "cold_start_title_seconds": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "device_model": "BLU B160V | Moto G 5G (2025)",
+      "device_serial": "FILL-ME",
+      "doorway_midtexture": "pass | fail | untested",
+      "interrupt_during_loading": "back/home/rotate result, or untested",
+      "latch_spotcheck": "pass | fail | untested (explicit host re-start UNTESTED unless exercised)",
+      "loading_screen_immediate": true,
+      "mid_cluster_save_load": "pass | fail | untested",
+      "notes": "",
+      "pack": "ultradoom-freedoom | ultradoom-op1",
+      "phase": "A | B | C",
+      "pre_v15_save_loads": "pass | fail | untested | none-existed",
+      "q32_feel_notes": "director arrivals / species pool / carry, or untested",
+      "record_dir": "~/device-records/FILL-ME",
+      "save_load_exact": "pass | fail | untested",
+      "seam_opening_OP1_E1M1_E1M3": "GRAFTED | HOST_DRIVEN_FALLBACK | not-prepared | untested (+evidence)",
+      "seam_rejoin_OP1_E1M4_E1M5": "GRAFTED | HOST_DRIVEN_FALLBACK | not-prepared | untested (+evidence)",
+      "seam_routing_e1m9_return_e1m4": "pass | fail | untested",
+      "settings_persist_async_load": "pass | fail | untested",
+      "smooth_35tics": "pass | fail | untested",
+      "status_text_visible": "verbatim status text seen, or none-visible",
+      "tier_mode_readout": "tier=LOW_END mode=RETRO"
+    }
+  ],
+  "run": "device-acceptance-FILL-ME",
+  "status": "pass | fail | flaky | quarantined",
+  "suite": "667/667",
+  "untested": [
+    "list everything not actually run; empty only if all phases ran"
+  ]
+}

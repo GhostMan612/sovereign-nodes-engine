@@ -1,0 +1,59 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-r33-head-device-untested",
+  "base": "58c90bc99170091c03f063df784b1dc23808b23e",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R33; Python 144/144",
+  "ci": "final head verified after push (see PR #11 checks); base 58c90bc CI 8/8",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; demo-sync parked not closed, NOT claimed; no DNA headers",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Official re-census aggregate only outside git: 228 seams 196 maps 30 ops 101 clusters GREEN0 YELLOW0 YELLOW-AIRLOCK95 RED133 denials777 fallback airlock95/host133/graft0; mainline115 YA95 RED20 (5 unchosen G-TRIGGER-COUNT, 5 chosen-but-airlock-unproven, 10 C-LINEDEF-CAP), structural RED113",
+    "Forecast YA96/RED132 vs measured YA95/RED133; conversion +48 airlock exact vs producer R29 baseline YA47, G-TRIGGER-COUNT 57->5 exact, GREEN0; one-seam baseline delta vs prior official YA48/RED180/807 carried unchanged",
+    "Python 144/144 integrator-run (scripts43+qa43+corpus-oracle58); auto_stitch check on census manifests PASS 196/30/228",
+    "Smoke lane flag-stopped call_01a29667184d772c85862fb04e8a9271 excluded untouched, smoke not run R33; no GREEN invented, airlock NOT GRAFTED"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "5 unchosen assemblies explicit spec choices",
+    "10 C-LINEDEF-CAP cluster splits",
+    "R33 device airlock walk/HUD screenshot",
+    "True graft bent-corridor/BSP path"
+  ],
+  "demo_sync_claimed": false,
+  "device": "glenn-screenshot-20dec-graft-denied-fallback-r33-head-untested-earlier-apk-tested",
+  "device_note": "R33 head device-UNTESTED; airlock walk/HUD screenshot owed; earlier APK tested by Glenn",
+  "flag_note": "Smoke lane flag-stopped call_01a29667184d772c85862fb04e8a9271 excluded untouched, smoke NOT run R33; integrator path tripped no new flag",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "d722464f28a83d77cd34c40a381786569d3d4c1a",
+  "lanes_integrated": [
+    "census-official-recensus"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "smoke-flag-stopped-call_01a29667184d772c85862fb04e8a9271"
+  ],
+  "official_census": "228 seams GREEN0 YELLOW0 YELLOW-AIRLOCK95 RED133 denials777 forecast YA96/RED132 conversion+48 G-TRIGGER-COUNT57->5",
+  "official_clusters": "6/6 VOID_AIRLOCK grafted0 fallback0 bake-denied0 (R32, not re-run R33)",
+  "official_smoke": "175/0/21 (R32, not re-run R33 smoke flag-excluded)",
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits; no DNA headers",
+  "pr": 11,
+  "production_sources": 66,
+  "python_suite": "144/144 (scripts 43 + qa 43 + corpus-oracle 58; integrator-run)",
+  "replay": "match",
+  "rollback": "revert d722464f28a83d77cd34c40a381786569d3d4c1a plus R33 QA commit",
+  "run": "swarm-r33-integration",
+  "status": "pass",
+  "suite": "775/775",
+  "suite_base": "775/775",
+  "suite_first_run": "775 unchanged docs/QA-only no production/test diff, not re-run R33; anchor unchanged not re-run no playsim diff"
+}

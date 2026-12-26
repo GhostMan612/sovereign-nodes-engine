@@ -1,0 +1,34 @@
+{
+ "date": "2026-12-17",
+ "round": "D5 round33 round2 stuck-repair",
+ "baseline": "ed3269a (engine cc7c979)",
+ "corpus": "0/8",
+ "ladderFULL": 6977,
+ "player": "199/932/77",
+ "wake": "40/165/1475/96",
+ "candidate": {
+  "form": "d3far256+jhnonproj",
+  "FULL": 9845,
+  "deaths": "739/253/2091/604/922/4253/473/510",
+  "reg": [
+   "E3M9.stuck125->131",
+   "MAP10.stuck33->93"
+  ],
+  "playerWake": "byte-identical md5 33ece826/c4f7db50"
+ },
+ "formsRun": 63,
+ "survivors": 0,
+ "integrated": false,
+ "brackets": {
+  "d3far256": 9413,
+  "d3far320+jhnonproj": 7409,
+  "candidate+lkstepmelee": 9127,
+  "candidate+thingradm1": 8074
+ },
+ "chaseGeometry": "20/20 falsified FULL<=6917",
+ "jhDecomposition": "hitscan+nosees exact candidate; melee subsets inert",
+ "gateCliff": "far256 gain, far320 lost whole",
+ "eyes": "verified read candidate/lkstepmelee MAP10, far320 E3M9 contact sheets",
+ "drive": "sovereign-nodes-engine/ultradoom-workspace/2026-12-17-round2 (106 files, shared=false, spot hash verified) https://drive.google.com/drive/folders/1Hgs8g6GaJKrwKWtq3tFbcooJ8VNksy6B",
+ "status": "pass"
+}

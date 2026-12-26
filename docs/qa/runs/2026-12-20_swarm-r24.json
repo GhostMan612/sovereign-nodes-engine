@@ -1,0 +1,51 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "3c6a87e2d9934febe377088b149fe5a0e78df665",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "python verifier strict duplicate JSON keys incl escaped twins all nesting (scripts/megadoom_catalog.py object_pairs_hook); follow-up closed for bake verifier; tools/qa + tools/corpus-oracle JSON still last-wins; kotlin nested-manifest still last-wins (fail-closed direction)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Lane01 Python verifier integrated under Glenn go-ahead despite flags call_01a2948e562b70bd8ebb0659d8a96816 + call_01a2949d3896779dbd2fc1bff0618c21: R21 lane02 patch applied as-is at 3c6a87e (10,339 B, sha256 a5ca357c3f494cd916e9010240841f81b7eb168e62658bc75531497f3d9a8679, 2 files +187/-8); both JSON parse sites via _load_json object_pairs_hook=_no_duplicate_keys, decoded-key collision rejects plain/escaped twins at every nesting level, single escaped key parses, malformed wording preserved; +6 DuplicateKeyTest methods; Python 111->117/117"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance + laptop real-pack bake four-cluster GRAFTED vs fallback report (incl. OP2-E2M1-E2M4 graft, 4-cluster boot cost, bridge arrival, mid-cluster save/load, E2M5 host exit)",
+    "Other Python JSON last-wins (tools/qa, tools/corpus-oracle) + Kotlin nested-manifest duplicate boot path: follow-up lanes if wanted",
+    "Menu status strip 3-line cap: 4th cluster line log/HUD only; strip redesign follow-up",
+    "CampaignMaps.secretExitTarget simplified-table vs stitch-plan E2M5-secret-host inconsistency: all-episode campaign-data fix is Glenn call, not changed R24"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed per docs/phase01/DEVICE-ACCEPTANCE-708B6D2.md (extend to four clusters incl. E2M1-E2M4 + status surface); CI android-compile is compile evidence only",
+  "flag_note": "integrated under Glenn go-ahead despite flags call_01a2948e562b70bd8ebb0659d8a96816 + call_01a2949d3896779dbd2fc1bff0618c21; no new flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "a6e5b432ee413d54180c2b3a535d8e2a2e0158eb",
+  "lanes_integrated": [
+    "lane01-python"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits",
+  "pr": 11,
+  "production_sources": 65,
+  "python_suite": "117/117 (corpus-oracle 58 + qa 43 + scripts 16; integrator run)",
+  "replay": "match",
+  "rollback": "revert a6e5b432ee413d54180c2b3a535d8e2a2e0158eb plus R24 docs/QA commit",
+  "run": "swarm-r24-integration",
+  "status": "pass",
+  "suite": "684/684",
+  "suite_base": "684/684",
+  "suite_first_run": "684/684 stands, not re-run locally R24 (no Kotlin touched; local gradlew wrapper download SSL failure); counts derived review_packet.py counts base 3c6a87e -> head a6e5b43 @Test 684->684 production_sources 65->65; JVM evidence is CI jvm-suite on final head; anchor unchanged no playsim/sim/save diff, replay not re-run"
+}

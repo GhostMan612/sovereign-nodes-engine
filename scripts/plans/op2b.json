@@ -1,0 +1,92 @@
+{
+ "output_map": "E9M3",
+ "info_lump": "OPSEAM3",
+ "seam_tag_base": 30000,
+ "maps": [
+  {"name": "E2M1", "turn": 0, "at": [0, 0], "tag_base": 0},
+  {"name": "E2M2", "turn": 0, "at": [1536, -5888], "raise": -72, "tag_base": 1000, "tag_width": 2000},
+  {"name": "E2M3", "turn": 270, "at": [-896, -5504], "tag_base": 3000},
+  {"name": "E2M4", "turn": 270, "at": [3392, -7808], "raise": -168, "tag_base": 4000}
+ ],
+ "styles": {
+  "default": {"light": 128, "wall": "STONE2", "floor_flat": "FLOOR5_2", "ceiling_flat": "CEIL3_5", "riser": "STEP6", "track": "DOORTRAK", "door_face": "DOOR3", "door_floor": "FLAT20", "door_ceiling": "FLAT20"}
+ },
+ "joins": [
+  {
+   "name": "E2M1-E2M2",
+   "about": "door to door: the wall with the exit switch lifts and E2M2 is right behind it",
+   "from": {"map": "E2M1", "line": 178, "with": [177, 179]},
+   "to": {"map": "E2M2", "line": 1218, "opens": "outer"},
+   "pictures_ride": true,
+   "rooms": [
+    {"id": "door", "door": "outer", "rect": [2112, -1280, 2176, -1264], "floor": -64, "light": 128}
+   ],
+   "things": [
+    {"type": 3001, "at": [2080, -1408], "angle": 90, "flags": 14},
+    {"type": 3004, "at": [2208, -1408], "angle": 90, "flags": 15},
+    {"type": 2008, "at": [2144, -1440]}
+   ],
+   "route": [[2144, -1264], [2144, -1280]]
+  },
+  {
+   "name": "E2M2-E2M3",
+   "about": "door to door: the niche with the exit switch lifts and E2M3 is right behind it",
+   "from": {"map": "E2M2", "line": 1297, "with": [1298, 1299]},
+   "to": {"map": "E2M3", "line": 0, "opens": "outer"},
+   "pictures_ride": true,
+   "rooms": [
+    {"id": "door", "door": "outer", "poly": [[1176, -6016], [1152, -6000], [1152, -5968], [1176, -5952], [1112, -5952], [1112, -6016]], "floor": -8, "light": 128}
+   ],
+   "things": [
+    {"type": 3001, "at": [1024, -5920], "angle": 0, "flags": 14},
+    {"type": 9, "at": [1024, -6048], "angle": 0, "flags": 12},
+    {"type": 2012, "at": [960, -5984]}
+   ],
+   "route": [[1152, -5984], [1112, -5984]]
+  },
+  {
+   "name": "E2M3-E2M4",
+   "about": "door to door: the end wall with the exit switch lifts and E2M4 is right behind it",
+   "from": {"map": "E2M3", "line": 520, "with": [587, 588]},
+   "to": {"map": "E2M4", "line": 877, "opens": "outer"},
+   "pictures_ride": true,
+   "rooms": [
+    {"id": "door", "door": "outer", "poly": [[800, -6800], [752, -6832], [720, -6832], [672, -6800], [704, -6848], [768, -6848]], "floor": 0, "track": "SUPPORT3", "light": 128}
+   ],
+   "things": [
+    {"type": 3001, "at": [736, -6976], "angle": 90, "flags": 14},
+    {"type": 9, "at": [784, -7008], "angle": 90, "flags": 12},
+    {"type": 2008, "at": [736, -7040]}
+   ],
+   "route": [[736, -6832], [736, -6848]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E2M4", "line": 908, "why": "the real end of the Operation"}
+ ],
+ "crossings": [],
+ "umapinfo": [
+   "MAP E9M1",
+   "{",
+   "  levelname = \"Operation 1\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M1\"",
+   "  next = \"E9M2\"",
+   "  nextsecret = \"E1M9\"",
+   "}",
+   "MAP E9M2",
+   "{",
+   "  levelname = \"Operation 2\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M6\"",
+   "  next = \"E1M8\"",
+   "}",
+   "MAP E9M3",
+   "{",
+   "  levelname = \"Operation 2, part 2\"",
+   "  skytexture = \"SKY2\"",
+   "  music = \"D_E2M1\"",
+   "  next = \"E2M5\"",
+   "}"
+ ]
+}
