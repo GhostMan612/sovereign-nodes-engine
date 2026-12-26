@@ -10,7 +10,7 @@ import java.io.File
  * into a new game and runs that beside the original with the same input for 1,050 tics (30 seconds).
  */
 fun saves(ask: Ask): Boolean {
-    val w = Common.wad(ask.wads); val facts = Facts.of(w, ask.map); val map = Common.noMonsters(Common.map(w, ask.map))
+    val w = Common.wad(ask.wads); val facts = Facts.of(w, ask.map); val map = Common.noMonsters(Common.map(w, ask.map), facts)
     val route = Route.load(File(ask.out, "route.txt"), ask.map, map.linedefs.size)
     val every = ask.number("every") ?: if (facts == null) 350 else 0
     if (every < 0) throw Stop("every needs a number of tics above 0")

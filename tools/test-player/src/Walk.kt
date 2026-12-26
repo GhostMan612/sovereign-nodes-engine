@@ -8,7 +8,7 @@ import kotlin.math.hypot
 fun walk(ask: Ask): Boolean {
     val w = Common.wad(ask.wads); val raw = Common.map(w, ask.map); val facts = Facts.of(w, ask.map)
     val monsters = ask.has("monsters"); val classic = ask.has("classic"); val keepKeys = ask.has("keepkeys")
-    val map = if (monsters) raw else Common.noMonsters(raw)
+    val map = if (monsters) raw else Common.noMonsters(raw, facts)
     val sim = Common.sim(map, classic)
     val kind = listOfNotNull("walk", "monsters".takeIf { monsters }, "classic".takeIf { classic }, "keepkeys".takeIf { keepKeys }).joinToString("-")
     val logFile = File(ask.out, "$kind.txt")
@@ -19,7 +19,7 @@ fun walk(ask: Ask): Boolean {
         val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }.toSet()
         // the line on the far side of a join only holds the door open for the way back; it is not a way forward
         val wayBack = facts?.joins.orEmpty().map { it.entryLine }.toSet()
-        val bot = Bot(sim, map, secretExits + wayBack, onward, log::println, ask.has("verbose"))
+        val bot = Bot(sim, map, secretExits + wayBack, onward, log::println, ask.has("verbose"), facts)
 
         var current = ""; val entered = LinkedHashMap<String, Int>(); val early = ArrayList<String>(); var event = 0; var cleared = 0
         fun mapAt(x: Int, y: Int) = facts?.mapOf(sim.sectorIndexAt(x, y))?.name

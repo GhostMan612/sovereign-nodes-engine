@@ -566,8 +566,8 @@ class Join:
             if op.maps[self.ka].lines[li - op.line_base[self.ka]][3] not in EXIT_NORMAL | EXIT_SECRET:
                 raise PlanError("%s: line %d is no exit" % (self.name, li - op.line_base[self.ka]))
             op.lines[li][3], op.lines[li][4] = sp["from"].get("special", S_OPEN), self.tag("outer")
-        if op.lines[sw][0:2] and sw != door and op.lines[sw][3] == S_OPEN and op.lines[sw][6] != NONE:
-            raise PlanError("%s: the switch must be a wall" % self.name)
+        if sw != door and op.lines[sw][3] == S_OPEN and op.lines[sw][6] != NONE and not any(t.startswith("SW") for t in op.sides[op.lines[sw][5]][2:4]):
+            raise PlanError("%s: the switch must be a wall, or a step or a lintel with a switch on it" % self.name)
         self.beside = [op.line_base[self.ka] + i for i in sp["from"].get("with", [])]
         self.check_beside(door)
         opens = {door: "door", ent: "door", **{li: "door" for li in self.beside}}
@@ -849,7 +849,10 @@ class Join:
             raise PlanError("%s: %d room edges lie on opened wall %d, it needs one" % (self.name, len(edges), li))
         q, p, r = edges[0]                                  # p nearer a
         s, t, L = along(p, a, b), along(q, a, b), math.dist(a, b)
-        if how == "door" and (s > 0 or t < L) and not (li == self.exit_wall and self.spec["from"].get("part") and not old[3]):
+        if p == a: s = 0
+        if q == b: t = L                                    # exact on slanted walls too
+        part = self.spec["from"].get("part") and not old[3] if li == self.exit_wall else li == self.entry_wall and self.spec["to"].get("part")
+        if how == "door" and (s > 0 or t < L) and not part:
             raise PlanError("%s: a door does not meet its map wall edge for edge" % self.name)
         M = op.sides[old[5]]; ms = op.sectors[M[5]]; tex = M[4]
         def piece(u, v, off):
@@ -864,6 +867,9 @@ class Join:
             peg, H = 0, op.tex[tex][1]                      # looks the same while shut, then goes up with the door
             side[1] = (side[1] + ms[1] - ms[0] - H) % H
         side[2] = tex if (r.door or ms[1] > r.ceil) and not (ms[3] == "F_SKY1" and r.sky) else "-"
+        face = self.spec["from" if li == self.exit_wall else "to"].get("face") if li in (self.exit_wall, self.entry_wall) and r.door else None
+        if face:                                            # a gate the player can see before it opens; its picture goes up with it
+            peg, side[0], side[1], side[2] = 0, 0, 0, face
         side[3] = tex if ms[0] < r.floor else "-"
         side[4] = "-"; op.sides.append(side)
         back = op.side(r.sector, up=r.wall if not r.door and r.ceil > ms[1] and not (ms[3] == "F_SKY1" and r.sky) else "-", low=r.riser if r.floor < ms[0] else "-")

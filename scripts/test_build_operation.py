@@ -19,17 +19,19 @@ STYLE = {
     "light": 160, "wall": "TWALL", "floor_flat": "TFLOOR", "ceiling_flat": "TCEIL", "riser": "TSTEP",
     "track": "TTRACK", "door_face": "TDOOR", "door_floor": "TFLOOR", "door_ceiling": "TCEIL",
 }
-TEXTURES = ["TWALL", "TSTEP", "TDOOR", "TTRACK", "TSWITCH"]
+TEXTURES = ["TWALL", "TSTEP", "TDOOR", "TTRACK", "TSWITCH", "SW1TEST"]
 FLATS = ["TFLOOR", "TCEIL", "TLAMP"]
 p8 = lambda s: s.encode().ljust(8, b"\0")
 
 
-def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, room_tag=0, extra_exit=0, island=False, more=()):
+def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, room_tag=0, extra_exit=0, island=False, more=(), corner=(512, 256), step="-"):
     """Two rooms, 0..256 and 256..512, with a 64-wide switch wall in the east
     wall (line 3) and a 64-wide plain wall in the west wall (line 7). With
     `island` a third room stands apart to the south, 0..128 and -384..-256,
-    with a landing pad in it. `more` things come last."""
-    v = [(0, 0), (0, 96), (0, 160), (0, 256), (256, 256), (512, 256), (512, 160), (512, 96), (512, 0), (256, 0)]
+    with a landing pad in it. `more` things come last. `corner` moves the
+    north-east corner, which slants line 5. `step` is a picture for the lower
+    part of the line between the rooms (line 10)."""
+    v = [(0, 0), (0, 96), (0, 160), (0, 256), (256, 256), corner, (512, 160), (512, 96), (512, 0), (256, 0)]
     lines, sides, segs = [], [], [[], []]
     for i in range(10):
         a, b = i, (i + 1) % 10
@@ -38,7 +40,7 @@ def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, r
         sides.append(struct.pack("<hh8s8s8sH", 0, 0, p8("-"), p8("-"), p8("TSWITCH" if special else "TWALL"), room))
         lines.append(struct.pack("<7H", a, b, 1, special, 0, len(sides) - 1, 0xFFFF))
         segs[room].append((a, b, bo.bam(v[b][0] - v[a][0], v[b][1] - v[a][1]), i, 0, 0))
-    sides += [struct.pack("<hh8s8s8sH", 0, 0, p8("-"), p8("-"), p8("-"), r) for r in (1, 0)]
+    sides += [struct.pack("<hh8s8s8sH", 0, 0, p8("-"), p8(step), p8("-"), r) for r in (1, 0)]
     lines.append(struct.pack("<7H", 9, 4, 4, inner_special, inner_tag, 10, 11))
     segs[1].append((9, 4, bo.bam(0, 1), 10, 0, 0))
     segs[0].append((4, 9, bo.bam(0, -1), 10, 1, 0))
@@ -207,6 +209,41 @@ class BuildTest(unittest.TestCase):
         _, _, l = self.run_build(p, self.source((0, 0)))
         o = next(o for o in json.loads(l["OPSEAMS"])["joins"][0]["opened"] if o["line"] == 4)
         self.assertEqual(len(o["pieces"]), 2)
+
+    def test_way_in_through_part_of_a_wall(self):
+        """the same at the other end: the door into the next map is narrower than its wall, if the plan says so"""
+        p = plan((0, 0)); j = p["joins"][0]; j["rooms"][-1]["rect"] = [1008, 104, 1024, 152]
+        self.refused(p, self.source((0, 0)), "edge for edge")
+        j["to"]["part"] = True
+        _, _, l = self.run_build(p, self.source((0, 0)))
+        j = json.loads(l["OPSEAMS"])["joins"][0]
+        o = next(o for o in j["opened"] if o["line"] == j["entry_line"])
+        self.assertEqual(len(o["pieces"]), 2)
+
+    def test_door_in_a_slanted_wall(self):
+        """the length of a slanted wall is no whole number: rounding must not make its door look too narrow"""
+        p = plan((0, 0)); p["maps"][1].update(turn=180, at=[1536, 320]); j = p["joins"][0]; j["to"]["line"] = 5
+        # line 5 of the second map now runs from (1072, 64) to (1024, 160)
+        j["rooms"] = j["rooms"][:4] + [{"id": "hall", "poly": [[672, 64], [672, 192], [1000, 192], [1008, 152], [1056, 56], [1056, 0], [736, 0]], "floor": 0, "ceiling": 96},
+                                       {"id": "entry", "door": "entry", "poly": [[1008, 152], [1024, 160], [1072, 64], [1056, 56]], "floor": 0}]
+        j["trips"][2].update({"from": [960, 0], "to": [960, 192]}); j["route"] = [[512, 128], [900, 128], [1048, 112]]
+        self.run_build(p, wad_bytes([("E1M1", room_map(0)), ("E1M2", room_map(0, corner=(464, 256)))]))
+
+    def test_a_gate_shows_its_own_picture(self):
+        """`face`: a door the player can see before it opens, on either end"""
+        p = plan((0, 0)); p["joins"][0]["from"]["face"] = "TDOOR"; p["joins"][0]["to"]["face"] = "TSTEP"
+        _, _, l = self.run_build(p, self.source((0, 0)))
+        lines, s, j = lines_of(l), list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"])), json.loads(l["OPSEAMS"])["joins"][0]
+        for li, name in ((j["exit_line"], "TDOOR"), (j["entry_line"], "TSTEP")):
+            self.assertEqual((s[lines[li][5]][0:3], lines[li][2] & 8), ((0, 0, p8(name)), 0))     # not pegged to the ceiling: it goes up with the door
+
+    def test_a_switch_on_a_step(self):
+        """a two-sided line can be the switch if a switch picture is on it; one without is refused"""
+        def source(step): return wad_bytes([("E1M1", room_map(0, exit_special=0, inner_special=11, step=step)), ("E1M2", room_map(0))])
+        p = plan((0, 0)); p["joins"][0]["from"].update(line=10, door=6)
+        self.refused(p, source("TSTEP"), "the switch must be a wall")
+        _, _, l = self.run_build(p, source("SW1TEST"))
+        self.assertEqual(lines_of(l)[10][3:5], (115, 30000))
 
     def close_plan(self, **join_over):
         """door to door, with the whole east wall lifting: the walls beside the switch go up with it"""

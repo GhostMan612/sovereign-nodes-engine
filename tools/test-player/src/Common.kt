@@ -18,6 +18,7 @@ import dev.sovereign.nodesengine.wad.WadFile
 import dev.sovereign.nodesengine.wad.WadParser
 import dev.sovereign.nodesengine.wad.WadResult
 import java.io.File
+import kotlin.math.hypot
 
 /** Something the caller has to put right. Shown as one line, without a stack trace. */
 class Stop(message: String) : Exception(message)
@@ -41,8 +42,10 @@ object Common {
 
     private fun isMonster(type: Int) = registries.things[ThingId(type)]?.monster == true
 
-    fun noMonsters(m: MapData): MapData {
-        val things: List<Thing> = m.things.filter { !isMonster(it.type) }
+    /** The map without its monsters. A boss that a level waits for stays: without it nothing opens the way out. */
+    fun noMonsters(m: MapData, facts: Facts? = null): MapData {
+        val home = Rules.bossHomes(m, facts)
+        val things: List<Thing> = m.things.filter { !isMonster(it.type) || home(it.x, it.y)?.let { l -> Rules.BOSS[l] == it.type } == true }
         return MapData(m.name, things, m.linedefs, m.sidedefs, m.vertexes, m.segs, m.subsectors, m.nodes,
             m.sectors, m.rejectSize, m.blockmap, m.reject)
     }
@@ -163,6 +166,7 @@ class Replay(val sim: Simulator, private val facts: Facts?, val route: Route) {
     fun next() {
         Rules.protect(sim)
         sim.tick(route.cmds[tic++])
+        Rules.fight(sim, facts)
         val o = facts?.mapOf(sim.playerSector) ?: return
         if (o.name != current) { current = o.name; if (seen.add(o.name)) Rules.clearKeys(sim) }
     }
@@ -175,4 +179,27 @@ object Rules {
     /** The test player can't be hurt. It shows that the way is open, not how hard it is. */
     fun protect(s: Simulator) { s.powerupTics["invulnerability"] = 99999; s.powerupTics["radsuit"] = 99999 }
     fun clearKeys(s: Simulator) { s.keysHeld.clear(); s.keyKindsHeld.clear() }
+
+    /** The levels that go on only when the last of their bosses is dead, and which monster that is. */
+    val BOSS = mapOf("E1M8" to 3003, "E2M8" to 16, "E3M8" to 7, "E4M6" to 16, "E4M8" to 7)
+    /** From this near, in plain sight, the player wins the fight. */
+    const val FIGHT = 384
+
+    /** Which boss level a point lies in: the map itself, or the part of a joined map that was one. */
+    fun bossHomes(m: MapData, facts: Facts?): (Int, Int) -> String? {
+        if (facts == null) return { _, _ -> m.name.takeIf { it in BOSS } }
+        if (facts.maps.none { it.name in BOSS }) return { _, _ -> null }
+        val probe = Common.sim(m)
+        return { x, y -> facts.mapOf(probe.sectorIndexAt(x shl 16, y shl 16))?.name?.takeIf { it in BOSS } }
+    }
+    fun bosses(s: Simulator, facts: Facts?) = s.things.filter { t -> t.alive && t.isMonster && t.type in BOSS.values &&
+        BOSS[if (facts == null) s.map.name else facts.mapOf(s.sectorIndexAt(t.spawnXRaw, t.spawnYRaw))?.name] == t.type }
+    fun sees(s: Simulator, t: Simulator.ThingState, x: Int, y: Int, z: Int) =
+        s.lineOfSight(x, y, z + (41 shl 16), t.xRaw, t.yRaw, t.zRaw + (41 shl 16))
+
+    /** Stands in for the player's own shooting: a boss the level waits for falls when the player has come near and sees it. */
+    fun fight(s: Simulator, facts: Facts?) {
+        for (t in bosses(s, facts)) if (hypot((t.xRaw - s.xRaw) / 65536.0, (t.yRaw - s.yRaw) / 65536.0) < FIGHT &&
+            sees(s, t, s.xRaw, s.yRaw, s.zRaw)) s.damageThing(t, 100000, -2)
+    }
 }

@@ -14,7 +14,7 @@ import java.io.File
  */
 fun shots(ask: Ask): Boolean {
     class Shot(val tic: Int, val camera: Camera?, val name: String)
-    val w = Common.wad(ask.wads); val facts = Facts.of(w, ask.map); val map = Common.noMonsters(Common.map(w, ask.map))
+    val w = Common.wad(ask.wads); val facts = Facts.of(w, ask.map); val map = Common.noMonsters(Common.map(w, ask.map), facts)
     val route = Route.load(File(ask.out, "route.txt"), ask.map, map.linedefs.size); val wanted = ArrayList<Shot>()
     for (s in ask.shots) {
         val spec = Regex("(\\d+)(?::(-?[\\d.]+),(-?[\\d.]+),(-?[\\d.]+))?=([A-Za-z0-9_-]+)").matchEntire(s) ?: throw Stop("can't read \"$s\": use TIC=NAME or TIC:X,Y,ANGLE=NAME")
