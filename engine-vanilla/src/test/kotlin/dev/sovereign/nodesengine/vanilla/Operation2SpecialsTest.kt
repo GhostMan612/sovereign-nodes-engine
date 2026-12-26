@@ -20,8 +20,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * Behaviours that E1M6, E2M1, E2M2 and E2M4 depend on, and from
- * Operation 3 on E2M7, shown on a made-up row of rooms: 128 units
+ * Behaviours that E1M6, E2M1, E2M2 and E2M4 depend on, from
+ * Operation 3 on E2M7, and from Operation 5 on the boss levels,
+ * shown on a made-up row of rooms: 128 units
  * each, west to east, the player in the first one facing east. No map
  * data from any game is used.
  */
@@ -34,7 +35,7 @@ class Operation2SpecialsTest {
         val frontWest: Boolean = true,
     )
 
-    private fun row(rooms: List<Room>, things: List<Thing> = emptyList()): MapData {
+    private fun row(rooms: List<Room>, things: List<Thing> = emptyList(), name: String = "E1M1"): MapData {
         val n = rooms.size
         val vertexes = (0..n).flatMap { listOf(Vertex(128 * it, 64), Vertex(128 * it, -64)) }
         fun top(i: Int) = 2 * i
@@ -69,14 +70,16 @@ class Operation2SpecialsTest {
         for (i in n - 1 downTo 1) nodes += Node(128 * i, -64, 0, 128, box, box,
             if (i == n - 1) Node.SUBSECTOR_FLAG or i else nodes.size - 1,
             Node.SUBSECTOR_FLAG or (i - 1))
-        return MapData("E1M1", listOf(Thing(64, 0, 0, 1, 7)) + things, lines, sides, vertexes,
+        return MapData(name, listOf(Thing(64, 0, 0, 1, 7)) + things, lines, sides, vertexes,
             segs, leaves, nodes, rooms.map { Sector(it.floor, it.ceil, it.flat, "CEIL1", 160, 0, it.tag) },
             0, null)
     }
 
-    private fun sim(map: MapData) = Simulator(
+    private fun sim(map: MapData, profile: EngineProfile = EngineProfile.SOVEREIGN_EXTENDED,
+        compat: CompatLevel = CompatLevel.BOOM, regions: List<Simulator.BossRegion> = emptyList(),
+    ) = Simulator(
         map, EngineRegistries().also { VanillaContent.registerInto(it); BoomContent.registerInto(it) },
-        42, 4, EngineProfile.SOVEREIGN_EXTENDED, compatLevel = CompatLevel.BOOM)
+        42, 4, profile, compatLevel = compat, bossRegions = regions)
 
     private fun Simulator.walkTo(x: Int) {
         var guard = 0
@@ -154,6 +157,17 @@ class Operation2SpecialsTest {
     }
 
     @Test
+    fun `a crusher that kills a monster with something to drop goes on`() {
+        // room 3 is 384..512: a shotgun guy stands in it and dies under the ceiling
+        val s = sim(row(listOf(Room(), Room(line = 73, lineTag = 9), Room(), Room(tag = 9), Room()),
+            listOf(Thing(448, 0, 0, 9, 7))))
+        s.walkTo(150)
+        s.wait(900)
+        assertTrue(s.things.none { it.isMonster && it.alive }, "crushed")
+        assertTrue(s.things.any { it.type == 2001 }, "its shotgun lies there")
+    }
+
+    @Test
     fun `a flight whose every second step carries the number climbs one way`() {
         val step = "STEP"
         val s = sim(row(listOf(Room(), Room(line = 8, lineTag = 2, tag = 2, flat = step), Room(flat = step),
@@ -197,5 +211,78 @@ class Operation2SpecialsTest {
         s.wait(300)
         assertEquals(96, s.floor(3), "and up again")
         assertEquals(96, s.key(clip).zRaw shr 16)
+    }
+
+    /** Every profile a player can pick: normal play and Classic. */
+    private val bothWays = listOf(
+        EngineProfile.SOVEREIGN_EXTENDED to CompatLevel.ID24,
+        EngineProfile.VANILLA_STRICT to CompatLevel.ID24)
+    private val baron = 3003
+    private val cyberdemon = 16
+    private val spider = 7
+    private fun at(room: Int, type: Int) = Thing(128 * room + 64, 0, 0, type, 7)
+    private fun Simulator.kill(which: Int, type: Int) {
+        damageThing(things.filter { it.type == type }[which], 100_000, -2)
+        wait(150)
+    }
+
+    @Test
+    fun `the last Cyberdemon of E4M6 opens the bars, in Classic too`() {
+        for ((profile, compat) in bothWays) {
+            val s = sim(row(listOf(Room(), Room(), Room(), Room(tag = 666, ceil = 0), Room(), Room(), Room()),
+                listOf(at(2, cyberdemon), at(5, cyberdemon)), "E4M6"), profile, compat)
+            s.kill(0, cyberdemon)
+            assertEquals(0, s.ceil(3), "$profile: one is still alive")
+            s.kill(1, cyberdemon)
+            assertEquals(124, s.ceil(3), "$profile: the bars go up like a door")
+            assertEquals(0, s.floor(3))
+            assertTrue(!s.levelComplete, "$profile: the level goes on to its exit switch")
+            s.wait(1200)
+            assertEquals(124, s.ceil(3), "$profile: and stay up")
+        }
+    }
+
+    @Test
+    fun `the last Spider Mastermind of E4M8 lowers the wall and does not end the level`() {
+        for ((profile, compat) in bothWays) {
+            val s = sim(row(listOf(Room(), Room(), Room(tag = 666, floor = 96), Room(), Room(), Room()),
+                listOf(at(4, spider)), "E4M8"), profile, compat)
+            s.kill(0, spider)
+            assertEquals(0, s.floor(2), "$profile")
+            assertTrue(!s.levelComplete, "$profile")
+        }
+    }
+
+    @Test
+    fun `the boss levels of the first three episodes work in Classic too`() {
+        for ((profile, compat) in bothWays) {
+            val one = sim(row(listOf(Room(), Room(), Room(tag = 666, floor = 96), Room(), Room()),
+                listOf(at(3, baron), at(4, baron)), "E1M8"), profile, compat)
+            one.kill(0, baron)
+            assertEquals(96, one.floor(2), "$profile: one baron is still alive")
+            one.kill(1, baron)
+            assertEquals(0, one.floor(2), "$profile")
+            for ((name, boss) in listOf("E2M8" to cyberdemon, "E3M8" to spider)) {
+                val s = sim(row(List(6) { Room() }, listOf(at(4, boss)), name), profile, compat)
+                s.kill(0, boss)
+                assertTrue(s.levelComplete, "$profile: $name ends")
+            }
+        }
+    }
+
+    @Test
+    fun `in a joined map only the bosses of the boss level count`() {
+        val rooms = listOf(Room(), Room(), Room(tag = 1666, ceil = 0), Room(), Room(), Room(), Room(tag = 5666, ceil = 0), Room())
+        val regions = listOf(Simulator.BossRegion("E4M2", 0..3, 1000), Simulator.BossRegion("E4M6", 4..7, 5000))
+        for ((profile, compat) in bothWays) {
+            fun made() = sim(row(rooms, listOf(at(3, cyberdemon), at(5, cyberdemon)), "E9M7"), profile, compat, regions)
+            val first = made()
+            first.kill(0, cyberdemon)
+            assertEquals(listOf(0, 0), listOf(first.ceil(2), first.ceil(6)), "$profile: the one in E4M2 opens nothing")
+            val second = made()
+            second.kill(1, cyberdemon)
+            assertEquals(listOf(0, 124), listOf(second.ceil(2), second.ceil(6)),
+                "$profile: the one in E4M6 is enough, whatever lives in E4M2")
+        }
     }
 }

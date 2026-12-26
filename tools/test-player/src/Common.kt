@@ -51,10 +51,11 @@ object Common {
     }
 
     /** A new game on the map. Same random seed every time, so the same input gives the same game. */
-    fun sim(m: MapData, classic: Boolean = false, skill: Int = 4) = Simulator(
+    fun sim(m: MapData, classic: Boolean = false, skill: Int = 4, facts: Facts? = null) = Simulator(
         m, registries, 42, skill,
         if (classic) EngineProfile.VANILLA_STRICT else EngineProfile.SOVEREIGN_EXTENDED,
-        compatLevel = if (classic) CompatLevel.BOOM else CompatLevel.ID24)
+        compatLevel = if (classic) CompatLevel.BOOM else CompatLevel.ID24,
+        bossRegions = facts?.maps.orEmpty().map { Simulator.BossRegion(it.name, it.sector0 until it.sector1, it.tagBase) })
 
     /** The engine keeps these two private. A rename there stops the tools here, with a line that says so. */
     private val specials = Simulator::class.java.declaredFields.firstOrNull { it.name == "lineSpecials" }
@@ -77,7 +78,7 @@ object Common {
  *  original, whose floor the plan put at another height. */
 class Origin(
     val name: String, val sector0: Int, val sector1: Int, val line0: Int,
-    private val offsetX: Int, private val offsetY: Int, val turn: Int, val raise: Int,
+    private val offsetX: Int, private val offsetY: Int, val turn: Int, val raise: Int, val tagBase: Int,
     private val islands: Map<Int, Pair<Int, Int>> = emptyMap(), val reshaped: Set<Int> = emptySet(),
 ) {
     /** Where a point of the original map, in 1/65536 units, lies in the joined map. Rooms only a teleporter reaches may have
@@ -121,7 +122,7 @@ class Facts(val lump: String, val maps: List<Origin>, val joins: List<Join>) {
         private fun read(lump: String, root: JsonValue.Obj) = Facts(lump,
             root.list("maps").map { v -> val m = v as JsonValue.Obj
                 val sectors = m.ints("sectors"); val offset = m.ints("offset")
-                Origin(m.text("map"), sectors[0], sectors[1], m.ints("lines")[0], offset[0], offset[1], m.int("turn"), m.int("raise"),
+                Origin(m.text("map"), sectors[0], sectors[1], m.ints("lines")[0], offset[0], offset[1], m.int("turn"), m.int("raise"), m.int("tag_base"),
                     m.maybe("islands").flatMap { i -> val by = (i as JsonValue.Obj).ints("by"); i.ints("sectors").map { it to (by[0] to by[1]) } }.toMap(),
                     ((m.fields["scenery"] as? JsonValue.Obj)?.numbers("floors")?.keys.orEmpty()).map { it.toInt() }.toSet()) },
             root.list("joins").map { v -> val j = v as JsonValue.Obj; val sectors = j.ints("sectors")

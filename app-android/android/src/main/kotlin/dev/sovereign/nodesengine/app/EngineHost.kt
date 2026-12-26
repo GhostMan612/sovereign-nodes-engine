@@ -976,6 +976,12 @@ class EngineHost(
                     // host-owned in a stitched lump; empty for
                     // single maps (authored exit fires).
                     sectorExitSuppressed = sectorExitSuppressed,
+                    // Boss levels inside a merged lump: whose
+                    // rooms, which numbers (E9M7 bars are 5666).
+                    bossRegions = MergedOperationHost
+                        .definitionForMap(map.name)
+                        ?.let { mergedSpec(it) }?.bossRegions
+                        ?: emptyList(),
                 )
                 simulator.applyCarryover(
                     carryover.health, carryover.armor, carryover.armorType,

@@ -139,7 +139,15 @@ class Simulator(
      *  inside the lump (health gating still applies either way,
      *  so this is never an exit-gating bypass). */
     val sectorExitSuppressed: Set<Int> = emptySet(),
+    /** The maps inside a joined lump, for the boss levels: which
+     *  map each run of rooms came from and what its numbers were
+     *  raised by. Empty (the default) = one map, its own name and
+     *  numbers. Host-supplied config, never saved state. */
+    val bossRegions: List<BossRegion> = emptyList(),
 ) {
+    /** One original map inside a joined lump (see [bossRegions]). */
+    data class BossRegion(val map: String, val sectors: IntRange, val tagBase: Int)
+
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
     val boomActive: Boolean get() = boomFeaturesActive(profile, compatLevel)
@@ -178,6 +186,18 @@ class Simulator(
     }
 
     companion object {
+        /** Flags of the monsters whose last death does something on
+         *  a boss level. */
+        private const val BOSS_LEVEL_BITS =
+            Mbf21ThingBits.MAP07BOSS1 or Mbf21ThingBits.MAP07BOSS2 or
+                Mbf21ThingBits.E1M8BOSS or Mbf21ThingBits.E2M8BOSS or
+                Mbf21ThingBits.E3M8BOSS or Mbf21ThingBits.E4M6BOSS or
+                Mbf21ThingBits.E4M8BOSS
+        /** E4M6's bars: a fast door that opens and stays open. */
+        private val BOSS_DOOR = LinedefSpecial(
+            0, "boss door", kind = SpecialKind.DOOR, repeatable = false,
+            speedRaw = 4 shl 16, waitTics = -1)
+
         // 8-way monster movement directions (D5 round 3):
         // 0=E 1=NE 2=N 3=NW 4=W 5=SW 6=S 7=SE.
         private val DIR_X = intArrayOf(1, 1, 0, -1, -1, -1, 0, 1)
@@ -2543,7 +2563,9 @@ class Simulator(
                 state.ceilRaw - state.floorRaw < PLAYER_HEIGHT shl 16
             ) {
                 if (playerSector == mover.sector) damagePlayer(10, -1)
-                for (thing in things) {
+                // A copy: a crushed zombie drops its gun, which adds to
+                // the list while it is being read.
+                for (thing in things.toList()) {
                     if (thing.isMonster && thing.alive &&
                         sectorIndexAt(thing.xRaw, thing.yRaw) == mover.sector
                     ) damageThing(thing, 10, -1)
@@ -5444,7 +5466,7 @@ class Simulator(
             if (death >= 0) enterFrame(thing, death) else thing.frame = -1
         }
         thing.deadTics = 0
-        if (mbf21Active) checkBossTriggers(thing)
+        checkBossTriggers(thing)
         checkBossActions()
         if (def?.explodesOnDeath == true || thing.hasGraft("Volatile") ||
             def?.attackKind == AttackKind.EXPLODE
@@ -6963,10 +6985,6 @@ class Simulator(
         }
     }
 
-    /** MBF21 boss-death triggers (documented): MAP07 tag 666/667,
-     *  E1M8/E4M6 tag 666 floor, E2M8/E3M8/E4M8 level exit. Fires
-     *  only when the last monster carrying the bit dies, on the
-     *  matching map name. */
     /**
      * UMAPINFO boss actions (M9, ID24 only): when every thing of the
      * named type is dead, fire the linedef special on the tag.
@@ -7052,44 +7070,57 @@ class Simulator(
         }
     }
 
+    /** What the last boss's death does on the boss levels
+     *  (documented): E1M8 and E4M8 lower the floors tagged 666 to
+     *  the lowest one beside them, E4M6 opens the rooms tagged 666
+     *  like a fast door, E2M8 and E3M8 end the level, MAP07 lowers
+     *  666 and raises 667. The levels need it to be finished, so it
+     *  works in every profile. In a joined lump each map keeps its
+     *  own bosses and its own numbers (see [bossRegions]). */
     private fun checkBossTriggers(dead: ThingState) {
         val bits = mbf21BitsOf(dead)
-        if (bits == 0) return
+        if (bits and BOSS_LEVEL_BITS == 0) return
+        fun home(thing: ThingState): BossRegion? {
+            val sector = sectorIndexAt(thing.spawnXRaw, thing.spawnYRaw)
+            return bossRegions.firstOrNull { sector in it.sectors }
+        }
+        val region = if (bossRegions.isEmpty()) null else home(dead) ?: return
         fun lastOf(bit: Int): Boolean = bits and bit != 0 && things.none {
-            it !== dead && it.alive && it.isMonster && mbf21BitsOf(it) and bit != 0
+            it !== dead && it.alive && it.isMonster && mbf21BitsOf(it) and bit != 0 &&
+                (region == null || home(it) == region)
+        }
+        fun tagged(tag: Int) = sectors.indices.filter {
+            sectors[it].tag == tag + (region?.tagBase ?: 0) && (region == null || it in region.sectors)
         }
         fun lowerTag(tag: Int) {
-            for ((index, state) in sectors.withIndex()) {
-                if (state.tag != tag) continue
+            for (index in tagged(tag)) {
                 val target = neighborSectors(index)
-                    .minOfOrNull { sectors[it].floorRaw } ?: state.floorRaw
+                    .minOfOrNull { sectors[it].floorRaw } ?: sectors[index].floorRaw
                 addMover(Mover(index, false, target, 1 shl 16, -1, null))
             }
         }
         fun raiseTag(tag: Int) {
-            for ((index, state) in sectors.withIndex()) {
-                if (state.tag != tag) continue
+            for (index in tagged(tag)) {
                 val target = neighborSectors(index)
-                    .maxOfOrNull { sectors[it].floorRaw } ?: state.floorRaw
+                    .maxOfOrNull { sectors[it].floorRaw } ?: sectors[index].floorRaw
                 addMover(Mover(index, false, target, 1 shl 16, -1, null))
             }
         }
-        when (map.name.uppercase()) {
+        fun endLevel() {
+            levelComplete = true; events += Event.LevelComplete(false)
+        }
+        when ((region?.map ?: map.name).uppercase()) {
             "MAP07" -> {
                 if (lastOf(Mbf21ThingBits.MAP07BOSS1)) lowerTag(666)
                 if (lastOf(Mbf21ThingBits.MAP07BOSS2)) raiseTag(667)
             }
             "E1M8" -> if (lastOf(Mbf21ThingBits.E1M8BOSS)) lowerTag(666)
-            "E4M6" -> if (lastOf(Mbf21ThingBits.E4M6BOSS)) lowerTag(666)
-            "E2M8" -> if (lastOf(Mbf21ThingBits.E2M8BOSS)) {
-                levelComplete = true; events += Event.LevelComplete(false)
+            "E2M8" -> if (lastOf(Mbf21ThingBits.E2M8BOSS)) endLevel()
+            "E3M8" -> if (lastOf(Mbf21ThingBits.E3M8BOSS)) endLevel()
+            "E4M6" -> if (lastOf(Mbf21ThingBits.E4M6BOSS)) {
+                for (index in tagged(666)) startDoor(index, BOSS_DOOR)
             }
-            "E3M8" -> if (lastOf(Mbf21ThingBits.E3M8BOSS)) {
-                levelComplete = true; events += Event.LevelComplete(false)
-            }
-            "E4M8" -> if (lastOf(Mbf21ThingBits.E4M8BOSS)) {
-                levelComplete = true; events += Event.LevelComplete(false)
-            }
+            "E4M8" -> if (lastOf(Mbf21ThingBits.E4M8BOSS)) lowerTag(666)
         }
     }
 

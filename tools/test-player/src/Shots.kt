@@ -23,7 +23,7 @@ fun shots(ask: Ask): Boolean {
     }
     if (wanted.isEmpty()) {
         if (facts == null) throw Stop("${ask.map} has no joins, so name the pictures: TIC=NAME or TIC:X,Y,ANGLE=NAME")
-        val scout = Replay(Common.sim(map), facts, route); val inside = LinkedHashMap<Join, Int>(); val after = HashMap<Join, Int>()
+        val scout = Replay(Common.sim(map, facts = facts), facts, route); val inside = LinkedHashMap<Join, Int>(); val after = HashMap<Join, Int>()
         while (scout.left > 0) { scout.next(); val s = scout.sim.playerSector; val j = facts.joinOf(s)
             if (j != null) inside.putIfAbsent(j, scout.tic) else inside.keys.lastOrNull()?.let { after.putIfAbsent(it, scout.tic) } }
         for ((j, tic) in inside) { wanted += Shot(maxOf(1, tic - 35), null, "${j.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}-1-before"); wanted += Shot(tic, null, "${j.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}-2-inside")
@@ -31,7 +31,7 @@ fun shots(ask: Ask): Boolean {
         val missed = facts.joins - inside.keys; if (missed.isNotEmpty()) println("the walk never crossed ${missed.joinToString { it.name }}")
     }
     wanted.firstOrNull { it.tic !in 1..route.cmds.size }?.let { throw Stop("tic ${it.tic} is outside the walk, which has ${route.cmds.size}") }
-    val graphics = Graphics(w); val r = Replay(Common.sim(map), facts, route); val dir = File(ask.out, "shots").also { it.mkdirs() }
+    val graphics = Graphics(w); val r = Replay(Common.sim(map, facts = facts), facts, route); val dir = File(ask.out, "shots").also { it.mkdirs() }
     for (s in wanted.sortedBy { it.tic }) {
         while (r.tic < s.tic) r.next()
         val picture = Renderer.render(r.sim.toMapData(), graphics, s.camera ?: r.sim.camera(), tic = r.sim.tic, viewport = Viewport(960, 540))

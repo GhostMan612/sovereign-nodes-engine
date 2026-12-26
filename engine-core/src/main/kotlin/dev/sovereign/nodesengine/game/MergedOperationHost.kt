@@ -3,6 +3,7 @@ package dev.sovereign.nodesengine.game
 import dev.sovereign.nodesengine.core.Id24Result
 import dev.sovereign.nodesengine.core.JsonParser
 import dev.sovereign.nodesengine.core.JsonValue
+import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.MapData
 
 /**
@@ -359,6 +360,10 @@ object MergedOperationHost {
          *  the origin whose wall they were cut from (automap
          *  draws them with that origin, not with the join). */
         val pieceOrigins: Map<Int, String> = emptyMap(),
+        /** The original maps' rooms and number blocks, for the
+         *  boss levels ([Simulator.bossRegions]). Empty when the
+         *  facts name no number blocks. */
+        val bossRegions: List<Simulator.BossRegion> = emptyList(),
     ) {
         val mapName: String get() = definition.mapName
 
@@ -410,6 +415,7 @@ object MergedOperationHost {
         val maps = arr(root.fields["maps"]) ?: return null
         if (maps.size != definition.origins.size) return null
         val lineRanges = mutableListOf<Pair<String, IntRange>>()
+        val bossRegions = mutableListOf<Simulator.BossRegion>()
         var nextLine = 0
         for ((i, entry) in maps.withIndex()) {
             val m = obj(entry) ?: return null
@@ -428,6 +434,11 @@ object MergedOperationHost {
             if (lineLo != nextLine || lineHi <= lineLo) return null
             nextLine = lineHi
             lineRanges += definition.origins[i] to (lineLo..(lineHi - 1))
+            m.fields["tag_base"]?.let { raw ->
+                bossRegions += Simulator.BossRegion(
+                    definition.origins[i], secLo..(secHi - 1),
+                    int(raw) ?: return null)
+            }
         }
         if (nextLine > definition.totalLines) return null
         val joinEntries = arr(root.fields["joins"]) ?: return null
@@ -570,7 +581,7 @@ object MergedOperationHost {
                     secretMap, returnFromLine,
                     returnOrigin, returnLanding)) return null
         }
-        return Spec(definition, lineRanges, joins, pieceOrigins)
+        return Spec(definition, lineRanges, joins, pieceOrigins, bossRegions)
     }
 
     /**

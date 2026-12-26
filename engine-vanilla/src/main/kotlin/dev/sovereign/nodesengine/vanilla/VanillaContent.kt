@@ -80,13 +80,13 @@ object VanillaContent {
             height = 110, pain = 20, attack = AttackKind.PROJECTILE, missile = 160, missileSpeed = 20,
             bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.HIGHERMPROB or
                 Mbf21ThingBits.RANGEHALF or Mbf21ThingBits.BOSS or
-                Mbf21ThingBits.E2M8BOSS or Mbf21ThingBits.E4M8BOSS, chase = 3, deh = 22,
+                Mbf21ThingBits.E2M8BOSS or Mbf21ThingBits.E4M6BOSS, chase = 3, deh = 22,
             burst = 3, splashR = 128, splashD = 128, painTime = 10, rTotal = 30)
         monster(7, "Spider Mastermind", 3000, 12, 128, setOf(CombatRole.BOSS, CombatRole.GUNNER), 550,
             height = 100, pain = 40, attack = AttackKind.HITSCAN, missile = 15,
             bits = Mbf21ThingBits.NORADIUSDMG or Mbf21ThingBits.HIGHERMPROB or
                 Mbf21ThingBits.RANGEHALF or Mbf21ThingBits.BOSS or
-                Mbf21ThingBits.E3M8BOSS, chase = 3, deh = 20,
+                Mbf21ThingBits.E3M8BOSS or Mbf21ThingBits.E4M8BOSS, chase = 3, deh = 20,
             pellets = 3, rWind = 4, rTotal = 8, cont = true)
         // Doom II additions (director from Doom II chapter, index 6)
         monster(65, "Chaingunner", 70, 8, 20, setOf(CombatRole.GUNNER), 45, chapter = 6,

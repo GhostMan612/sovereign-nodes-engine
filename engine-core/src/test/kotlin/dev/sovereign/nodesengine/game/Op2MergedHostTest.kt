@@ -1,5 +1,6 @@
 package dev.sovereign.nodesengine.game
 
+import dev.sovereign.nodesengine.sim.Simulator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -144,6 +145,19 @@ class Op2MergedHostTest {
         assertEquals(
             listOf("E2M1-E2M2", "E2M2-E2M3", "E2M3-E2M4"),
             b.joins.map { it.name })
+    }
+
+    @Test
+    fun `the facts tell which rooms and numbers belong to which map`() {
+        fun facts(base: String) = String(opseam2())
+            .replace(""""map":"E1M6",""", """"map":"E1M6","tag_base":0,""")
+            .replace(""""map":"E1M7",""", """"map":"E1M7","tag_base":$base,""").toByteArray()
+        assertEquals(
+            listOf(Simulator.BossRegion("E1M6", 0..249, 0), Simulator.BossRegion("E1M7", 250..419, 1000)),
+            MergedOperationHost.parseFacts(facts("1000"), MergedOperationHost.op2a)!!.bossRegions)
+        assertNull(MergedOperationHost.parseFacts(facts("\"x\""), MergedOperationHost.op2a))
+        assertEquals(emptyList<Simulator.BossRegion>(),
+            MergedOperationHost.parseFacts(opseam2(), MergedOperationHost.op2a)!!.bossRegions)
     }
 
     @Test

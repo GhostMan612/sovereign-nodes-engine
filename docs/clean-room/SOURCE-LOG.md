@@ -185,3 +185,8 @@ No GPL Doom/Boom/MBF source was consulted for Operation 3.
 | Operation 4, own choice: a lift that meets the player's head waits there | The Boom Reference says that platforms reverse and go back. Waiting is enough to let the player step off and changes less |
 
 No GPL Doom/Boom/MBF source was consulted for Operation 4.
+| Operation 5: what the last boss's death does on the boss levels, in every mode: E4M6 opens the rooms numbered 666 like a fast door that stays open (Cyberdemons), E4M8 lowers them to the lowest floor beside them (Spider Masterminds), E1M8 lowers them as before, E2M8 and E3M8 end the level as before | DoomWiki "Tag 666" and "Boss" (prose and table): E4M6 "Executes a blazing door open action when all cyberdemons are dead", E4M8 "Executes a lower floor to lowest action when all spiderdemons are dead", E4M6 "a metal grate ... to blaze open". The "Tag 666" page also shows a short code listing. It was passed over and nothing was taken from it. Black-box walks of E4M6, alone and in E9M7: with the bars lowered as a floor nothing opens and the map can't be finished. No code listings used |
+| Operation 5: a crusher that kills a monster with something to drop no longer stops the engine | No outside source: a fault in our own loop (it read the list of things while the drop was added to it). Found by a walk of E9M3 with monsters, in E2M4 |
+| Operation 5, own choice: in a joined map a boss level counts only the bosses, rooms and numbers of its own original map | Follows from the rule that no map's switches work in another map |
+
+No GPL Doom/Boom/MBF source was consulted for Operation 5.

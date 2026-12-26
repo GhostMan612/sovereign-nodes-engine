@@ -9,7 +9,7 @@ fun walk(ask: Ask): Boolean {
     val w = Common.wad(ask.wads); val raw = Common.map(w, ask.map); val facts = Facts.of(w, ask.map)
     val monsters = ask.has("monsters"); val classic = ask.has("classic"); val keepKeys = ask.has("keepkeys")
     val map = if (monsters) raw else Common.noMonsters(raw, facts)
-    val sim = Common.sim(map, classic)
+    val sim = Common.sim(map, classic, facts = facts)
     val kind = listOfNotNull("walk", "monsters".takeIf { monsters }, "classic".takeIf { classic }, "keepkeys".takeIf { keepKeys }).joinToString("-")
     val logFile = File(ask.out, "$kind.txt")
     val ok = logFile.printWriter().use { log ->

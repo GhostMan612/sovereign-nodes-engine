@@ -14,7 +14,7 @@ fun back(ask: Ask): Boolean {
     val w = Common.wad(ask.wads); val classic = ask.has("classic")
     val facts = Facts.of(w, ask.map) ?: throw Stop("${ask.map} is not a joined map: there is no join to go back through")
     val map = Common.noMonsters(Common.map(w, ask.map), facts)
-    val sim = Common.sim(map, classic); val keepKeys = ask.has("keepkeys"); val limit = ask.number("maxtics") ?: 200000
+    val sim = Common.sim(map, classic, facts = facts); val keepKeys = ask.has("keepkeys"); val limit = ask.number("maxtics") ?: 200000
     return File(ask.out, if (classic) "back-classic.txt" else "back.txt").printWriter().use { log ->
         fun both(s: String) { log.println(s); println(s) }
         val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }
