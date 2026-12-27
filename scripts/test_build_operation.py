@@ -26,13 +26,14 @@ FLATS = ["TFLOOR", "TCEIL", "TLAMP"]
 p8 = lambda s: s.encode().ljust(8, b"\0")
 
 
-def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, room_tag=0, extra_exit=0, island=False, more=(), corner=(512, 256), step="-"):
+def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, room_tag=0, extra_exit=0, island=False, more=(), corner=(512, 256), step="-", under=None):
     """Two rooms, 0..256 and 256..512, with a 64-wide switch wall in the east
     wall (line 3) and a 64-wide plain wall in the west wall (line 7). With
     `island` a third room stands apart to the south, 0..128 and -384..-256,
     with a landing pad in it. `more` things come last. `corner` moves the
     north-east corner, which slants line 5. `step` is a picture for the lower
-    part of the line between the rooms (line 10)."""
+    part of the line between the rooms (line 10). `under` adds a wall of the
+    west room along line 5, right on it (0) or that far in front of it."""
     v = [(0, 0), (0, 96), (0, 160), (0, 256), (256, 256), corner, (512, 160), (512, 96), (512, 0), (256, 0)]
     lines, sides, segs = [], [], [[], []]
     for i in range(10):
@@ -46,6 +47,10 @@ def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, r
     lines.append(struct.pack("<7H", 9, 4, 4, inner_special, inner_tag, 10, 11))
     segs[1].append((9, 4, bo.bam(0, 1), 10, 0, 0))
     segs[0].append((4, 9, bo.bam(0, -1), 10, 1, 0))
+    if under is not None:   # a second wall of the other room along the east wall, `under` it or that far in front of it
+        n = len(v); v += [(512 - under, 256), (512 - under, 160)] if under else []; e = (n, n + 1) if under else (5, 6)
+        sides.append(struct.pack("<hh8s8s8sH", 0, 0, p8("-"), p8("-"), p8("TWALL"), 0)); lines.append(struct.pack("<7H", *e, 1, 0, 0, len(sides) - 1, 0xFFFF))
+        segs[1].append((*e, bo.bam(0, -1), len(lines) - 1, 0, 0))
     things = [(64, 64, 0, 1, 7), (96, 64, 0, 11, 7)] if start else []
     things.append((400, 128, 0, 2015, 7)); things += more
     flat = segs[0] + segs[1]; leaves = [(len(segs[0]), 0), (len(segs[1]), len(segs[0]))]
@@ -197,10 +202,9 @@ class BuildTest(unittest.TestCase):
         with self.assertRaises(bo.PlanError):
             bo.build(p, bo.Wad(self.source()))
 
-    def test_way_through_part_of_a_wall(self):
-        """a doorway narrower than the map wall it opens"""
+    def round_the_top(self):
+        """a plan whose join leaves by the switch, passes the top wall of the same map and goes on to the next map"""
         p = plan((0, 0)); j = p["joins"][0]
-        # out of the switch, round through the top wall of the same map and along to the next map
         j["rooms"] = [r for r in j["rooms"] if r["id"] in ("outer", "airlock")] + [
             {"id": "side", "rect": [592, 192, 656, 320], "floor": 0, "ceiling": 72},
             {"id": "alcove", "rect": [320, 256, 384, 320], "floor": 0, "ceiling": 72},
@@ -208,9 +212,30 @@ class BuildTest(unittest.TestCase):
             {"id": "down", "rect": [936, 64, 1000, 320], "floor": 0, "ceiling": 72},
             {"id": "entry", "door": "entry", "rect": [1000, 96, 1024, 160], "floor": 0}]
         j["opens"] = [{"map": "E1M1", "line": 4}]; j["trips"] = j["trips"][:1]; j["trips"].append({"from": [936, 192], "to": [1000, 192], "special": 106, "tag": "entry"})
-        _, _, l = self.run_build(p, self.source((0, 0)))
+        return p
+
+    def test_way_through_part_of_a_wall(self):
+        """a doorway narrower than the map wall it opens"""
+        _, _, l = self.run_build(self.round_the_top(), self.source((0, 0)))
         o = next(o for o in json.loads(l["OPSEAMS"])["joins"][0]["opened"] if o["line"] == 4)
         self.assertEqual(len(o["pieces"]), 2)
+
+    def test_an_opened_wall_can_call_a_lift(self):
+        """a drawbridge: a player at its foot, in the map's own room, presses it and it comes down"""
+        def bridge(**call):
+            p = self.round_the_top(); j = p["joins"][0]
+            next(r for r in j["rooms"] if r["id"] == "alcove").update(floor=64, travels=[0, 64], tag="bridge", ceiling=136)
+            j["opens"][0].update({"special": 123, "tag": "bridge", "face": "TDOOR", **call}); return p
+        _, r, l = self.run_build(bridge(), self.source((0, 0)))
+        o = next(o for o in json.loads(l["OPSEAMS"])["joins"][0]["opened"] if o["line"] == 4); L = lines_of(l)
+        room = next(s for s in rooms_of(l) if s[0] == 64)
+        self.assertEqual(L[4][3:5], (123, room[6])); self.assertGreater(room[6], 30000)
+        self.assertEqual([L[i][3:5] for i in o["pieces"]], [(0, 0)] * 2)         # only the foot of the bridge answers, not the wall beside it
+        self.assertEqual(bo.nm(list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"]))[L[4][5]][3]), "TDOOR")
+        self.assertEqual(r["numbers"]["shared"], {})
+        busy = bridge(); busy["maps"][0]["fixes"] = [{"line": 4, "special": 31, "why": "a test"}]
+        self.refused(busy, self.source((0, 0)), "does something of its own")
+        self.refused(bridge(face="NOSUCH"), self.source((0, 0)), "texture NOSUCH")
 
     def test_way_in_through_part_of_a_wall(self):
         """the same at the other end: the door into the next map is narrower than its wall, if the plan says so"""
@@ -579,6 +604,28 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([s[6] for s in rooms_of(l)][:4], [0, 7, 0, 1007])
         self.assertEqual(r["numbers"]["shared"], {})
         self.assertEqual({k: v["numbered_lines"] for k, v in r["numbers"]["owners"].items()}["E1M2"], 1)
+
+    def test_a_join_can_open_a_door_of_the_map_it_leads_to(self):
+        x = 512 + GAP - 80; extra = {"from": [x, 64], "to": [x, 192], "special": 106, "tag": 7, "in": "E1M2"}
+        src = self.source((0, 40), inner_special=88, inner_tag=7, room_tag=7); p = plan(); p["joins"][0]["trips"].append(extra)
+        _, r, l = self.run_build(p, src)
+        t = json.loads(l["OPSEAMS"])["joins"][0]["trips"][-1]
+        self.assertEqual((t["in"], t["tag"], lines_of(l)[t["line"]][3:5]), ("E1M2", 1007, (106, 1007)))
+        self.assertEqual((r["numbers"]["shared"], r["numbers"].get("stray", [])), ({}, []))
+        # without the word in the facts lump the same line is a number of E1M2 in somebody else's hands
+        info = json.loads(l["OPSEAMS"]); del info["joins"][0]["trips"][-1]["in"]; l["OPSEAMS"] = json.dumps(info).encode()
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(a, "wb") as f: f.write(src)
+        bo.write_wad(b, list(l.items())); self.assertFalse(vo.check(b, a, 4000)["ok"])
+        for change, words in (({"tag": 9}, "has the number 9"), ({"in": "E1M3"}, "only work rooms of the two maps it joins")):
+            p = plan((0, 40, 40)); p["joins"][0]["trips"].append({**extra, **change})
+            self.refused(p, self.source((0, 40, 40), inner_special=88, inner_tag=7, room_tag=7), words)
+
+    def test_a_wall_under_a_pillars_edge_is_no_stray(self):
+        for off, good in ((0, True), (8, False)):           # the same wall out in the room does belong to the wrong one
+            src = self.source((0, 0), under=off); d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+            with open(a, "wb") as f: f.write(src)
+            bo.write_wad(b, bo.build(plan((0, 0)), bo.Wad(src))[0]); self.assertEqual(vo.check(b, a, 4000)["ok"], good, off)
 
     def test_only_first_map_keeps_starts(self):
         _, r, _ = self.run_build(plan((0, 0, 0)), self.source((0, 0, 0)))

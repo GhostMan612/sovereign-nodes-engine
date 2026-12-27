@@ -11,7 +11,8 @@
 5 every line a box step can cross is in the BLOCKMAP cell it lies in
 6 no two maps can see each other in REJECT
 7 every number (tag) is used by one map only, or by one join only, and no
-  working line is left without the number it needs
+  working line is left without the number it needs. A join's trip line may
+  work a room of a map it joins when the facts lump says so (`in`)
 8 a tunnel through a map's own corridor: the walls it cut still cover what
   they covered, and its gates carry a number of that map and no other
 9 a wall a join opened or cut: parent and pieces lie on the original
@@ -237,8 +238,11 @@ def check(path, src, samples=60000):
     known = {q + M["sectors"][0] for M in info["maps"] for q in range(M["sectors"][1] - M["sectors"][0]) if sum(S[M["map"]]["sides"][z][5] == q for l in S[M["map"]]["lines"] for z in l[5:] if z != 0xFFFF) < 3}
     odd = [(i, q) for i, q in mixed(m) if len(set(q) - known) > 1]
     # nor can a line that names one room on both sides while it stands in another: the leaf round it has to go by the room it stands in
+    # nor a wall that runs on right under the edge of a pillar standing against it (E5M7 has one): the leaf goes by the pillar
     def stray_line(i):
-        c, f = m["ss"][i]; face = [(m["lines"][s[3]], s[4]) for s in m["segs"][f:f + c]]; room = lambda l, sd: m["sides"][l[5 + sd]][5]
+        c, f = m["ss"][i]; segs = m["segs"][f:f + c]; room = lambda l, sd: m["sides"][l[5 + sd]][5]
+        led = {(V[s[0]], V[s[1]]) for s in segs if room(m["lines"][s[3]], s[4]) == room(m["lines"][segs[0][3]], segs[0][4])}
+        face = [(m["lines"][s[3]], s[4]) for k, s in enumerate(segs) if not k or (V[s[0]], V[s[1]]) not in led or room(m["lines"][s[3]], s[4]) == room(m["lines"][segs[0][3]], segs[0][4])]
         real = {room(l, sd) for l, sd in face if l[6] == 0xFFFF or room(l, 0) != room(l, 1)}
         return len(real) == 1 and room(*face[0]) in real
     strays = [q for q in odd if stray_line(q[0])]; odd = [q for q in odd if q not in strays]
@@ -369,6 +373,7 @@ def check(path, src, samples=60000):
     who = lambda i, key: next((M["map"] for M in info["maps"] if M[key][0] <= i < M[key][1]), None)
     seam = {t: j["name"] for j in info["joins"] for t in j["tags"].values()}
     users, stray, table = {}, [], {}
+    lent = {t["line"]: (t["in"], j) for j in info["joins"] for t in j["trips"] if "in" in t}     # a trip line of a join that works a room of the map it leads to, and says so
     for i, s in enumerate(m["sectors"]):
         if s[6]:
             w = who(i, "sectors") or (gates[i]["map"] if i in gates else None) or next(j["name"] for j in info["joins"] if j["sectors"][0] <= i < j["sectors"][1])
@@ -377,6 +382,10 @@ def check(path, src, samples=60000):
         w = who(i, "lines")
         if w is None or l[4] in seam and i in opened:        # a join's own line, or the wall it opened
             w = seam.get(l[4])
+        if i in lent:
+            to, j = lent[i]; room = next((q for M in info["maps"] if M["map"] == to for q in range(*M["sectors"]) if m["sectors"][q][6] == l[4]), None)
+            if to not in (j["from"], j["to"]) or room is None: stray.append((i, l[3], l[4], "no room of %s has this number" % to))
+            else: w = j["name"]; users.setdefault(l[4], set()).add(to); table.setdefault(w, [set(), set(), 0, 0])[2] += 1; continue
         if l[4]:
             users.setdefault(l[4], set()).add(w); table.setdefault(w, [set(), set(), 0, 0])[1].add(l[4]); table[w][2] += 1
             if l[3] and not any(s[6] == l[4] for s in m["sectors"]) and not any(w == q[0] and i - next(M["lines"][0] for M in info["maps"] if M["map"] == w) == q[1] for q in nowhere): stray.append((i, l[3], l[4], "no room has this number"))

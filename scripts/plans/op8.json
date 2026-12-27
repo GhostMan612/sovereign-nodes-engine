@@ -1,0 +1,494 @@
+{
+ "output_map": "E8M1",
+ "info_lump": "OPSEAM10",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "maps": [
+  {
+   "name": "E5M6",
+   "turn": 0,
+   "at": [0, 0],
+   "tag_base": 0,
+   "islands": [
+    {
+     "sectors": [443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 490, 491, 492, 493, 494, 495, 496, 497, 498, 502, 504, 505, 506, 507, 508, 509],
+     "by": [-5056, -2688]
+    }
+   ]
+  },
+  {
+   "name": "E5M7",
+   "turn": 270,
+   "at": [-640, -2048],
+   "tag_base": 1000,
+   "raise": -216,
+   "islands": [
+    {
+     "sectors": [190, 632, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686, 687, 688, 689, 690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719, 720, 721, 722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753, 754, 778, 779, 780, 781, 782, 783, 784, 785, 787, 792, 793, 794, 795, 801, 802, 803, 804, 805, 806, 807],
+     "by": [5056, -2304]
+    }
+   ],
+   "fixes": [
+    {
+     "line": 1119,
+     "special": 33,
+     "why": "the red door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the rest of E5M7 after a walk back"
+    },
+    {
+     "line": 1121,
+     "special": 33,
+     "why": "the red door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the rest of E5M7 after a walk back"
+    }
+   ],
+   "rocks_why": "the walk over the ledge outside the exit room: its own floor is only scenery on top of the house wall",
+   "rocks": [{"poly": [[888, -396], [728, -396], [728, -512], [888, -512]], "wall": "MARBLE2"}]
+  },
+  {
+   "name": "E5M8",
+   "turn": 180,
+   "at": [-2752, -3008],
+   "tag_base": 2000,
+   "raise": 48,
+   "islands": [
+    {
+     "sectors": [191, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 291, 292, 293, 294, 295],
+     "by": [2112, -832]
+    }
+   ],
+   "rocks_why": "the gatehouse stands in the ring of fire and its drawbridge across the chasm; the two things in `clear` stand where it goes: a lost soul, and a box of ammo that is only there with several players",
+   "rocks": [{"poly": [[-960, 256], [-960, 64], [-640, 64], [-640, 256]], "wall": "BROWN96", "clear": [31, 273]}]
+  }
+ ],
+ "styles": {
+  "default": {
+   "light": 112,
+   "wall": "MARBLE2",
+   "floor_flat": "FLAT5_2",
+   "ceiling_flat": "CEIL5_2",
+   "riser": "MARBLE2",
+   "track": "METAL",
+   "door_face": "MARBLE2",
+   "door_floor": "BLOOD1",
+   "door_ceiling": "CEIL5_2"
+  },
+  "red": {
+   "light": 112,
+   "wall": "ROCKRED1",
+   "floor_flat": "SFLR6_4",
+   "ceiling_flat": "SFLR6_1",
+   "riser": "ROCKRED1",
+   "track": "METAL",
+   "door_face": "ROCKRED1",
+   "door_floor": "BLOOD1",
+   "door_ceiling": "SFLR6_1"
+  }
+ },
+ "joins": [
+  {
+   "name": "E5M6-E5M7",
+   "line_up": true,
+   "style": "red",
+   "about": "step into the exit and the wall with the sigil lifts: a red cave, a stone hall with a pool of blood, and the great door behind E5M7's start",
+   "from": {"map": "E5M6", "line": 3615, "door": 3611, "special": 106},
+   "to": {"map": "E5M7", "line": 3688, "face": "BIGDOOR7"},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [-128, -1168, 0, -1152], "floor": -16},
+    {
+     "id": "cave",
+     "poly": [[-160, -1168], [32, -1168], [72, -1216], [56, -1296], [88, -1368], [48, -1440], [-168, -1440], [-216, -1384], [-184, -1304], [-208, -1224]],
+     "floor": -16,
+     "ceiling": 128,
+     "base": -16
+    },
+    {"id": "down", "steps": 2, "climbs": "s", "floor": [-16, -64], "rise": 16, "rect": [-128, -1504, 0, -1440], "ceiling": 112, "base": -16},
+    {
+     "id": "hall",
+     "poly": [[-192, -1536], [-160, -1504], [96, -1504], [128, -1536], [128, -1856], [96, -1888], [-160, -1888], [-192, -1856]],
+     "floor": -64,
+     "ceiling": 128,
+     "base": -64,
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "floor_flat": "FLAT5_2",
+     "ceiling_flat": "CEIL5_2"
+    },
+    {
+     "id": "pool",
+     "inside": "hall",
+     "poly": [[-80, -1744], [-80, -1648], [-56, -1624], [-8, -1624], [16, -1648], [16, -1744], [-8, -1768], [-56, -1768]],
+     "floor": -72,
+     "ceiling": 128,
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "floor_flat": "BLOOD1",
+     "ceiling_flat": "CEIL5_2",
+     "light": 144
+    },
+    {
+     "id": "up",
+     "steps": 2,
+     "climbs": "s",
+     "floor": [-64, -16],
+     "rise": 16,
+     "rect": [-96, -1952, 32, -1888],
+     "ceiling": 112,
+     "base": -64,
+     "wall": "WOOD5",
+     "riser": "WOOD5",
+     "floor_flat": "FLAT5_2",
+     "ceiling_flat": "CEIL5_2"
+    },
+    {
+     "id": "porch",
+     "rect": [-128, -2128, 64, -1952],
+     "floor": -16,
+     "ceiling": 112,
+     "base": -16,
+     "wall": "WOOD5",
+     "riser": "WOOD5",
+     "floor_flat": "FLAT5_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 96
+    },
+    {
+     "id": "entry",
+     "door": "entry",
+     "rect": [-96, -2144, 32, -2128],
+     "floor": -16,
+     "door_face": "BIGDOOR7",
+     "door_floor": "FLAT5_2",
+     "door_ceiling": "CEIL5_2"
+    }
+   ],
+   "trips": [
+    {"from": [-128, -1168], "to": [0, -1168], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [-96, -1952], "to": [32, -1952], "special": 106, "tag": "entry", "does": "open the great door behind E5M7's start"}
+   ],
+   "things": [
+    {"type": 3001, "at": [40, -1384], "angle": 135, "flags": 14},
+    {"type": 3001, "at": [-176, -1384], "angle": 45, "flags": 15},
+    {"type": 3002, "at": [-152, -1840], "angle": 45, "flags": 15},
+    {"type": 3002, "at": [88, -1840], "angle": 135, "flags": 14},
+    {"type": 3005, "at": [-32, -1808], "angle": 90, "flags": 12},
+    {"type": 2012, "at": [-168, -1220]},
+    {"type": 2008, "at": [36, -1220]},
+    {"type": 2048, "at": [-168, -1552]},
+    {"type": 2018, "at": [104, -1552]}
+   ],
+   "route": [[-64, -1152], [-64, -1504], [-120, -1696], [-32, -1888], [-32, -2144]]
+  },
+  {
+   "name": "E5M7-E5M8",
+   "line_up": true,
+   "about": "the wall with the sigil lifts: a marble passage through the house wall, a cave, a gatehouse in the ring of fire, and a drawbridge over the chasm. The bridge comes down for a player who runs along the bottom of the chasm later on. Its gate stands opposite the front door of the house E5M8 starts in, and that door opens too",
+   "from": {"map": "E5M7", "line": 4472, "door": 4471, "special": 106},
+   "to": {"map": "E5M8", "at": [[-2112, -3232], [-2112, -3104]], "part": true, "face": "BIGDOOR7"},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [-1040, -2896, -1024, -2816], "floor": 48},
+    {"id": "passage", "rect": [-1168, -2920, -1040, -2792], "floor": 48, "ceiling": 176, "base": 48},
+    {
+     "id": "cave",
+     "poly": [
+      [-1168, -2920],
+      [-1168, -2792],
+      [-1232, -2776],
+      [-1320, -2792],
+      [-1416, -2776],
+      [-1504, -2832],
+      [-1560, -2944],
+      [-1552, -3040],
+      [-1584, -3104],
+      [-1584, -3232],
+      [-1496, -3240],
+      [-1416, -3192],
+      [-1336, -3184],
+      [-1256, -3120],
+      [-1216, -3016]
+     ],
+     "floor": 48,
+     "ceiling": 192,
+     "base": 48,
+     "wall": "SP_ROCK1",
+     "riser": "SP_ROCK1",
+     "floor_flat": "MFLR8_4",
+     "ceiling_flat": "MFLR8_4"
+    },
+    {
+     "id": "pool",
+     "inside": "cave",
+     "poly": [[-1448, -2976], [-1440, -2896], [-1376, -2872], [-1312, -2904], [-1304, -2984], [-1352, -3040], [-1416, -3032]],
+     "floor": 40,
+     "ceiling": 192,
+     "wall": "SP_ROCK1",
+     "riser": "SP_ROCK1",
+     "floor_flat": "BLOOD1",
+     "ceiling_flat": "MFLR8_4",
+     "light": 144
+    },
+    {
+     "id": "gatehouse",
+     "poly": [[-1584, -3232], [-1584, -3104], [-1936, -3104], [-1936, -3232]],
+     "floor": 48,
+     "ceiling": 176,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 96
+    },
+    {
+     "id": "look1",
+     "rect": [-1888, -3264, -1840, -3232],
+     "floor": 88,
+     "ceiling": 136,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 144
+    },
+    {
+     "id": "look2",
+     "rect": [-1888, -3104, -1840, -3072],
+     "floor": 88,
+     "ceiling": 136,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 144
+    },
+    {
+     "id": "gap",
+     "rect": [-1944, -3232, -1936, -3104],
+     "floor": -208,
+     "ceiling": 176,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 96
+    },
+    {
+     "id": "bridge",
+     "rect": [-2080, -3232, -1944, -3104],
+     "floor": 48,
+     "travels": [-208, 48],
+     "tag": "bridge",
+     "ceiling": 304,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "FLAT5_8",
+     "light": 96
+    },
+    {
+     "id": "rail1",
+     "rect": [-2080, -3264, -1952, -3232],
+     "floor": 88,
+     "travels": [-208, 88],
+     "tag": "bridge",
+     "ceiling": 304,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "FLAT5_8",
+     "light": 96
+    },
+    {
+     "id": "rail2",
+     "rect": [-2080, -3104, -1952, -3072],
+     "floor": 88,
+     "travels": [-208, 88],
+     "tag": "bridge",
+     "ceiling": 304,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "FLAT5_8",
+     "light": 96
+    },
+    {
+     "id": "arch",
+     "rect": [-2096, -3232, -2080, -3104],
+     "floor": 48,
+     "ceiling": 176,
+     "base": 48,
+     "wall": "BROWN96",
+     "riser": "BROWN96",
+     "floor_flat": "MFLR8_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 96
+    },
+    {
+     "id": "entry",
+     "door": "entry",
+     "rect": [-2112, -3232, -2096, -3104],
+     "floor": 48,
+     "door_face": "BIGDOOR7",
+     "door_floor": "MFLR8_2",
+     "door_ceiling": "CEIL5_2"
+    }
+   ],
+   "opens": [
+    {"map": "E5M8", "at": [[-1888, -3264], [-1840, -3264]]},
+    {"map": "E5M8", "at": [[-1888, -3072], [-1840, -3072]]},
+    {"map": "E5M8", "at": [[-2080, -3264], [-1952, -3264]], "special": 123, "tag": "bridge", "face": "METAL"},
+    {"map": "E5M8", "at": [[-2080, -3072], [-1952, -3072]], "special": 123, "tag": "bridge", "face": "METAL"}
+   ],
+   "trips": [
+    {"from": [-1040, -2896], "to": [-1040, -2816], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [-1776, -3232], "to": [-1776, -3104], "special": 106, "tag": "entry", "does": "open the gate onto the walk in front of the house"},
+    {
+     "from": [-1808, -3232],
+     "to": [-1808, -3104],
+     "special": 106,
+     "in": "E5M8",
+     "tag": 3,
+     "does": "open the front door of the house E5M8 starts in, as its own eye does from inside"
+    }
+   ],
+   "things": [
+    {"type": 3005, "at": [-1480, -2880], "angle": 0, "flags": 14},
+    {"type": 3001, "at": [-1520, -3168], "angle": 45, "flags": 15},
+    {"type": 3001, "at": [-1400, -3136], "angle": 90, "flags": 15},
+    {"type": 3002, "at": [-1500, -3072], "angle": 45, "flags": 14},
+    {"type": 2012, "at": [-1240, -2824]},
+    {"type": 2008, "at": [-1248, -3024]},
+    {"type": 2046, "at": [-1496, -2976]},
+    {"type": 2047, "at": [-1536, -3208]}
+   ],
+   "route": [[-1024, -2856], [-1200, -2856], [-1280, -2856], [-1500, -3100], [-1600, -3168], [-2112, -3168]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E5M6", "line": 4794, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4795, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4796, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4797, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4798, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4799, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4800, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4801, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4802, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4803, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4804, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M6", "line": 4805, "why": "one side of the secret exit: ends the map and goes to E5M9"},
+  {"map": "E5M8", "line": 1610, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1611, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1612, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1615, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1616, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1617, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1620, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1621, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1622, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1623, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1624, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1627, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1628, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1629, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1630, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1633, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1634, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1635, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1636, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1637, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1644, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1645, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1646, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1647, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1648, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1649, "why": "one side of the exit: ends the map"},
+  {"map": "E5M8", "line": 1650, "why": "one side of the exit: ends the map"}
+ ],
+ "crossings": [
+  {"name": "E5M6-E5M9", "from": {"map": "E5M6", "line": 4794}, "to": {"map": "E5M9", "land": [-448, -216, 90]}},
+  {"name": "E5M9-E5M7", "from": {"map": "E5M9", "line": 1567}, "to": {"map": "E5M7"}}
+ ],
+ "umapinfo": [
+  "MAP E9M1",
+  "{",
+  "  levelname = \"Operation 1\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M1\"",
+  "  next = \"E9M2\"",
+  "  nextsecret = \"E1M9\"",
+  "}",
+  "MAP E9M2",
+  "{",
+  "  levelname = \"Operation 2\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M6\"",
+  "  next = \"E1M8\"",
+  "}",
+  "MAP E9M3",
+  "{",
+  "  levelname = \"Operation 2, part 2\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M1\"",
+  "  next = \"E9M4\"",
+  "}",
+  "MAP E9M4",
+  "{",
+  "  levelname = \"Operation 3\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M5\"",
+  "  next = \"E2M8\"",
+  "  nextsecret = \"E2M9\"",
+  "}",
+  "MAP E9M5",
+  "{",
+  "  levelname = \"Operation 3, part 2\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M1\"",
+  "  next = \"E9M6\"",
+  "}",
+  "MAP E9M6",
+  "{",
+  "  levelname = \"Operation 4\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M3\"",
+  "  next = \"E3M8\"",
+  "  nextsecret = \"E3M9\"",
+  "}",
+  "MAP E9M7",
+  "{",
+  "  levelname = \"Operation 5\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E3M4\"",
+  "  next = \"E9M8\"",
+  "  nextsecret = \"E4M9\"",
+  "}",
+  "MAP E9M8",
+  "{",
+  "  levelname = \"Operation 6\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E2M6\"",
+  "  next = \"E9M9\"",
+  "}",
+  "MAP E9M9",
+  "{",
+  "  levelname = \"Operation 7\"",
+  "  skytexture = \"SKY5\"",
+  "  music = \"D_E5M1\"",
+  "  next = \"E8M1\"",
+  "}",
+  "MAP E8M1",
+  "{",
+  "  levelname = \"Operation 8\"",
+  "  skytexture = \"SKY5\"",
+  "  music = \"D_E5M6\"",
+  "  nextsecret = \"E5M9\"",
+  "  endgame = true",
+  "}"
+ ],
+ "umapinfo_keep": ["E5M9"]
+}

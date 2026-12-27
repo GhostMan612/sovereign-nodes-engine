@@ -10,13 +10,14 @@ import dev.sovereign.nodesengine.wad.MapData
  * Host routing for merged Operation lumps beyond Op1 (E9M2 =
  * E1M6+E1M7, E9M3 = E2M1..E2M4, E9M4 = E2M5+E2M6+E2M7, E9M5 =
  * E3M1+E3M2, E9M6 = E3M3..E3M7, E9M7 = E4M1..E4M6,
- * E9M8 = E4M7+E4M8, E9M9 = E5M1..E5M5; E1M8/E2M8/E3M8 boss and
- * E2M9/E3M9/E4M9 secret stay singletons. E4M8 is the one
+ * E9M8 = E4M7+E4M8, E9M9 = E5M1..E5M5,
+ * E8M1 = E5M6+E5M7+E5M8; E1M8/E2M8/E3M8 boss and
+ * E2M9/E3M9/E4M9/E5M9 secret stay singletons. E4M8 is the one
  * boss finale co-resident in a merged lump).
  * Placements/sector ranges are the handoff coordinates for
  * those lumps; no map payload here.
  *
- * Each lump carries its own facts lump (OPSEAM2..OPSEAM9, same
+ * Each lump carries its own facts lump (OPSEAM2..OPSEAM10, same
  * format 2 as OPSEAMS) because a pack keeps only the last lump
  * of a name. The host activates merged routing only for a lump
  * whose facts parse and agree with the definition below -- a
@@ -29,15 +30,19 @@ import dev.sovereign.nodesengine.wad.MapData
  * the final origin's normal exit (E1M7 -> E1M8, E2M4 -> E9M4
  * via E2M5, E2M7 -> E2M8, E3M2 -> E9M6 via E3M3,
  * E3M7 -> E3M8, E4M6 -> E9M8 via E4M7, E4M8 -> E9M9
- * via E5M1 across the chapter boundary, E5M5 -> E5M6), or an internal secret exit
+ * via E5M1 across the chapter boundary, E5M5 -> E8M1
+ * via E5M6, E5M8 -> E6M1 across the chapter boundary), or an internal secret exit
  * (E9M4: E2M5 ->
  * E2M9, return landing at E2M6's start inside the lump with
  * the snapshot restored, Op1 pattern; E9M6: E3M6 -> E3M9,
  * return landing at E3M7's start likewise; E9M7: E4M2 ->
- * E4M9, return landing at E4M3's start likewise).
+ * E4M9, return landing at E4M3's start likewise;
+ * E8M1: E5M6 -> E5M9, return landing at E5M7's start).
  * E9M5's live exit is the four sides of one walk-over pad;
  * E9M8's is all eight sides of E4M8's exit pad;
- * E9M9's is all six sides of E5M5's exit pad.
+ * E9M9's is all six sides of E5M5's exit pad;
+ * E8M1's is all 27 sides of E5M8's exit pad, and its
+ * secret exit all 12 sides of E5M6's secret pad.
  */
 object MergedOperationHost {
 
@@ -62,6 +67,10 @@ object MergedOperationHost {
         val secretExitOrigin: String? = null,
         /** Merged-lump linedef index of the secret exit. */
         val secretExitLine: Int? = null,
+        /** Every side of it when it is a walk-over pad; the
+         *  crossing names [secretExitLine]. */
+        val secretExitLines: List<Int> =
+            listOfNotNull(secretExitLine),
         /** Singleton secret map the secret exit lands on. */
         val secretMap: String? = null,
         /** Secret map's own start: (x, y, angle). */
@@ -298,8 +307,45 @@ object MergedOperationHost {
         totalLines = 12744,
     )
 
+    val op8 = Definition(
+        mapName = "E8M1",
+        infoLump = "OPSEAM10",
+        origins = listOf("E5M6", "E5M7", "E5M8"),
+        sectorRanges = listOf(
+            "E5M6" to 0..537,
+            "E5M7" to 538..1374,
+            "E5M8" to 1375..1677,
+        ),
+        starts = listOf(
+            Triple(-64, -240, 270), // E5M6
+            Triple(-32, -2208, 270), // E5M7
+            Triple(-2488, -3168, 0), // E5M8
+        ),
+        entryChapterIndex = 4,
+        entryMapIndex = 5,
+        normalExitOrigin = "E5M8",
+        // All 27 sides of E5M8's walk-over exit pad.
+        normalExitLines = listOf(
+            12076, 12077, 12078, 12081, 12082, 12083, 12086,
+            12087, 12088, 12089, 12090, 12093, 12094, 12095,
+            12096, 12099, 12100, 12101, 12102, 12103, 12110,
+            12111, 12112, 12113, 12114, 12115, 12116),
+        secretExitOrigin = "E5M6",
+        secretExitLine = 4794,
+        // All 12 sides of E5M6's secret pad.
+        secretExitLines = listOf(
+            4794, 4795, 4796, 4797, 4798, 4799,
+            4800, 4801, 4802, 4803, 4804, 4805),
+        secretMap = "E5M9",
+        secretLanding = Triple(-448, -216, 90),
+        returnOrigin = "E5M7",
+        returnFromLine = 1567,
+        returnLanding = Triple(-32, -2208, 270),
+        totalLines = 12768,
+    )
+
     val definitions: List<Definition> =
-        listOf(op2a, op2b, op3a, op3b, op4, op5, op6, op7)
+        listOf(op2a, op2b, op3a, op3b, op4, op5, op6, op7, op8)
 
     fun definitionForMap(mapName: String): Definition? =
         definitions.firstOrNull {
@@ -504,7 +550,7 @@ object MergedOperationHost {
         // malformed join fields fail closed, like opened/cuts.
         val reservedLines = mutableSetOf<Int>()
         reservedLines += definition.normalExitLines
-        definition.secretExitLine?.let { reservedLines += it }
+        reservedLines += definition.secretExitLines
         for (entry in joinEntries) {
             val j = obj(entry) ?: return null
             for (key in listOf(
@@ -570,12 +616,11 @@ object MergedOperationHost {
         val exits = arr(root.fields["exits"]) ?: return null
         val expectedExits = definition.normalExitLines.map {
             Triple(definition.normalExitOrigin, it, "normal")
-        } + listOfNotNull(
-            definition.secretExitOrigin?.let { origin ->
-                definition.secretExitLine?.let { line ->
-                    Triple(origin, line, "secret")
-                }
-            })
+        } + (definition.secretExitOrigin?.let { origin ->
+            definition.secretExitLines.map { line ->
+                Triple(origin, line, "secret")
+            }
+        } ?: emptyList())
         val actualExits = exits.map { entry ->
             val e = obj(entry) ?: return null
             val map = str(e.fields["map"]) ?: return null

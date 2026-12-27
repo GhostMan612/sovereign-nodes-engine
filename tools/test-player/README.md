@@ -108,6 +108,8 @@ bash test-player.sh view op7.json "$SIGIL_WAD" "check"
 
 It can't be finished until moving floors go up and down, a shot sets off every gun line it passes and flies past railings, and a landing pad on the line between two rooms counts for both. The single maps E5M1 to E5M5 need the same. It is the biggest joined map: the walk takes several minutes.
 
+Operation 8 is `op8.json` with E8M1: E5M6, E5M7 and E5M8 as one map. It needs SIGIL in the same places, and nothing from the engine that round 69 did not already have. E5M9 stays a map of its own. The walk is the longest of all, because E5M6 and E5M7 are the two hardest maps to find a way through.
+
 Tics change when the engine's movement changes. FINISHED and the zeros should not.
 
 ## Options
@@ -133,7 +135,7 @@ A tool ends with 0 when its check passed, 1 when it did not, and 2 when somethin
 2. Walk the original single map. If that stops at the same place, the join isn't the cause.
 3. Try it by hand before you call the map broken.
 
-The player also runs off ledges when nothing else is left to try (`leap` in `walk.txt`). E3M6 needs that twice, and SIGIL's maps many times. In a joined map it tries the newest map first and goes back to an older one only when nothing is left there.
+The player also runs off ledges when nothing else is left to try (`leap` in `walk.txt`). It jumps only from places it can surely walk to, and whatever hangs on a lift that it can't call yet comes last. E3M6 needs that twice, and SIGIL's maps many times. In a joined map it tries the newest map first and goes back to an older one only when nothing is left there, and it jumps back into an older one only after it has tried everything in the newest map three times.
 
 When it is out of ideas it says `starts afresh`: it forgets what did not work, swaps the order of teleporters and jumps, and tries everything again, three times at most.
 

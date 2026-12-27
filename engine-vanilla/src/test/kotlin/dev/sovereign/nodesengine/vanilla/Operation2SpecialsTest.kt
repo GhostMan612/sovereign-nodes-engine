@@ -443,4 +443,49 @@ class Operation2SpecialsTest {
             assertTrue(s.xUnits >= 512, "special $special, number on the ${if (east) "east" else "west"}: stands at ${s.xUnits}")
         }
     }
+
+    @Test
+    fun `a flyer in a room that is lower than itself does not stop the game`() {
+        // E5M8: four flyers wait behind a ceiling that goes up slowly, and wake while it is still lower than they are.
+        val s = sim(row(listOf(Room(), Room(line = 40, lineTag = 5), Room(), Room(tag = 5, ceil = 0), Room()),
+            listOf(Thing(424, -28, 180, 3005, 7), Thing(488, 40, 180, 3006, 7))))
+        val flyers = s.things.filter { it.type == 3005 || it.type == 3006 }
+        s.walkTo(150)
+        s.wait(4); s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        var low = 0
+        repeat(200) {
+            s.tick(TicCmd())
+            if (s.ceil(3) in 1..55 && flyers.any { it.phase == Simulator.ThingPhase.CHASE }) low++
+        }
+        assertTrue(low > 0, "they were awake while the room was too low for them")
+        assertEquals(128, s.ceil(3))
+        assertTrue(flyers.any { it.xRaw shr 16 < 384 }, "they come out once there is room")
+    }
+
+    @Test
+    fun `a monster sets off only the walk lines made for monsters too`() {
+        // E5M7: a monster that crosses a door line (86) ahead of the player shuts the player in for good.
+        for (special in listOf(2, 4, 10, 86, 88, 90, 105, 106, 108, 109, 120, 121)) {
+            val lift = special in listOf(10, 88, 120, 121)
+            val s = sim(row(listOf(Room(), Room(), Room(line = special, lineTag = 5), Room(), Room(),
+                Room(tag = 5, ceil = if (lift) 128 else 0, floor = if (lift) 64 else 0), Room()),
+                listOf(Thing(448, 0, 180, 3002, 7))))
+            val demon = s.things.first { it.type == 3002 }
+            var moved = false
+            s.tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+            repeat(300) { s.powerupTics["invulnerability"] = 999; s.tick(TicCmd()); moved = moved || s.ceil(5) != (if (lift) 128 else 0) || s.floor(5) != (if (lift) 64 else 0) }
+            assertTrue(demon.xRaw shr 16 < 256, "$special: the demon crossed the line, stands at ${demon.xRaw shr 16}")
+            assertEquals(special in listOf(4, 10, 88), moved, "special $special")
+        }
+    }
+
+    @Test
+    fun `a shot that leans towards a monster behind a wall still passes every gun line of an eye`() {
+        // E5M9: the shot set off the line that shuts the eye and not the one behind it that opens the way.
+        val s = sim(row(listOf(Room(), Room(), Room(line = 24, lineTag = 6), Room(line = 46, lineTag = 5), Room(floor = -200, ceil = -140),
+            Room(), Room(tag = 5, ceil = 0), Room(), Room(tag = 6), Room(ceil = 40)), listOf(Thing(576, 0, 180, 3002, 7))))
+        s.shoot(); s.wait(120)
+        assertEquals(40, s.floor(8), "the first line raises its floor")
+        assertEquals(124, s.ceil(6), "the second line opens its door")
+    }
 }

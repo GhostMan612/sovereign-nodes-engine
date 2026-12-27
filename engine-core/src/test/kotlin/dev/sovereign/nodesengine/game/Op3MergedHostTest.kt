@@ -131,6 +131,40 @@ class Op3MergedHostTest {
         assertEquals("E5M1", MergedOperationHost.op7.originForSector(295))
         assertEquals("E5M5", MergedOperationHost.op7.originForSector(1698))
         assertNull(MergedOperationHost.op7.originForSector(1699))
+        // Op8: E8M1 = E5M6+E5M7+E5M8, secret E5M9; E9M9's
+        // exit lands on E5M6 and enters E8M1, exit to E6M1.
+        assertEquals(
+            "E8M1",
+            MergedOperationHost.definitionForFirstOrigin("E5M6")?.mapName)
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E5M8"))
+        assertEquals(
+            "E8M1",
+            MergedOperationHost.definitionForMap("E8M1")?.mapName)
+        assertEquals(
+            "E8M1",
+            MergedOperationHost.definitionForReturnOrigin("E5M7")?.mapName)
+        assertEquals(4, MergedOperationHost.op8.entryChapterIndex)
+        assertEquals(5, MergedOperationHost.op8.entryMapIndex)
+        assertEquals("OPSEAM10", MergedOperationHost.op8.infoLump)
+        assertEquals("E5M8", MergedOperationHost.op8.normalExitOrigin)
+        assertEquals(27, MergedOperationHost.op8.normalExitLines.size)
+        assertEquals("E5M6", MergedOperationHost.op8.secretExitOrigin)
+        assertEquals(4794, MergedOperationHost.op8.secretExitLine)
+        assertEquals(
+            (4794..4805).toList(),
+            MergedOperationHost.op8.secretExitLines)
+        assertEquals("E5M9", MergedOperationHost.op8.secretMap)
+        assertEquals("E5M7", MergedOperationHost.op8.returnOrigin)
+        assertEquals(12768, MergedOperationHost.op8.totalLines)
+        assertEquals("E5M6", MergedOperationHost.op8.originForSector(537))
+        assertEquals("E5M7", MergedOperationHost.op8.originForSector(538))
+        assertEquals("E5M8", MergedOperationHost.op8.originForSector(1677))
+        assertNull(MergedOperationHost.op8.originForSector(1678))
+        // Older lumps keep their single secret line by default.
+        assertEquals(
+            listOf(1166), MergedOperationHost.op3a.secretExitLines)
+        assertEquals(
+            emptyList<Int>(), MergedOperationHost.op7.secretExitLines)
     }
 
     @Test

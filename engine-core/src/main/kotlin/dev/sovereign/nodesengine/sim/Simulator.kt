@@ -248,6 +248,9 @@ class Simulator(
         private const val STOP_SPEED_RAW = 4096 // 1/16 unit/tic
         private const val GRAVITY_RAW = 1 shl 16 // 1 unit/tic^2, documented approx
         private const val MAX_MOM_RAW = 30 shl 16
+        /** Walk lines, besides the teleporters, that monsters set
+         *  off too: a door that opens and shuts, and two lifts. */
+        private val MONSTER_WALK_LINES = setOf(4, 10, 88)
     }
 
     sealed interface Event {
@@ -1447,17 +1450,16 @@ class Simulator(
             val monstersOnly = def.monstersOnly ||
                 def.boom?.staticKind == "monstersOnly"
             if (monster) {
-                // D5 round 4 (documented): monsters activate lifts,
-                // open doors and use teleporters when crossing;
-                // player-only kinds (exits, switches via walk,
-                // floor traps) stay player-only. Boom generalized
+                // Documented: one door line (4), two lift lines (10
+                // and 88) and the teleporters work for whoever
+                // crosses them; every other walk line waits for the
+                // player. A monster that opened E5M7's 86 ahead of
+                // the player shut the player in. Boom generalized
                 // lines keep their monsterActivate flag.
                 val vanillaMonsterKind = def.boom == null &&
-                    def.amount != LinedefSpecial.CLOSE_WAIT_OPEN &&
-                    def.kind in setOf(
-                    SpecialKind.DOOR, SpecialKind.LIFT,
-                    SpecialKind.TELEPORT, SpecialKind.TELEPORT_SILENT,
-                )
+                    (special in MONSTER_WALK_LINES ||
+                        def.kind == SpecialKind.TELEPORT ||
+                        def.kind == SpecialKind.TELEPORT_SILENT)
                 if (!monstersOnly && def.boom?.monsterActivate != true &&
                     !vanillaMonsterKind) continue
             } else if (monstersOnly) continue
@@ -4595,7 +4597,14 @@ class Simulator(
                 if (floorRaw + (24 shl 16) > thing.maxAltitudeRaw) {
                     thing.maxAltitudeRaw = floorRaw + (24 shl 16)
                 }
-                var want = (gz + (24 shl 16)).coerceIn(floorRaw, ceilRaw - (def.height shl 16))
+                // A room can be lower than the flyer for a while: a
+                // ceiling that is still on its way up (E5M8), or a
+                // floor that rose next to a low ceiling (E5M7).
+                // There is no height to choose then: it rests on
+                // the floor until there is room again.
+                var want = (gz + (24 shl 16)).coerceIn(
+                    floorRaw, maxOf(floorRaw, ceilRaw - (def.height shl 16)),
+                )
                 if (want > thing.maxAltitudeRaw && moved && !desiredBlocked) {
                     want = thing.maxAltitudeRaw.coerceAtLeast(floorRaw)
                 }
@@ -5885,6 +5894,13 @@ class Simulator(
             } else {
                 val a = sectors[sides[line.side0].sector]
                 val b = sectors[sides[line.side1].sector]
+                // Floor and ceiling go on level across this line, so
+                // there is no edge for a shot to hit. The gun lines
+                // of an eye are such lines: a shot that leans towards
+                // a monster behind the wall has to pass all of them.
+                if (a.floorRaw == b.floorRaw && a.ceilRaw == b.ceilRaw &&
+                    a.ceilRaw > a.floorRaw
+                ) continue
                 val openingFloor = maxOf(a.floorRaw, b.floorRaw)
                 val openingCeil = minOf(a.ceilRaw, b.ceilRaw)
                 val eyeZ = zRaw + (41 shl 16)

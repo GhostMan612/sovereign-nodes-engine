@@ -30,6 +30,11 @@ How the pieces fit:
     `snap` lets a cut bend a wall by less than a unit where no whole number
     lies on it. `bury` names an open spot for the lines that lie wholly in a
     rock: they stay in the list, so no line number changes, but show nothing.
+  * a trip line of a join may work a room of the map it leads to (`in`): the
+    front door of the house the next map starts in, which only opens from inside.
+  * an opened wall can call a lift of the join (`special`, `tag`, and `face` for
+    its picture) for a player who stands on the map's side of it: a drawbridge
+    over a chasm that the player has to pass along the bottom of later on.
   * a wall is named by its number, or, when a rock put it up, by where it is
     (`at`).
   * `umapinfo_keep` carries over what the source's UMAPINFO says about maps that
@@ -561,6 +566,17 @@ class Join:
                 raise PlanError("seam tags must stay below 32768: sector tags are read back as signed numbers")
         return self.tags[name]
 
+    def trip_tag(self, t):
+        """the number a trip line works on: one of the join's own, or, with `in`, one of the rooms of a map it joins"""
+        if "in" not in t:
+            return self.tag(t["tag"])
+        op = self.op; k = op.index(t["in"]); m = op.maps[k]
+        if k not in (self.ka, self.kb):
+            raise PlanError("%s: a trip line may only work rooms of the two maps it joins, not of %s" % (self.name, m.name))
+        if not t["tag"] or not any(s[6] == t["tag"] for s in m.sectors):
+            raise PlanError("%s: no room of %s has the number %s" % (self.name, m.name, t["tag"]))
+        return t["tag"] + op.plan["maps"][k]["tag_base"]
+
     def stairs(self, s):
         """a flight as rooms: `steps` treads from floor[0] to floor[1], both ends not included"""
         x0, y0, x1, y1 = s["rect"]; n = s["steps"]; f0, f1 = s["floor"]; out = []
@@ -718,7 +734,7 @@ class Join:
             done.add((q, p))
             if (fo and not fr) or (f is None and r.shuts and not o.shuts):
                 p, q, r, o, fr, fo = q, p, o, r, fo, fr     # the front of a door or a call line faces the room that uses it
-            sp_, tag = (t["special"], self.tag(t["tag"])) if t else ((f or {}).get("special", 0), self.tag(f["tag"]) if f and "tag" in f else 0)
+            sp_, tag = (t["special"], self.trip_tag(t)) if t else ((f or {}).get("special", 0), self.tag(f["tag"]) if f and "tag" in f else 0)
             fl = TWOSIDED | (SOUNDBLOCK | NOMON if r.door or o.door else 0) | (IMPASS if (f or {}).get("rail") else 0)
             fl |= HIDDEN if r.through and o.through or isinstance(o, MapRoom) else 0    # the automap shows the corridor as it was
             fl |= (UPPER_UNPEG if (f or {}).get("upper_from_ceiling") else 0) | (LOWER_UNPEG if (f or {}).get("lower_from_ceiling") else 0)
@@ -734,7 +750,7 @@ class Join:
             r = min((r for r in self.rooms if in_poly(c, r.pts)), key=lambda r: abs(sum(cross(*a, *b) for a, b in zip(r.pts, r.pts[1:] + r.pts[:1]))), default=None)
             if r is None or not all(any(along(e, a, b) is not None for w in self.rooms if w in (r, self.by.get(r.inside)) or w.inside == r.id for a, b in zip(w.pts, w.pts[1:] + w.pts[:1])) for e in (p, q)):
                 raise PlanError("%s: trip line %s to %s must reach from wall to wall of one room" % (self.name, p, q))
-            li = op.line(p, q, TWOSIDED, t["special"], self.tag(t["tag"]), op.side(r.sector), op.side(r.sector))
+            li = op.line(p, q, TWOSIDED, t["special"], self.trip_tag(t), op.side(r.sector), op.side(r.sector))
             self.my_lines.append(li); self.trip_lines.append((li, t)); used.add(id(t))
         for f in faces:
             if id(f) not in used:
@@ -929,6 +945,14 @@ class Join:
         l[0], l[1] = op.vert(p), op.vert(q)
         l[2] = (old[2] & ~(IMPASS | LOWER_UNPEG | UPPER_UNPEG)) | TWOSIDED | peg | (NOMON | SOUNDBLOCK if r.door else 0)
         l[5], l[6] = len(op.sides) - 2, back
+        call = next((o for o in self.spec.get("opens", []) if op.line_base[op.index(o["map"])] + o["line"] == li and "special" in o), None) if how == "mouth" else None
+        if call:                                            # the foot of a lift: a player in the map's own room calls it from there
+            if old[3] or old[4]:
+                raise PlanError("%s: line %d does something of its own, so it can't call a lift" % (self.name, li))
+            l[3], l[4] = call["special"], self.tag(call["tag"])
+            if side[3] != "-" and "face" in call:
+                if call["face"] not in op.tex: raise PlanError("texture %s is not in the source WAD" % call["face"])
+                side[0], side[1], side[3] = 0, 0, call["face"]
         self.opened.append({"line": li, "pieces": extra})
 
     def check_rooms(self):
@@ -1357,7 +1381,7 @@ def describe(op, joins, exits):
         J.append({"name": j.name, "about": j.spec.get("about", ""), "from": op.maps[j.ka].name, "to": op.maps[j.kb].name,
                   "switch_line": j.switch, "exit_line": j.exit_wall, "entry_line": j.entry_wall, "opened": j.opened,
                   "sectors": [j.rooms[0].sector, j.rooms[-1].sector + 1], "rooms": {r.id: r.sector for r in j.rooms}, "tags": j.tags,
-                  "trips": [{"line": li, "special": t["special"], "tag": j.tags[t["tag"]], "does": t.get("does", "")} for li, t in j.trip_lines], "route": j.spec["route"]})
+                  "trips": [{"line": li, "special": t["special"], "tag": j.trip_tag(t), "does": t.get("does", ""), **({"in": t["in"].upper()} if "in" in t else {})} for li, t in j.trip_lines], "route": j.spec["route"]})
         if j.also:
             J[-1]["also_switch_lines"] = j.also
         if j.cuts:                                          # walls a tunnel runs through, and the walls that open with the map's own numbers
