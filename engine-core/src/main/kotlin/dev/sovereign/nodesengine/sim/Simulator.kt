@@ -1831,6 +1831,18 @@ class Simulator(
         map.sectorIndexAt(xRawPos shr 16, yRawPos shr 16) ?: -1
 
     /**
+     * Where a numbered teleporter lets the traveller out: the first
+     * landing pad (thing 14) in a room with that number. A pad that
+     * lies exactly on the line between two rooms counts for both:
+     * E5M2 has one like that, and every way out of its lava needs it.
+     */
+    private fun landingPad(tag: Int): Thing? {
+        val pads = map.things.filter { it.type == 14 }
+        return pads.firstOrNull { pad -> map.sectorIndexAt(pad.x, pad.y)?.let { sectors[it].tag } == tag }
+            ?: pads.firstOrNull { pad -> map.sectorsTouching(pad.x, pad.y).any { sectors[it].tag == tag } }
+    }
+
+    /**
      * D5 round 6: documented use behavior — a ray along the facing
      * angle, range [USE_RANGE]. The first linedef the ray crosses
      * decides: a use/push special on its front side activates;
@@ -1948,14 +1960,18 @@ class Simulator(
             SpecialKind.DOOR -> for (sector in targets) { startDoor(sector, def); acted = true }
             SpecialKind.LIFT -> for (sector in targets) { startLift(sector, def); acted = true }
             SpecialKind.FLOOR_MOVE -> for (sector in targets) {
+                if (def.amount == Markers.PERPETUAL) {
+                    startMovingFloor(sector, def)
+                    acted = true
+                    continue
+                }
                 val target = moveTarget(sector, def, ceiling = false)
-                applyChangeMode(lineIndex, sector, def, ceiling = false)
+                applyChangeMode(lineIndex, sector, def, ceiling = false, targetRaw = target)
                 if (instantOpposite(def, sectors[sector].floorRaw, target)) {
                     sectors[sector].floorRaw = target
                 } else {
                     addMover(Mover(sector, false, target, def.speedRaw, def.waitTics,
                         if (def.waitTics >= 0) sectors[sector].floorRaw else null,
-                        repeat = def.amount == Markers.PERPETUAL,
                         crush = def.boom?.crush == true,
                         silent = def.boom?.silent == true))
                 }
@@ -2002,10 +2018,7 @@ class Simulator(
                 acted = true
             }
             SpecialKind.TELEPORT_SILENT -> {
-                val dest = map.things.firstOrNull { thing ->
-                    thing.type == 14 &&
-                        (map.sectorIndexAt(thing.x, thing.y)?.let { sectors[it].tag } == line.tag)
-                }
+                val dest = landingPad(line.tag)
                 if (dest != null) {
                     if (actor != null) {
                         // Monster silent teleport (M8-7 routing).
@@ -2048,10 +2061,7 @@ class Simulator(
                 acted = true
             }
             SpecialKind.TELEPORT -> {
-                val dest = map.things.firstOrNull { thing ->
-                    thing.type == 14 &&
-                        (map.sectorIndexAt(thing.x, thing.y)?.let { sectors[it].tag } == line.tag)
-                }
+                val dest = landingPad(line.tag)
                 if (dest != null) {
                     if (actor != null) {
                         actor.xRaw = dest.x shl 16; actor.yRaw = dest.y shl 16
@@ -2173,20 +2183,22 @@ class Simulator(
      *  approximation of completion-time change). */
     private fun applyChangeMode(
         lineIndex: Int, sector: Int, def: LinedefSpecial,
-        ceiling: Boolean, force: Boolean = false,
+        ceiling: Boolean, force: Boolean = false, targetRaw: Int? = null,
     ) {
         val boom = def.boom ?: return
         if (boom.boom && !boomActive) return
         val mode = if (force) maxOf(boom.changeMode, 3) else boom.changeMode
         if (mode == 0) return
         val line = map.linedefs[lineIndex]
-        val model = if (boom.numericModel) {
-            // Numeric model: sector across the lowest-numbered
-            // two-sided line around the tagged sector at destination
-            // height; approximated by first neighbor (labeled).
-            neighborSectors(sector).minOrNull()
-        } else {
-            sides.getOrNull(line.side0)?.sector
+        val model = when {
+            // Numeric model (documented): the sector across the
+            // lowest-numbered two-sided line whose floor lies at the
+            // height this one goes to. None there, no change.
+            boom.numericModel && !boom.boom ->
+                neighborSectors(sector).firstOrNull { sectors[it].floorRaw == targetRaw }
+            // Boom types: approximated by first neighbor (labeled).
+            boom.numericModel -> neighborSectors(sector).minOrNull()
+            else -> sides.getOrNull(line.side0)?.sector
         } ?: return
         val state = sectors[sector]
         val modelState = sectors[model]
@@ -2419,6 +2431,23 @@ class Simulator(
         events += Event.PlatformMoving(sector)
     }
 
+    /** Specials 53 and 87 (documented): the floor runs up and down for
+     *  good between the lowest and the highest floor around it, its own
+     *  included, and rests at both ends. Starting it while it runs
+     *  changes nothing; 54 and 89 stop it where it is, and starting it
+     *  after that carries on. Which way it sets off is not documented:
+     *  down first, own choice. */
+    private fun startMovingFloor(sector: Int, def: LinedefSpecial) {
+        if (movers.any { it.sector == sector && !it.ceiling }) return
+        val floors = (neighborSectors(sector) + sector).map { sectors[it].floorRaw }
+        val low = floors.min(); val high = floors.max()
+        if (low == high) return
+        val down = sectors[sector].floorRaw > low
+        addMover(Mover(sector, false, if (down) low else high, def.speedRaw,
+            def.waitTics, if (down) high else low, repeat = true))
+        events += Event.PlatformMoving(sector)
+    }
+
     private fun moveTarget(sector: Int, def: LinedefSpecial, ceiling: Boolean): Int {
         val state = sectors[sector]
         val neighbors = neighborSectors(sector).map { sectors[it] }
@@ -2503,7 +2532,7 @@ class Simulator(
                         mover.returnRaw = if (mover.repeat) mover.targetRaw else null
                         val wasTarget = mover.targetRaw
                         mover.targetRaw = back
-                        mover.waitTics = if (mover.repeat) 0 else -1
+                        if (!mover.repeat) mover.waitTics = -1
                         if (mover.isDoor) events += Event.DoorMoving(
                             mover.sector, opening = back > wasTarget,
                             blaze = mover.speedRaw >= (4 shl 16))
@@ -5261,7 +5290,9 @@ class Simulator(
                     v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
                 ) == null
             ) continue
-            if (!line.twoSided || line.impassable) return true
+            // The impassable flag stops players and monsters, not shots
+            // (documented linedef flag 1): a railing lets missiles by.
+            if (!line.twoSided) return true
             val a = sectors[sides[line.side0].sector]
             val b = sectors[sides[line.side1].sector]
             val openingFloor = maxOf(a.floorRaw, b.floorRaw)
@@ -5847,7 +5878,9 @@ class Simulator(
             val t = segmentIntersectParam(
                 xRaw, yRaw, endX, endY, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
             ) ?: continue
-            if (!line.twoSided || line.impassable) {
+            // The impassable flag stops players and monsters, not shots
+            // (documented linedef flag 1): bars and railings let them by.
+            if (!line.twoSided) {
                 if (t < wallT) wallT = t
             } else {
                 val a = sectors[sides[line.side0].sector]
@@ -5905,10 +5938,7 @@ class Simulator(
         }
         // D5 round 28: shootable (G-trigger) specials crossed;
         // nearest one is a termination candidate (fix 1 below).
-        var diagGCrossed = 0
-        var bestGIndex = -1
-        var bestGDef: LinedefSpecial? = null
-        var bestGT = Int.MAX_VALUE
+        val gunLines = ArrayList<Triple<Int, Int, LinedefSpecial>>(2)
         for ((index, line) in map.linedefs.withIndex()) {
             val special = lineSpecials[index]
             if (special == 0) continue
@@ -5918,12 +5948,11 @@ class Simulator(
             val gt = segmentIntersectParam(
                 xRaw, yRaw, endX, endY, v1.x shl 16, v1.y shl 16, v2.x shl 16, v2.y shl 16,
             ) ?: continue
-            diagGCrossed++
-            if (gt < bestGT) { bestGT = gt; bestGIndex = index; bestGDef = def }
+            gunLines += Triple(gt, index, def)
         }
         shotStats.pellets++
         if (slopeRaw != 0) shotStats.slopeNonzero++
-        shotStats.gCrossed += diagGCrossed
+        shotStats.gCrossed += gunLines.size
         when {
             bestThing != null -> shotStats.hit++
             diagVert -> shotStats.vertReject++
@@ -5950,17 +5979,19 @@ class Simulator(
             }
         }
         // D5 round 28 fix 1 (documented G-trigger shape): the
-        // nearest shootable special the ray crosses before any
-        // wall/thing termination activates, including on a clean
+        // shootable specials the ray crosses before any wall/thing
+        // termination activate, nearest first, including on a clean
         // miss; nothing past the terminating hit activates, and
         // a switch in front of a thing absorbs the pellet.
-        // Previously unreachable on a miss, and every crossed
-        // special fired at any distance after a thing hit.
+        // All of them, not only the nearest: every eye in SIGIL is
+        // two gun lines one unit apart, one shuts the eye and the
+        // other opens the way, and a single shot has to do both.
         val thingT = if (bestThing == null) Int.MAX_VALUE
             else (bestDist.toLong() * 65536 / (maxRange shl 16)).toInt()
-        if (bestGDef != null && bestGT <= wallT && bestGT < thingT) {
-            shotStats.gActivated++
-            activate(bestGIndex, bestGDef)
+        val reached = gunLines.filter { it.first <= wallT && it.first < thingT }.sortedBy { it.first }
+        if (reached.isNotEmpty()) {
+            shotStats.gActivated += reached.size
+            for ((_, index, gun) in reached) activate(index, gun)
             return
         }
         val hit = bestThing ?: return

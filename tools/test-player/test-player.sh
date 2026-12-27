@@ -7,7 +7,7 @@
 #   test-player.sh switches MAP WAD [WAD ...] [classic]
 #   test-player.sh saves    MAP [WAD ...] [every=N]
 #   test-player.sh shots    MAP [WAD ...] [TIC=NAME] [TIC:X,Y,ANGLE=NAME]
-#   test-player.sh view     PLAN "command" ["command" ...]
+#   test-player.sh view     PLAN [WAD ...] "command" ["command" ...]
 #
 # Settings, all of them environment variables:
 #   SNE_ROOT          your checkout of sovereign-nodes-engine
@@ -139,7 +139,7 @@ check() {     # walk, back, switches, saves and shots: MAP, then WADs and option
 }
 
 view() {
-  local plan=${1:-}; [ $# -ge 2 ] || stop 'usage: test-player.sh view PLAN "at X Y ANGLE" "shot view.png"'
+  local plan=${1:-}; [ $# -ge 2 ] || stop 'usage: test-player.sh view PLAN [WAD ...] "at X Y ANGLE" "shot view.png"'
   shift; need_root; need_wad; need_out
   [ -f "$ROOT/scripts/build_operation.py" ] || stop "SNE_ROOT has no scripts/build_operation.py, which the viewer builds the map with"
   if [ -f "$plan" ]; then plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
@@ -147,11 +147,13 @@ view() {
   else stop "no plan $plan here or in SNE_ROOT/scripts/plans"; fi
   command -v python3 >/dev/null || stop "the viewer needs python3"
   python3 -c 'import numpy, PIL' 2>/dev/null || stop "the viewer needs the Python packages numpy and Pillow"
-  local wad; wad=$(cd "$(dirname "$DOOM_WAD")" && pwd -P)/$(basename "$DOOM_WAD")
+  local wad over=(); wad=$(cd "$(dirname "$DOOM_WAD")" && pwd -P)/$(basename "$DOOM_WAD")
+  while [ $# -gt 0 ] && [ -f "$1" ] && [[ ${1,,} == *.wad ]]; do over+=(--over "$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"); shift; done
+  [ $# -gt 0 ] || stop 'view needs at least one command, for example "check"'
   guard_child "$OUT/view"; mkdir -p "$OUT/view"; cd "$OUT/view" || stop "can't use $OUT/view"
   # it works on a copy, so "save" with no name never writes into the repository
   guard_child "$OUT/view/$(basename "$plan")"; cp "$plan" "$OUT/view/$(basename "$plan")" || stop "can't copy the plan"
-  MAPCAM_BUILDER=$ROOT/scripts/build_operation.py python3 -I "$HERE/viewer/mapcam.py" "$OUT/view/$(basename "$plan")" "$wad" "$@"
+  MAPCAM_BUILDER=$ROOT/scripts/build_operation.py python3 -I "$HERE/viewer/mapcam.py" "$OUT/view/$(basename "$plan")" "$wad" ${over[@]+"${over[@]}"} "$@"
 }
 
 case "${1:-}" in

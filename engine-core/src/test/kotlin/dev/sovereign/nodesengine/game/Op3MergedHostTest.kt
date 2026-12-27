@@ -108,6 +108,29 @@ class Op3MergedHostTest {
             MergedOperationHost.op6.normalExitLines)
         assertNull(MergedOperationHost.op6.secretExitOrigin)
         assertEquals(2680, MergedOperationHost.op6.totalLines)
+        // Op7: E9M9 = E5M1..E5M5, no secret; E9M8's exit
+        // lands on E5M1 and enters E9M9, exit on to E5M6.
+        assertEquals(
+            "E9M9",
+            MergedOperationHost.definitionForFirstOrigin("E5M1")?.mapName)
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E5M5"))
+        assertNull(MergedOperationHost.definitionForMap("E5M5"))
+        assertEquals(
+            "E9M9",
+            MergedOperationHost.definitionForMap("E9M9")?.mapName)
+        assertNull(MergedOperationHost.definitionForReturnOrigin("E5M5"))
+        assertEquals(4, MergedOperationHost.op7.entryChapterIndex)
+        assertEquals(0, MergedOperationHost.op7.entryMapIndex)
+        assertEquals("OPSEAM9", MergedOperationHost.op7.infoLump)
+        assertEquals("E5M5", MergedOperationHost.op7.normalExitOrigin)
+        assertEquals(
+            listOf(12517, 12520, 12521, 12522, 12523, 12524),
+            MergedOperationHost.op7.normalExitLines)
+        assertNull(MergedOperationHost.op7.secretExitOrigin)
+        assertEquals(12744, MergedOperationHost.op7.totalLines)
+        assertEquals("E5M1", MergedOperationHost.op7.originForSector(295))
+        assertEquals("E5M5", MergedOperationHost.op7.originForSector(1698))
+        assertNull(MergedOperationHost.op7.originForSector(1699))
     }
 
     @Test

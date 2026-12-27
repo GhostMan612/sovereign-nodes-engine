@@ -14,7 +14,7 @@ fun switches(ask: Ask): Boolean {
     val w = Common.wad(ask.wads); val classic = ask.has("classic")
     val facts = Facts.of(w, ask.map) ?: throw Stop("${ask.map} is not a joined map: this check compares a joined map with the maps it was made from")
     val joined = Common.noMonsters(Common.map(w, ask.map))
-    class Count { var lines = 0; var numbered = 0; var teleporters = 0; var landed = 0 }
+    class Count { var lines = 0; var numbered = 0; var teleporters = 0; var landed = 0; var nowhere = 0 }
     val counts = LinkedHashMap<String, Count>(); val kinds = LinkedHashMap<String, Int>(); val faults = ArrayList<String>(); val changed = ArrayList<String>()
     var same = 0; var moved = 0; var gateUses = 0; var gatesOpened = 0
 
@@ -32,19 +32,22 @@ fun switches(ask: Ask): Boolean {
                     t.moved.joinToString { "sector $it (${(b.sectors[it].ceilRaw - b.sectors[it].floorRaw) shr 16} high)" }.ifEmpty { "nothing" }
                 continue
             }
+            val stood = listOf(a, b).map { it.xRaw to it.yRaw }
             Common.activate(a, i, def); Common.activate(b, j, def)
+            // some maps have teleporters without a landing pad: they lead nowhere, and have to go on doing so
+            val nowhere = def.kind == SpecialKind.TELEPORT && listOf(a, b).map { it.xRaw to it.yRaw } == stood
             val ta = trace(a, 0, origin.sector1 - origin.sector0, 260, 0, origin.reshaped); val tb = trace(b, origin.sector0, origin.sector1 - origin.sector0, 260, origin.raise, origin.reshaped)
             val inside = tb.moved.map { it - origin.sector0 }.filter { it in origin.reshaped }.toSet() == ta.moved.filter { it in origin.reshaped }.toSet()
             // a gate in a join is part of the map whose number it carries
             val gates = facts.joins.flatMap { it.gates }.filter { it.map == origin.name && it.tag == now.tag && now.tag != 0 }.map { it.sector }.toSet()
             val outside = tb.moved.filter { it !in origin.sector0 until origin.sector1 && it !in gates }
             if (gates.isNotEmpty() && ta.moved.isNotEmpty()) { gateUses++; if (tb.moved.containsAll(gates)) gatesOpened++ }
-            val place = def.kind != SpecialKind.TELEPORT || origin.moved(a.xRaw, a.yRaw, a.playerSector) == (b.xRaw to b.yRaw) &&
+            val place = def.kind != SpecialKind.TELEPORT || nowhere || origin.moved(a.xRaw, a.yRaw, a.playerSector) == (b.xRaw to b.yRaw) &&
                 a.zUnits.toInt() + origin.raise == b.zUnits.toInt() && Math.floorMod(a.angleDegrees.toInt() + origin.turn - b.angleDegrees.toInt(), 360) == 0
             val end = a.levelComplete == b.levelComplete && a.secretExit == b.secretExit
             kinds[def.kind.name] = (kinds[def.kind.name] ?: 0) + 1
             count.lines++; if (line.tag != 0) count.numbered++
-            if (def.kind == SpecialKind.TELEPORT) { count.teleporters++; if (place && facts.mapOf(b.playerSector) == origin) count.landed++ }
+            if (def.kind == SpecialKind.TELEPORT) { count.teleporters++; if (nowhere) count.nowhere++ else if (place && facts.mapOf(b.playerSector) == origin) count.landed++ }
             if (ta.moved.isNotEmpty()) moved++
             if (ta.heights == tb.heights && inside && outside.isEmpty() && place && end) same++
             else faults += "${origin.name} line $i special ${line.special} tag ${line.tag}: moves ${ta.moved} there and ${tb.moved.map { it - origin.sector0 }} here, " +
@@ -66,13 +69,13 @@ fun switches(ask: Ask): Boolean {
         }
     }
 
-    val landed = counts.values.all { it.landed == it.teleporters }; val good = faults.isEmpty() && leaks.isEmpty() && landed && gateUses == gatesOpened
+    val landed = counts.values.all { it.landed + it.nowhere == it.teleporters }; val good = faults.isEmpty() && leaks.isEmpty() && landed && gateUses == gatesOpened
     File(ask.out, if (classic) "switches-classic.txt" else "switches.txt").printWriter().use { log ->
         fun both(s: String) { log.println(s); println(s) }
         both("switches: $same lines do the same in the joined map, ${faults.size} do not; $moved of them move a floor or ceiling")
         both("joins: $ownRight uses of their own lines stay inside, ${leaks.size} do not")
         if (gateUses > 0) both("gates: $gatesOpened of $gateUses switches that open a wall which reaches into a join open that part of it too")
-        for ((n, c) in counts) both("  $n: ${c.lines} working lines, ${c.numbered} with a number, ${c.teleporters} teleporter lines, ${c.landed} of them land right")
+        for ((n, c) in counts) both("  $n: ${c.lines} working lines, ${c.numbered} with a number, ${c.teleporters} teleporter lines, ${c.landed} of them land right${if (c.nowhere > 0) ", ${c.nowhere} lead nowhere in both" else ""}")
         log.println("  by kind: $kinds"); changed.forEach { log.println("  changed: $it") }
         (faults + leaks).forEach { both("  FAULT $it") }
     }

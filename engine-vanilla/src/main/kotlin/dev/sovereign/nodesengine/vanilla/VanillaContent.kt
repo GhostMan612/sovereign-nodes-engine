@@ -325,7 +325,7 @@ object VanillaContent {
         reg(32, "D1 blue door open stay", use, SpecialKind.DOOR, false, door, -1, tagged = false, key = KeyColor.BLUE)
         reg(33, "D1 red door open stay", use, SpecialKind.DOOR, false, door, -1, tagged = false, key = KeyColor.RED)
         reg(34, "D1 yellow door open stay", use, SpecialKind.DOOR, false, door, -1, tagged = false, key = KeyColor.YELLOW)
-        reg(46, "GR door open stay", shoot, SpecialKind.DOOR, true, door, -1, tagged = false)
+        reg(46, "GR door open stay", shoot, SpecialKind.DOOR, true, door, -1)
         reg(117, "DR blaze door open wait close", use, SpecialKind.DOOR, true, blaze, 150, tagged = false)
         reg(118, "D1 blaze door open stay", use, SpecialKind.DOOR, false, blaze, -1, tagged = false)
         // Tagged doors.
@@ -413,9 +413,11 @@ object VanillaContent {
         // Floor movers: (number, trigger, repeatable, target, amount, speed)
         // and what the floor takes from the room on the switch's front side
         // as it rises (documented): 1 its picture, and no type any more,
-        // 2 its picture alone, 3 its picture and its type.
+        // 2 its picture alone, 3 its picture and its type. With
+        // fromNeighbor it takes them from the neighbour that lies at
+        // the height it goes to instead.
         val floorMoves = listOf(
-            FloorSpec(5, walk, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, -8, floor),
+            FloorSpec(5, walk, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(14, use, false, MoveTarget.FLOOR_PLUS, 32, floor, change = 1),
             FloorSpec(15, use, false, MoveTarget.FLOOR_PLUS, 24, floor, change = 2),
             FloorSpec(18, use, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
@@ -426,7 +428,7 @@ object VanillaContent {
             FloorSpec(24, shoot, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(30, walk, false, MoveTarget.SHORTEST_LOWER_TEXTURE, 0, floor),
             FloorSpec(36, walk, false, MoveTarget.ABOVE_HIGHEST_FLOOR, 8, fastFloor),
-            FloorSpec(37, walk, false, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
+            FloorSpec(37, walk, false, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor, change = 3, fromNeighbor = true),
             FloorSpec(38, walk, false, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(45, use, true, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(47, shoot, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
@@ -446,7 +448,7 @@ object VanillaContent {
             FloorSpec(71, use, false, MoveTarget.ABOVE_HIGHEST_FLOOR, 8, fastFloor),
             FloorSpec(82, walk, true, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(83, walk, true, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
-            FloorSpec(84, walk, true, MoveTarget.ABOVE_HIGHEST_FLOOR, 8, fastFloor),
+            FloorSpec(84, walk, true, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor, change = 3, fromNeighbor = true),
             FloorSpec(87, walk, true, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
             FloorSpec(91, walk, true, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(92, walk, true, MoveTarget.FLOOR_PLUS, 24, floor),
@@ -454,26 +456,27 @@ object VanillaContent {
             FloorSpec(94, walk, true, MoveTarget.BELOW_LOWEST_CEILING, 8, floor),
             FloorSpec(95, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor, change = 1),
             FloorSpec(96, walk, true, MoveTarget.SHORTEST_LOWER_TEXTURE, 0, floor),
-            FloorSpec(98, walk, true, MoveTarget.LOWEST_NEIGHBOR_FLOOR, 0, floor),
+            FloorSpec(98, walk, true, MoveTarget.ABOVE_HIGHEST_FLOOR, 8, fastFloor),
             FloorSpec(101, use, false, MoveTarget.LOWEST_NEIGHBOR_CEILING, 0, floor),
             FloorSpec(102, use, false, MoveTarget.HIGHEST_NEIGHBOR_FLOOR, 0, floor),
-            FloorSpec(119, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
-            FloorSpec(128, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
-            FloorSpec(129, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
-            FloorSpec(130, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(119, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(128, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, floor),
+            FloorSpec(129, walk, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
+            FloorSpec(130, walk, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
             FloorSpec(131, use, false, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
             FloorSpec(132, use, true, MoveTarget.NEXT_HIGHER_FLOOR, 0, fastFloor),
         )
         for (spec in floorMoves) {
             val perpetual = spec.number == 53 || spec.number == 87
             reg(spec.number, "floor move", spec.trigger, SpecialKind.FLOOR_MOVE,
-                spec.repeatable, spec.speed, if (perpetual) 0 else -1, spec.target,
+                spec.repeatable, spec.speed, if (perpetual) 105 else -1, spec.target,
                 if (perpetual) -9999 else spec.amount,
                 boom = if (spec.change == 0) null
-                    else BoomParams(boom = false, changeMode = spec.change))
+                    else BoomParams(boom = false, changeMode = spec.change,
+                        numericModel = spec.fromNeighbor))
         }
-        reg(54, "W1 floor stop", walk, SpecialKind.NONE, false)
-        reg(89, "WR floor stop", walk, SpecialKind.NONE, true)
+        reg(54, "W1 floor stop", walk, SpecialKind.LIFT_STOP, false)
+        reg(89, "WR floor stop", walk, SpecialKind.LIFT_STOP, true)
         reg(9, "S1 donut", use, SpecialKind.FLOOR_MOVE, false, floor, -1,
             MoveTarget.LOWEST_NEIGHBOR_FLOOR)
         // Ceiling movers.
@@ -499,5 +502,6 @@ object VanillaContent {
     private data class FloorSpec(
         val number: Int, val trigger: SpecialTrigger, val repeatable: Boolean,
         val target: MoveTarget, val amount: Int, val speed: Int, val change: Int = 0,
+        val fromNeighbor: Boolean = false,
     )
 }

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Join several Doom-format maps into one walkable map.
 
-    python3 -I build_operation.py PLAN.json SOURCE.wad OUT.wad [--report R.json]
+    python3 -I build_operation.py PLAN.json SOURCE.wad OUT.wad [--over MORE.wad ...] [--report R.json]
 
 Reads the maps named in the plan from any WAD that holds them, turns each one
 by quarter turns and puts it where the plan says, opens every exit into the
 rooms the plan draws for that join, and writes one PWAD with one merged map.
+`--over` lays a further WAD over the source, as the game does when it loads
+both: its maps, wall pictures and texture lists win. SIGIL needs that.
 Standard library only. Nothing is read from an engine or a node builder; the
 lump layouts are the documented ones (UDMF/Doom wiki "WAD", "Linedef" and
 "Node" pages) and the node builder below is original work.
@@ -25,6 +27,13 @@ How the pieces fit:
   * open ground that stretches far beyond a map, like a sea of lava, can be cut
     closer (`rocks`): what lies inside the shape becomes solid, with cliffs
     round it, so the next map and its join fit there.
+    `snap` lets a cut bend a wall by less than a unit where no whole number
+    lies on it. `bury` names an open spot for the lines that lie wholly in a
+    rock: they stay in the list, so no line number changes, but show nothing.
+  * a wall is named by its number, or, when a rock put it up, by where it is
+    (`at`).
+  * `umapinfo_keep` carries over what the source's UMAPINFO says about maps that
+    stay single, because only the last UMAPINFO in a pack counts.
   * wall pictures run on from wall to wall and round corners. A `base` in a
     style or room is the height they all stand on; `faces` set one wall. With
     `line_up` in a join they also run on over doorways and steps, and start
@@ -33,7 +42,7 @@ How the pieces fit:
     maps and joins may interlock. REJECT keeps the authored bits and marks
     sectors of different maps as unable to see each other.
 """
-import json, math, struct, sys
+import json, math, re, struct, sys
 
 NONE = 0xFFFF
 IMPASS, NOMON, TWOSIDED, UPPER_UNPEG, LOWER_UNPEG, SECRET, SOUNDBLOCK, HIDDEN = 1, 2, 4, 8, 16, 32, 64, 128
@@ -41,6 +50,7 @@ STARTS = (1, 2, 3, 4, 11)
 EXIT_NORMAL, EXIT_SECRET = {11, 52, 197}, {51, 124, 198}
 # Specials that act on the line itself or its back sector, so tag 0 is right.
 TAGLESS = {0, 1, 26, 27, 28, 31, 32, 33, 34, 117, 118, 48, 85, 255, 11, 51, 52, 124, 197, 198, 9999, 138}
+BURIED = 8          # how long a line is once it was moved out of a rock: too short to matter, long enough for the node builder
 S_OPEN, W_OPEN = 115, 106  # switch opens outer; entry threshold re-opens its door: joins are two-way, nothing shuts behind the player (soft-lock fix)
 MAP_LUMPS = ["THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS", "REJECT", "BLOCKMAP"]
 RUN = 583.0         # map units a running player covers in a second
@@ -67,24 +77,25 @@ def turned(p, k):
 
 # ---------------------------------------------------------------- WAD input
 class Wad:
-    def __init__(self, data):
-        self.data = data
-        magic, n, off = struct.unpack_from("<4sii", data, 0)
-        if magic not in (b"IWAD", b"PWAD"):
-            raise PlanError("not a WAD file")
-        self.dir = []
-        for i in range(n):
-            p, s, name = struct.unpack_from("<ii8s", data, off + 16 * i)
-            self.dir.append((nm(name), p, s))
+    """one WAD, or several laid over each other: the last lump of a name counts"""
+    def __init__(self, *files):
+        self.dir, self.of = [], []
+        for data in files:
+            magic, n, off = struct.unpack_from("<4sii", data, 0)
+            if magic not in (b"IWAD", b"PWAD"):
+                raise PlanError("not a WAD file")
+            for i in range(n):
+                p, s, name = struct.unpack_from("<ii8s", data, off + 16 * i)
+                self.dir.append((nm(name), p, s)); self.of.append(data)
 
     def raw(self, i):
         _, p, s = self.dir[i]
-        return self.data[p:p + s]
+        return self.of[i][p:p + s]
 
     def textures(self):
-        out = {}
+        out, last = {}, {name: i for i, (name, _, _) in enumerate(self.dir)}
         for i, (name, _, s) in enumerate(self.dir):
-            if name in ("TEXTURE1", "TEXTURE2") and s:
+            if name in ("TEXTURE1", "TEXTURE2") and s and i == last[name]:
                 d = self.raw(i)
                 for k in range(struct.unpack_from("<i", d, 0)[0]):
                     q, = struct.unpack_from("<i", d, 4 + 4 * k)
@@ -178,6 +189,19 @@ def seg_gap(a, b, c, d):
     if s(a, c, d) * s(b, c, d) < 0 and s(c, a, b) * s(d, a, b) < 0:
         return 0.0
     return min(pt(a, c, d), pt(b, c, d), pt(c, a, b), pt(d, a, b))
+
+
+def hits_box(a, b, box):
+    """does segment a-b meet the closed box x0, y0, x1, y1?"""
+    t0, t1 = 0.0, 1.0
+    for k in (0, 1):
+        d, lo, hi = b[k] - a[k], box[k], box[k + 2]
+        if d == 0:
+            if not lo <= a[k] <= hi: return False
+            continue
+        u, v = sorted(((lo - a[k]) / d, (hi - a[k]) / d))
+        t0, t1 = max(t0, u), min(t1, v)
+    return t1 >= t0
 
 
 def bam(dx, dy):
@@ -274,6 +298,7 @@ class Operation:
             keep = [t for t in keep if id(t) not in gone]
             self.log["removed_things"][m.name] = len(T) - len(keep)
             m.start = next((t[:3] for t in T if t[3] == 1), None)
+            m.start_room = next((flat_rows(m).sector(t[0] + .01, t[1] + .01) for t in m.things if t[3] == 1), None)
             self.things += keep
         for v in self.verts:
             if not all(-32768 <= c <= 32767 for c in v):
@@ -327,13 +352,13 @@ class Operation:
 
     def cut_rocks(self, m, specs, shift):
         """turn everything of the map that lies inside a shape into solid rock, with a wall round it on the map's side"""
-        m.rocks, m.rock_pieces, m.cleared = [], {}, []
+        m.rocks, m.rock_pieces, m.cleared, m.buried = [], {}, [], []
         for spec in specs or []:
             P = [tuple(p) for p in spec["poly"]]
             if sum(cross(*a, *b) for a, b in zip(P, P[1:] + P[:1])) < 0:
                 P = P[::-1]                                 # counterclockwise: the map is on the right of every edge
             E, first = list(zip(P, P[1:] + P[:1])), len(m.lines); at = flat_rows(m); on_edge = {e: set(e) for e in E}
-            tex = spec["wall"]
+            tex = spec["wall"]; snap = .75 if spec.get("snap") else .01; gone = []
             if tex not in self.tex:
                 raise PlanError("%s: texture %s is not in the source WAD" % (m.name, tex))
             vkey = {}
@@ -353,10 +378,10 @@ class Operation:
                     on_edge[e] |= {p for p in (a, b) if along(p, c, d) is not None}
                     if s(a, c, d) * s(b, c, d) < 0 and s(c, a, b) * s(d, a, b) < 0:
                         t = s(a, c, d) / (s(a, c, d) - s(b, c, d)); x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t; q = (round(x), round(y))
-                        if math.dist(q, (x, y)) > .01:
-                            raise PlanError("%s: the rock crosses line %d at %.2f, %.2f. Give it a corner on a whole number there" % (m.name, i, x, y))
+                        if math.dist(q, (x, y)) > snap:
+                            raise PlanError("%s: the rock crosses line %d at %.2f, %.2f. Give it a corner on a whole number there, or let it `snap`" % (m.name, i, x, y))
                         cuts.add(q); on_edge[e].add(q)
-                row = sorted(cuts, key=lambda p: along(p, a, b) if along(p, a, b) is not None else math.dist(p, a)); left = []
+                row = sorted(cuts, key=lambda p: math.dist(p, a)); left = []
                 for p, q in zip(row, row[1:]):
                     where = side_of(p, q)
                     if where != 0: continue                 # along its edge the rock puts up its own wall
@@ -366,19 +391,29 @@ class Operation:
                 if l[3] or l[4]:
                     raise PlanError("%s: line %d does something, so the rock can't cut it" % (m.name, i))
                 if not left:
-                    raise PlanError("%s: line %d lies wholly in the rock" % (m.name, i))
+                    if "bury" not in spec:
+                        raise PlanError("%s: line %d lies wholly in the rock: say where such lines go with `bury`" % (m.name, i))
+                    gone.append(i); continue
                 pieces = []; old = list(l)
                 for n, (p, q) in enumerate(left):
                     sides = []
-                    for z, off in ((old[5], along(p, a, b)), (old[6], along(q, b, a))):
+                    for z, off in ((old[5], math.dist(p, a)), (old[6], math.dist(q, b))):
                         if z == NONE: sides.append(NONE); continue
                         S = list(m.sides[z]); S[0] = int(S[0] + off); m.sides.append(S); sides.append(len(m.sides) - 1)
                     if n == 0: m.lines[i][0], m.lines[i][1], m.lines[i][5], m.lines[i][6] = vert(p), vert(q), sides[0], sides[1]
                     else: pieces.append(len(m.lines)); m.lines.append([vert(p), vert(q), old[2], 0, 0] + sides)
                 m.rock_pieces.setdefault(i, []).extend(pieces)
+            if gone:                                        # out of the way, end to end, inside one room: seen and felt by nobody
+                bx, by = spec["bury"]; end = bx + BURIED * len(gone); home = at.sector(bx + .01, by + .01)
+                if home is None or in_poly((bx + .01, by + .01), P) or any(hits_box(m.verts[l[0]], m.verts[l[1]], (bx - 1, by - 1, end + 1, by + 1)) for l in m.lines):
+                    raise PlanError("%s: %d lines wholly in the rock need open ground from %d, %d to %d, %d" % (m.name, len(gone), bx, by, end, by))
+                for n, i in enumerate(gone):
+                    m.sides += [[0, 0, "-", "-", "-", home], [0, 0, "-", "-", "-", home]]
+                    m.lines[i] = [vert((bx + BURIED * n, by)), vert((bx + BURIED * (n + 1), by)), TWOSIDED | HIDDEN, 0, 0, len(m.sides) - 2, len(m.sides) - 1]
+                m.buried += gone
             x = 0
             for e in E:
-                L = math.dist(*e); n = ((e[1][1] - e[0][1]) / L, -(e[1][0] - e[0][0]) / L); row = sorted(on_edge[e], key=lambda p: along(p, *e))
+                L = math.dist(*e); n = ((e[1][1] - e[0][1]) / L, -(e[1][0] - e[0][0]) / L); row = sorted(on_edge[e], key=lambda p: math.dist(p, e[0]))
                 for p, q in zip(row, row[1:]):
                     s = at.sector((p[0] + q[0]) / 2 + n[0] * .05 + .001, (p[1] + q[1]) / 2 + n[1] * .05 + .0013)
                     if s is not None:                       # solid on both sides otherwise
@@ -392,7 +427,7 @@ class Operation:
                     if i not in clear:
                         raise PlanError("%s: thing %d (type %d) at %s is inside the rock: list it in `clear` to leave it out" % (m.name, i, t[3], p))
                     m.cleared.append(i)
-            m.rocks.append({"poly": [list(p) for p in P], "wall": tex, "lines": [len(m.lines) - sum(1 for k in range(first, len(m.lines)) if not any(k in v for v in m.rock_pieces.values())), len(m.lines)]})
+            m.rocks.append({"poly": [list(p) for p in P], "wall": tex, **({"snap": True} if spec.get("snap") else {}), "lines": [len(m.lines) - sum(1 for k in range(first, len(m.lines)) if not any(k in v for v in m.rock_pieces.values())), len(m.lines)]})
 
     def move_islands(self, m, specs):
         """move rooms that no other room touches, with everything in them; how far each thing goes"""
@@ -556,6 +591,9 @@ class Join:
         if len(self.by) != len(self.rooms):
             raise PlanError("%s: two rooms share a name" % self.name)
         self.ka, self.kb = op.index(sp["from"]["map"]), op.index(sp["to"]["map"])
+        for o in [sp["to"]] + sp.get("opens", []):           # a wall that a rock put up has no number to write down beforehand: `at` says where it is
+            if "at" in o:
+                o["line"] = self.wall_at(op.index(o["map"]), *map(tuple, o["at"]))
         # the switch, the walls that open, and what each becomes
         sw = op.line_base[self.ka] + sp["from"]["line"]
         door = op.line_base[self.ka] + sp["from"].get("door", sp["from"]["line"])
@@ -587,6 +625,17 @@ class Join:
         n = sum(math.dist(a, b) for a, b in zip(P, P[1:]))
         op.log["joins"].append({"name": self.name, "about": sp.get("about", ""), "length": round(n), "run_seconds": round(n / RUN, 1),
                                 "floor_from": op.sectors[op.sides[op.lines[door][5]][5]][0], "floor_to": op.sectors[op.sides[op.lines[ent][5]][5]][0], "tags": self.tags})
+
+    def wall_at(self, k, p, q):
+        """the one wall of map k that p and q lie on"""
+        op = self.op; found = []
+        for i in range(len(op.maps[k].lines)):
+            l = op.lines[op.line_base[k] + i]
+            if l[6] == NONE and all(along(e, op.verts[l[0]], op.verts[l[1]]) is not None for e in (p, q)):
+                found.append(i)
+        if len(found) != 1:
+            raise PlanError("%s: %d walls of %s run from %s to %s, it takes one" % (self.name, len(found), op.maps[k].name, p, q))
+        return found[0]
 
     def check_beside(self, door):
         """the walls named in `with` lift as one door with the exit wall: they have to be plain walls in one row with it"""
@@ -927,6 +976,19 @@ class Join:
         if ends[self.entry_wall] not in seen:
             stuck = [r.id for r in self.rooms if r.sector not in seen]
             raise PlanError("%s: a player cannot get from the exit to the entrance; not reached: %s" % (self.name, ", ".join(stuck)))
+        # and on to the next map's own start: its walls may leave a strip behind a line that nobody can cross
+        k = self.kb; m = op.maps[k]; home = m.start_room; seen, todo, fence = set(), [ends[self.entry_wall] - op.sector_base[k]], []
+        while todo:
+            r = todo.pop()
+            if r in seen: continue
+            seen.add(r)
+            for i, l in enumerate(m.lines):
+                a, b = m.sector_of(i, 0), m.sector_of(i, 1)
+                if None in (a, b) or r not in (a, b): continue
+                if l[2] & IMPASS: fence.append(i)
+                else: todo.append(b if r == a else a)
+        if home is not None and home not in seen:
+            raise PlanError("%s: line %s keeps the player from %s's start: `unblock` it in the map's `scenery`" % (self.name, ", ".join(map(str, sorted(set(fence)))), m.name))
 
 
 def in_poly(p, pts):
@@ -1106,8 +1168,10 @@ class Tree:
 
     def leaf(self, faces):
         op, out = self.op, []
-        if len({f[6] for f in faces}) > 1:
-            self.mixed += 1
+        if len({f[6] for f in faces}) > 1:                  # a stray line of another room: the leaf belongs to the room with the most wall in it
+            self.mixed += 1; wall = {}
+            for f in faces: wall[f[6]] = wall.get(f[6], 0) + math.dist(f[:2], f[2:4])
+            faces = sorted(faces, key=lambda f: f[6] != max(wall, key=wall.get))
         for f in faces:
             va, vb = op.vert(f[:2]), op.vert(f[2:4])
             if va == vb:
@@ -1226,11 +1290,30 @@ def build(plan, wad):
          ("REJECT", reject(op, joins)), ("BLOCKMAP", blockmap(op))]
     info = describe(op, joins, exits)
     lumps = [(plan["output_map"], b"")] + L
-    if plan.get("umapinfo"):
-        lumps.append(("UMAPINFO", "\n".join(plan["umapinfo"]).encode("ascii") + b"\n"))
+    if plan.get("umapinfo"):                                # only the last UMAPINFO in a pack counts: carry on what the source says about maps that stay single
+        lumps.append(("UMAPINFO", "\n".join(plan["umapinfo"] + map_info(wad, plan.get("umapinfo_keep", []))).encode("latin1") + b"\n"))
     lumps.append((plan.get("info_lump", "OPSEAMS"), json.dumps(info, indent=1).encode("ascii")))
     op.log["info"] = info
     return lumps, op, joins, t
+
+
+def map_info(wad, names):
+    """the blocks of the source's own UMAPINFO that describe these maps, word for word"""
+    text = next((wad.raw(i).decode("latin1") for i in range(len(wad.dir) - 1, -1, -1) if wad.dir[i][0] == "UMAPINFO"), ""); found = {}
+    token = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|[{}]|[^\s{}"/]+|/', re.S); start = name = None; depth = 0
+    for t in token.finditer(text):
+        w = t.group()
+        if w.startswith(("//", "/*")): continue
+        if depth == 0 and w.lower() == "map": start, name = t.start(), None
+        elif depth == 0 and start is not None and name is None: name = w.upper()
+        elif w == "{": depth += 1
+        elif w == "}":
+            depth -= 1
+            if depth == 0 and name: found[name] = text[start:t.end()].replace("\r", ""); start = name = None
+    for n in names:
+        if n.upper() not in found:
+            raise PlanError("the UMAPINFO of the source says nothing about %s" % n)
+    return [found[n.upper()] for n in names]
 
 
 def list_exits(op):
@@ -1266,6 +1349,7 @@ def describe(op, joins, exits):
             b = op.line_base[k]
             maps[-1]["rocks"] = [dict(r, lines=[b + r["lines"][0], b + r["lines"][1]]) for r in m.rocks]
             maps[-1]["rock_pieces"] = {str(b + i): [b + z for z in v] for i, v in m.rock_pieces.items()}; maps[-1]["cleared_things"] = m.cleared
+            if m.buried: maps[-1]["buried_lines"] = [b + i for i in m.buried]
         if m.changed_rooms or m.unblocked or sc.get("run_on"):
             maps[-1]["scenery"] = {"floors": {str(i): f for i, f in m.changed_rooms.items()}, "unblocked": m.unblocked, "run_on": sc.get("run_on", [])}
     J = []
@@ -1303,10 +1387,12 @@ def main(a):
         print(__doc__); return 2
     with open(a[0], encoding="utf-8") as f:
         plan = json.load(f)
-    with open(a[1], "rb") as f:
-        source = f.read()
+    source = []
+    for path in [a[1]] + [a[i + 1] for i, x in enumerate(a[:-1]) if x == "--over"]:
+        with open(path, "rb") as f:
+            source.append(f.read())
     try:
-        lumps, op, joins, t = build(plan, Wad(source))
+        lumps, op, joins, t = build(plan, Wad(*source))
     except PlanError as e:
         print("plan refused:", e); return 1
     write_wad(a[2], lumps)

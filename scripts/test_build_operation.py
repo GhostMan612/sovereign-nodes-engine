@@ -4,6 +4,8 @@
 Every map here is two square rooms made up in this file. No real pack and no
 WAD or map payload of any game is read or needed.
 """
+import contextlib
+import io
 import json
 import os
 import struct
@@ -444,6 +446,15 @@ class BuildTest(unittest.TestCase):
         p["maps"][0]["islands"] = [{"sectors": [2], "by": [-100, 0]}]
         self.refused(p, src, "multiples of 64")
 
+    def test_a_railing_between_the_way_in_and_the_start_is_caught(self):
+        """the door opens, and the player stands behind a line that nobody can cross"""
+        m = dict(room_map(40)); t = bytearray(m["THINGS"]); l = bytearray(m["LINEDEFS"])
+        struct.pack_into("<h", t, 0, 400); struct.pack_into("<H", l, 14 * 10 + 4, 5); m["THINGS"], m["LINEDEFS"] = bytes(t), bytes(l)
+        src = wad_bytes([("E1M1", room_map(0)), ("E1M2", list(m.items()))]); p = plan()
+        self.refused(p, src, "line 10 keeps the player from E1M2's start")
+        p["maps"][1]["scenery"] = {"sectors": [0], "unblock": [10]}
+        self.run_build(p, src)
+
     def test_every_line_of_an_exit_pad_opens_the_way(self):
         p = plan((0, 0)); p["joins"][0]["from"].update(also=[4], special=106)
         src = wad_bytes([("E1M1", room_map(0, extra_exit=52)), ("E1M2", room_map(0))])
@@ -469,8 +480,8 @@ class BuildTest(unittest.TestCase):
         self.refused(p, self.source(), "room 1 is not in the list of scenery")
 
     # ---- far ground cut closer, and things that move with their room
-    def rocks(self, *polys, clear=(), wall="TWALL"):
-        p = plan(); p["maps"][0]["rocks"] = [{"poly": q, "wall": wall, "clear": list(clear)} for q in polys]
+    def rocks(self, *polys, clear=(), wall="TWALL", **more):
+        p = plan(); p["maps"][0]["rocks"] = [{"poly": q, "wall": wall, "clear": list(clear), **more} for q in polys]
         return p
 
     def test_a_rock_takes_a_corner(self):
@@ -497,6 +508,47 @@ class BuildTest(unittest.TestCase):
         self.refused(self.rocks([[500, 128], [512, 128], [600, 128], [600, 200], [512, 200], [500, 200]]), src, "line 6 does something, so the rock can't cut it")
         self.refused(self.rocks([[-32, 300], [-32, 150], [32, 150], [32, 300]]), src, "line 2 lies wholly in the rock")
         self.refused(self.rocks([[-32, 300], [-32, 224], [0, 224], [64, 256], [64, 300]], wall="NOSUCH"), src, "texture NOSUCH is not in the source WAD")
+
+    def test_a_rock_may_bend_a_slanted_wall_by_less_than_a_unit(self):
+        """line 5 leans, so no upright edge meets it on a whole number"""
+        poly = [[470, 300], [470, 230], [540, 230], [540, 300]]; src = self.source(corner=(530, 256))
+        self.refused(self.rocks(poly), src, "or let it `snap`")
+        op, r, _ = self.run_build(self.rocks(poly, snap=True), src)
+        m = op.maps[0]; self.assertEqual([m.verts[v] for v in m.lines[5][:2]], [(525, 230), (512, 160)])
+        self.assertEqual(r["rocks"]["E1M1"]["lines_cut"], 2)
+
+    def test_lines_wholly_in_a_rock_go_where_the_plan_says(self):
+        poly = [[-32, 300], [-32, 150], [32, 150], [32, 300]]; src = self.source()
+        op, r, l = self.run_build(self.rocks(poly, bury=[100, 100]), src)
+        m = op.maps[0]; i = m.lines[2]
+        self.assertEqual([m.verts[v] for v in i[:2]], [(100, 100), (108, 100)]); self.assertEqual((i[2] & 5, i[3], i[4]), (4, 0, 0))
+        self.assertEqual([m.sides[z][2:5] for z in i[5:7]], [["-"] * 3] * 2)
+        self.assertEqual(r["rocks"]["E1M1"]["lines_taken_out"], 1)
+        self.assertEqual(lines_of(l)[len(m.lines)][:2], tuple(v + len(m.verts) for v in op.maps[1].lines[0][:2]))      # nobody's number changes
+        for spot in ([0, 200], [252, 100], [-100, 100]):    # in the rock, across a line, outside the map
+            self.refused(self.rocks(poly, bury=spot), src, "need open ground")
+
+    def test_checker_catches_a_line_left_in_a_rock(self):
+        src = self.source(); lumps, op, _, _ = bo.build(self.rocks([[-32, 300], [-32, 150], [32, 150], [32, 300]], bury=[100, 100]), bo.Wad(src))
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(a, "wb") as f: f.write(src)
+        def told(change):
+            l = {n: bytearray(x) for n, x in lumps}; change(l); bo.write_wad(b, [(n, bytes(l[n])) for n, _ in lumps])
+            r = vo.check(b, a, 500); self.assertFalse(r["ok"]); return json.dumps(r["authored_unchanged"])
+        self.assertIn("still shows", told(lambda l: struct.pack_into("<H", l["LINEDEFS"], 14 * 2 + 4, 1)))
+        self.assertIn("still shows", told(lambda l: struct.pack_into("8s", l["SIDEDEFS"], 30 * lines_of(l)[2][5] + 20, b"TWALL")))
+
+    def test_the_way_in_can_be_a_wall_that_a_rock_put_up(self):
+        """E1M2's west side becomes rock 32 units thick; the join goes through it"""
+        p = plan(); m = p["maps"][1]; m["rocks"] = [{"poly": [[-8, -8], [32, -8], [32, 264], [-8, 264]], "wall": "TWALL", "bury": [100, 200], "clear": []}]
+        j = p["joins"][0]; hall, entry = j["rooms"][-2:]; hall["rect"][2] += 32; entry["rect"][0] += 32; entry["rect"][2] += 32
+        for t in j["trips"][2:]: t["from"][0] += 32; t["to"][0] += 32
+        j["route"][-1][0] += 32; j["to"] = {"map": "E1M2", "at": [[1056, 96], [1056, 160]], "part": True}
+        op, r, l = self.run_build(p, self.source())
+        i = json.loads(l["OPSEAMS"])["joins"][0]["entry_line"]
+        self.assertGreaterEqual(i, op.line_base[1] + 11)    # none of the map's own
+        j["to"]["at"] = [[1060, 96], [1060, 160]]
+        self.refused(p, self.source(), "0 walls of E1M2 run from")
 
     def test_checker_catches_a_damaged_rock(self):
         src = self.source(); lumps, op, _, _ = bo.build(self.rocks([[64, 300], [64, 224], [128, 224], [128, 300]]), bo.Wad(src))
@@ -627,6 +679,71 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(verdict("THINGS", lambda b: b[10:]))                         # no player start
         self.assertFalse(verdict("SECTORS", tag(26, 24, 3)))                          # E1M2's room answers to E1M1's number
         self.assertFalse(verdict("LINEDEFS", tag(14, 8, 21)))                         # E1M2's line works E1M1's room
+
+    # ---- two WADs, and what an original map may leave undone
+    def test_a_later_wad_lies_over_the_first(self):
+        base = self.source(); more = wad_bytes([("E1M2", room_map(72))]); p = plan((0, 72))
+        lumps, op, _, _ = bo.build(p, bo.Wad(base, more))
+        self.assertEqual([s[0] for s in rooms_of(dict(lumps))[:4]], [0, 0, 72, 72])
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b, c = (os.path.join(d.name, n) for n in ("base.wad", "more.wad", "out.wad"))
+        for n, x in ((a, base), (b, more)):
+            with open(n, "wb") as f: f.write(x)
+        bo.write_wad(c, lumps)
+        self.assertTrue(vo.check(c, [a, b], 500)["ok"]); self.assertFalse(vo.check(c, a, 500)["ok"])
+        q = os.path.join(d.name, "plan.json"); z = os.path.join(d.name, "again.wad")
+        with open(q, "w") as f: json.dump(p, f)
+        with contextlib.redirect_stdout(io.StringIO()): self.assertEqual(bo.main([q, a, z, "--over", b]), 0)
+        with open(c, "rb") as f, open(z, "rb") as g: self.assertEqual(f.read(), g.read())
+
+    def test_maps_that_stay_single_keep_their_entry_in_the_map_info(self):
+        """only the last UMAPINFO in a pack counts, so ours has to carry on what the source says about its other maps"""
+        def with_info(text):
+            d = self.source(); n, o = struct.unpack_from("<ii", d, 4); t = text.encode("latin1")
+            return d[:4] + struct.pack("<ii", n + 1, o + len(t)) + d[12:o] + t + d[o:] + struct.pack("<ii8s", o, len(t), p8("UMAPINFO"))
+        own = 'map E1M3\n{\n\tLevelName = "A } in a name" // map E1M4\n\tInterText = "one",\n\t\t"two"\n}'
+        src = with_info("// ours\nmap E1M1\n{\n Next = \"E1M2\"\n}\n\n" + own + "\nMAP E1M9 { Next = \"E1M4\" }\n")
+        p = plan(umapinfo=["MAP E9M1", "{", "}"], umapinfo_keep=["E1M3", "e1m9"])
+        lumps, _, _, _ = bo.build(p, bo.Wad(src))
+        self.assertEqual(dict(lumps)["UMAPINFO"].decode(), "MAP E9M1\n{\n}\n" + own + '\nMAP E1M9 { Next = "E1M4" }\n')
+        p["umapinfo_keep"] = ["E1M4"]; self.refused(p, src, "UMAPINFO of the source says nothing about E1M4")
+        p["umapinfo_keep"] = ["E1M3"]; self.refused(p, self.source(), "UMAPINFO of the source says nothing about E1M3")
+
+    def test_a_later_texture_list_replaces_the_first(self):
+        base = self.source(); more = bytearray(self.source()); more = bytes(more.replace(b"TSTEP\0\0\0", b"TOTHER\0\0"))
+        self.assertIn("TSTEP", bo.Wad(base).textures())
+        both = bo.Wad(base, more).textures(); self.assertIn("TOTHER", both); self.assertNotIn("TSTEP", both)
+
+    def test_a_line_that_names_the_wrong_room_leaves_its_floor_alone(self):
+        """a line of the second room, on both sides, drawn in the middle of the first"""
+        m = dict(room_map(0)); n = len(m["SIDEDEFS"]) // 30; v = len(m["VERTEXES"]) // 4
+        m["SIDEDEFS"] += 2 * struct.pack("<hh8s8s8sH", 0, 0, p8("-"), p8("-"), p8("-"), 1)
+        m["VERTEXES"] += struct.pack("<4h", 100, 100, 100, 110)
+        m["LINEDEFS"] += struct.pack("<7H", v, v + 1, 4, 0, 0, n, n + 1)
+        src = wad_bytes([("E1M1", list(m.items())), ("E1M2", room_map(40))]); lumps, _, _, tree = bo.build(plan(), bo.Wad(src))
+        self.assertGreater(tree.mixed, 0)
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b = os.path.join(d.name, "src.wad"), os.path.join(d.name, "out.wad")
+        with open(a, "wb") as f: f.write(src)
+        bo.write_wad(b, lumps); r = vo.check(b, a, 4000)
+        self.assertTrue(r["ok"], json.dumps(r)); self.assertGreater(r["subsectors_in_one_room"]["round_a_stray_line"], 0)
+
+    def test_a_teleporter_that_never_had_a_pad_is_told_apart(self):
+        _, r, _ = self.run_build(plan(), self.source(inner_special=97, inner_tag=5))
+        self.assertEqual(r["numbers"]["teleporters_without_a_pad_in_their_map"], [])
+        self.assertEqual([t for _, t in r["numbers"]["without_a_pad_in_the_source_map_too"]], [5, 1005])
+
+    def test_a_pad_on_a_line_counts_for_both_rooms(self):
+        for room in (0, 1):
+            maps = []
+            for i, f in enumerate((0, 40)):
+                m = dict(room_map(f, inner_special=97, inner_tag=5, more=[(256, 128, 0, 14, 7)])); z = bytearray(m["SECTORS"])
+                struct.pack_into("<H", z, 26 * room + 24, 5); m["SECTORS"] = bytes(z); maps.append(("E1M%d" % (i + 1), list(m.items())))
+            _, r, _ = self.run_build(plan(), wad_bytes(maps))
+            self.assertNotIn("without_a_pad_in_the_source_map_too", r["numbers"], room)
+
+    def test_hits_box(self):
+        box = (0, 0, 10, 10)
+        for a, b, hit in (((-5, 5), (15, 5), True), ((2, 2), (3, 3), True), ((-5, 12), (15, 12), False), ((10, -5), (10, 20), True), ((-4, 8), (5, 19), False), ((11, 0), (30, 0), False)):
+            self.assertEqual((bo.hits_box(a, b, box), bo.hits_box(b, a, box)), (hit, hit), (a, b))
 
     def test_same_input_same_bytes(self):
         self.assertEqual(bo.build(plan(), bo.Wad(self.source()))[0], bo.build(plan(), bo.Wad(self.source()))[0])

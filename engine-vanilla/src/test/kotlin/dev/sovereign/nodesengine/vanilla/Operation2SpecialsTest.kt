@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test
 
 /**
  * Behaviours that E1M6, E2M1, E2M2 and E2M4 depend on, from
- * Operation 3 on E2M7, and from Operation 5 on the boss levels,
- * shown on a made-up row of rooms: 128 units
+ * Operation 3 on E2M7, from Operation 5 on the boss levels, and from
+ * Operation 7 on E5M1 to E5M5, shown on a made-up row of rooms: 128 units
  * each, west to east, the player in the first one facing east. No map
  * data from any game is used.
  */
@@ -33,6 +33,8 @@ class Operation2SpecialsTest {
         val line: Int = 0, val lineTag: Int = 0,
         /** False: the line's front side looks east instead of west. */
         val frontWest: Boolean = true,
+        /** Flags of that line; 5 is a railing: two-sided and impassable. */
+        val flags: Int = 4,
     )
 
     private fun row(rooms: List<Room>, things: List<Thing> = emptyList(), name: String = "E1M1"): MapData {
@@ -48,8 +50,8 @@ class Operation2SpecialsTest {
             lines += when {
                 i == 0 -> Linedef(low(0), top(0), 1, 0, 0, side(0), -1)
                 i == n -> Linedef(top(n), low(n), 1, 0, 0, side(n - 1), -1)
-                rooms[i].frontWest -> Linedef(top(i), low(i), 4, rooms[i].line, rooms[i].lineTag, side(i - 1), side(i))
-                else -> Linedef(low(i), top(i), 4, rooms[i].line, rooms[i].lineTag, side(i), side(i - 1))
+                rooms[i].frontWest -> Linedef(top(i), low(i), rooms[i].flags, rooms[i].line, rooms[i].lineTag, side(i - 1), side(i))
+                else -> Linedef(low(i), top(i), rooms[i].flags, rooms[i].line, rooms[i].lineTag, side(i), side(i - 1))
             }
         }
         for (i in 0 until n) {
@@ -321,5 +323,124 @@ class Operation2SpecialsTest {
         for (n in listOf(15, 66)) assertEquals(2, mode(n), "$n: picture only")
         for (n in listOf(59, 93)) assertEquals(3, mode(n), "$n: picture and type")
         for (n in listOf(5, 18, 58, 69, 92, 119, 128)) assertEquals(0, mode(n), "$n: nothing")
+    }
+
+    private fun Simulator.shoot() {
+        tick(TicCmd(buttons = TicCmd.BUTTON_FIRE))
+        wait(40)
+    }
+
+    @Test
+    fun `a moving floor runs up and down for good until it is stopped`() {
+        // E5M4, E2M2 and E2M3 have floors that go up and down to ride on.
+        for ((start, stop) in listOf(53 to 54, 87 to 89)) {
+            val s = sim(row(listOf(Room(), Room(line = start, lineTag = 5), Room(line = stop, lineTag = 5), Room(),
+                Room(tag = 5, floor = 32), Room(floor = 64))))
+            s.walkTo(150)
+            val seen = ArrayList<Int>()
+            repeat(1500) { s.wait(1); seen += s.floor(4) }
+            assertEquals(0 to 64, seen.min() to seen.max(), "special $start: between the lowest and the highest floor around it")
+            for (end in listOf(0, 64)) assertTrue(seen.takeLast(700).count { it == end } in 100..500,
+                "special $start: still running, and it rests at $end")
+            s.walkTo(280)
+            val at = s.floor(4)
+            s.wait(700)
+            assertEquals(at, s.floor(4), "special $stop stops it where it is")
+        }
+    }
+
+    @Test
+    fun `a stopped moving floor carries on when it is started again`() {
+        val s = sim(row(listOf(Room(), Room(line = 87, lineTag = 5), Room(line = 89, lineTag = 5), Room(line = 87, lineTag = 5),
+            Room(tag = 5, floor = 32), Room(floor = 64))))
+        s.walkTo(150)
+        s.walkTo(280)
+        val at = s.floor(4)
+        s.wait(300)
+        assertEquals(at, s.floor(4))
+        s.walkTo(400)
+        val seen = ArrayList<Int>()
+        repeat(900) { s.wait(1); seen += s.floor(4) }
+        assertEquals(0 to 64, seen.min() to seen.max())
+    }
+
+    @Test
+    fun `a sinking floor takes picture and type from the floor it comes level with`() {
+        for (special in listOf(37, 84)) {
+            val s = sim(row(listOf(Room(), Room(line = special, lineTag = 5, flat = "HIGH"),
+                Room(tag = 5, floor = 32, flat = "SLIME"), Room(floor = -16, flat = "LOW"))))
+            s.sectors[1].special = 1; s.sectors[2].special = 7; s.sectors[3].special = 9
+            s.walkTo(150)
+            s.wait(120)
+            assertEquals(-16, s.floor(2), "special $special goes down to the lowest floor around it")
+            assertEquals("LOW", s.sectors[2].floorFlat, "special $special takes that floor's picture")
+            assertEquals(9, s.sectors[2].special, "special $special takes that floor's type")
+        }
+        val s = sim(row(listOf(Room(), Room(line = 98, lineTag = 5), Room(tag = 5, floor = 64, flat = "SLIME"), Room(floor = -16))))
+        s.walkTo(150)
+        s.wait(30)
+        assertEquals(8, s.floor(2), "98 goes down fast, to 8 over the highest floor around it")
+        assertEquals("SLIME", s.sectors[2].floorFlat, "98 changes nothing else")
+    }
+
+    @Test
+    fun `5 raises a floor all the way and 119 to 130 keep their own speeds`() {
+        val s = sim(row(listOf(Room(), Room(line = 5, lineTag = 5), Room(tag = 5), Room(ceil = 72))))
+        s.walkTo(150)
+        s.wait(120)
+        assertEquals(72, s.floor(2), "up to the lowest ceiling around it, not 8 short of it")
+        val r = EngineRegistries().also { VanillaContent.registerInto(it) }
+        fun speed(number: Int) = r.linedefSpecials[number]!!.speedRaw
+        for (n in listOf(119, 128)) assertEquals(speed(18), speed(n), "$n is slow")
+        for (n in listOf(129, 130)) assertEquals(speed(131), speed(n), "$n is fast")
+        assertTrue(speed(131) > speed(18))
+    }
+
+    @Test
+    fun `a door that opens to a shot is the one with the number on the line`() {
+        val s = sim(row(listOf(Room(), Room(), Room(line = 46, lineTag = 5), Room(), Room(tag = 5, ceil = 0), Room())))
+        s.shoot(); s.wait(60)
+        assertEquals(124, s.ceil(4), "the door with the number opens")
+        assertEquals(128, s.ceil(2), "the room behind the line stays as it is")
+    }
+
+    @Test
+    fun `one shot sets off every gun line it passes and none behind a wall`() {
+        // Every eye in SIGIL: one line shuts the eye, the next one opens the way.
+        val s = sim(row(listOf(Room(), Room(), Room(line = 46, lineTag = 5), Room(line = 24, lineTag = 6),
+            Room(tag = 5, ceil = 0), Room(line = 46, lineTag = 7), Room(tag = 7, ceil = 0), Room(),
+            Room(tag = 6), Room(ceil = 40))))
+        s.shoot(); s.wait(120)
+        assertEquals(124, s.ceil(4), "the first line opens its door")
+        assertEquals(40, s.floor(8), "the second line raises its floor")
+        assertEquals(0, s.ceil(6), "the line behind the shut door was never reached")
+    }
+
+    @Test
+    fun `a railing stops the player and lets shots by`() {
+        // E5M3's cages: the switches behind the bars are there to be shot.
+        for ((weapon, slot) in listOf("pistol" to 2, "rocket-launcher" to 5)) {
+            val s = sim(row(listOf(Room(), Room(flags = 5), Room(), Room()), listOf(Thing(320, 0, 180, 3004, 7))))
+            s.ownedWeapons += weapon
+            for (a in s.ammo.keys.toList()) s.ammo[a] = 50
+            s.tick(TicCmd(buttons = TicCmd.weaponButton(slot))); s.wait(40)
+            assertEquals(weapon, s.currentWeapon)
+            val target = s.things.first { it.type == 3004 }
+            repeat(12) { if (target.alive) s.shoot() }
+            assertTrue(!target.alive, "$weapon: the one behind the railing is hit")
+            repeat(60) { s.tick(TicCmd(forward = 25)) }
+            assertTrue(s.xUnits <= 112, "$weapon: the player does not get through, stands at ${s.xUnits}")
+        }
+    }
+
+    @Test
+    fun `a landing pad on the line between two rooms counts for both`() {
+        // E5M2 has its pad exactly on such a line, and the number on one side only.
+        for (east in listOf(false, true)) for (special in listOf(97, 39)) {
+            val s = sim(row(listOf(Room(), Room(line = special, lineTag = 7), Room(), Room(tag = if (east) 0 else 7),
+                Room(tag = if (east) 7 else 0)), listOf(Thing(512, 0, 0, 14, 7))))
+            s.walkTo(300)
+            assertTrue(s.xUnits >= 512, "special $special, number on the ${if (east) "east" else "west"}: stands at ${s.xUnits}")
+        }
     }
 }

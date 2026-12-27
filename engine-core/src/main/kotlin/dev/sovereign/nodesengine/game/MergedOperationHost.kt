@@ -10,13 +10,13 @@ import dev.sovereign.nodesengine.wad.MapData
  * Host routing for merged Operation lumps beyond Op1 (E9M2 =
  * E1M6+E1M7, E9M3 = E2M1..E2M4, E9M4 = E2M5+E2M6+E2M7, E9M5 =
  * E3M1+E3M2, E9M6 = E3M3..E3M7, E9M7 = E4M1..E4M6,
- * E9M8 = E4M7+E4M8; E1M8/E2M8/E3M8 boss and
+ * E9M8 = E4M7+E4M8, E9M9 = E5M1..E5M5; E1M8/E2M8/E3M8 boss and
  * E2M9/E3M9/E4M9 secret stay singletons. E4M8 is the one
  * boss finale co-resident in a merged lump).
  * Placements/sector ranges are the handoff coordinates for
  * those lumps; no map payload here.
  *
- * Each lump carries its own facts lump (OPSEAM2..OPSEAM8, same
+ * Each lump carries its own facts lump (OPSEAM2..OPSEAM9, same
  * format 2 as OPSEAMS) because a pack keeps only the last lump
  * of a name. The host activates merged routing only for a lump
  * whose facts parse and agree with the definition below -- a
@@ -28,15 +28,16 @@ import dev.sovereign.nodesengine.wad.MapData
  * to no origin. Campaign advance runs from the exit's origin:
  * the final origin's normal exit (E1M7 -> E1M8, E2M4 -> E9M4
  * via E2M5, E2M7 -> E2M8, E3M2 -> E9M6 via E3M3,
- * E3M7 -> E3M8, E4M6 -> E9M8 via E4M7, E4M8 -> E5M1
- * across the chapter boundary), or an internal secret exit
+ * E3M7 -> E3M8, E4M6 -> E9M8 via E4M7, E4M8 -> E9M9
+ * via E5M1 across the chapter boundary, E5M5 -> E5M6), or an internal secret exit
  * (E9M4: E2M5 ->
  * E2M9, return landing at E2M6's start inside the lump with
  * the snapshot restored, Op1 pattern; E9M6: E3M6 -> E3M9,
  * return landing at E3M7's start likewise; E9M7: E4M2 ->
  * E4M9, return landing at E4M3's start likewise).
  * E9M5's live exit is the four sides of one walk-over pad;
- * E9M8's is all eight sides of E4M8's exit pad.
+ * E9M8's is all eight sides of E4M8's exit pad;
+ * E9M9's is all six sides of E5M5's exit pad.
  */
 object MergedOperationHost {
 
@@ -269,8 +270,36 @@ object MergedOperationHost {
         totalLines = 2680,
     )
 
+    val op7 = Definition(
+        mapName = "E9M9",
+        infoLump = "OPSEAM9",
+        origins = listOf(
+            "E5M1", "E5M2", "E5M3", "E5M4", "E5M5"),
+        sectorRanges = listOf(
+            "E5M1" to 0..295,
+            "E5M2" to 296..585,
+            "E5M3" to 586..833,
+            "E5M4" to 834..1412,
+            "E5M5" to 1413..1698,
+        ),
+        starts = listOf(
+            Triple(-192, 168, 270), // E5M1
+            Triple(2480, -96, 0), // E5M2
+            Triple(2912, -1920, 270), // E5M3
+            Triple(2336, -4664, 270), // E5M4
+            Triple(3328, -9920, 315), // E5M5
+        ),
+        entryChapterIndex = 4,
+        entryMapIndex = 0,
+        normalExitOrigin = "E5M5",
+        // All six sides of E5M5's walk-over exit pad.
+        normalExitLines = listOf(
+            12517, 12520, 12521, 12522, 12523, 12524),
+        totalLines = 12744,
+    )
+
     val definitions: List<Definition> =
-        listOf(op2a, op2b, op3a, op3b, op4, op5, op6)
+        listOf(op2a, op2b, op3a, op3b, op4, op5, op6, op7)
 
     fun definitionForMap(mapName: String): Definition? =
         definitions.firstOrNull {

@@ -203,6 +203,28 @@ class MapData(
         return segSector(seg)
     }
 
+    /** Every sector a point is in: more than one when it lies exactly on a node line, where [sectorIndexAt] has to pick a side. */
+    fun sectorsTouching(x: Int, y: Int): Set<Int> {
+        val out = LinkedHashSet<Int>()
+        val todo = ArrayDeque<Int>()
+        if (nodes.isEmpty()) sectorIndexAt(x, y)?.let { out += it } else todo += nodes.size - 1
+        var guard = 0
+        while (todo.isNotEmpty() && guard++ <= nodes.size * 2 + 1) {
+            val child = todo.removeLast()
+            if (child and Node.SUBSECTOR_FLAG != 0) {
+                val seg = subsectors.getOrNull(child and Node.SUBSECTOR_MASK)?.let { segs.getOrNull(it.firstSeg) } ?: continue
+                val line = linedefs.getOrNull(seg.linedef) ?: continue
+                sidedefs.getOrNull(if (seg.side == 0) line.side0 else line.side1)?.let { out += it.sector }
+                continue
+            }
+            val node = nodes.getOrNull(child) ?: continue
+            val side = node.dx.toLong() * (y - node.y) - node.dy.toLong() * (x - node.x)
+            if (side <= 0) todo += node.rightChild
+            if (side >= 0) todo += node.leftChild
+        }
+        return out
+    }
+
     /** Sector indices adjacent to [sector] across two-sided linedefs. */
     fun neighborSectors(sector: Int): List<Int> {
         val out = LinkedHashSet<Int>()

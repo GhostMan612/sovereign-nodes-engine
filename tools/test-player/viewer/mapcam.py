@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mapcam: stand inside a merged map, look at it, point at a surface, change it, see it at once.
 
-    python3 -I mapcam.py PLAN.json SOURCE.wad  "command" "command" ...
+    python3 -I mapcam.py PLAN.json SOURCE.wad [--over MORE.wad ...] "command" "command" ...
 
 The plan is the map: every change goes into the plan and the map is rebuilt from it (about a second),
 so what the camera shows is always what build_operation.py will make. Original work, written from the
@@ -270,8 +270,8 @@ def _kv_val(v):
     return v
 
 class Editor:
-    def __init__(self, plan, wad):
-        self.file = plan; self.plan = json.load(open(plan, encoding="utf-8")); self.wad = B.Wad(open(wad, "rb").read()); self.pics = Pictures(self.wad)
+    def __init__(self, plan, *wads):
+        self.file = plan; self.plan = json.load(open(plan, encoding="utf-8")); self.wad = B.Wad(*(open(w, "rb").read() for w in wads)); self.pics = Pictures(self.wad)
         self.marks = {}; self.old, self.cam = [], [832.0, -896.0, 90.0, None, 0.0]; self.live = None; self.future = []; self.rebuild()
 
     def session(self):
@@ -412,5 +412,9 @@ class Editor:
         return 1 if (bad or getattr(self, "refused", False)) else 0
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4: print(__doc__); sys.exit(2)
-    sys.exit(Editor(sys.argv[1], sys.argv[2]).run(sys.argv[3:]))
+    a, wads = sys.argv[1:], []
+    if len(a) >= 3:
+        wads = [a.pop(1)]
+        while len(a) > 2 and a[1] == "--over": wads.append(a[2]); del a[1:3]
+    if len(a) < 2 or not wads: print(__doc__); sys.exit(2)
+    sys.exit(Editor(a[0], *wads).run(a[1:]))
