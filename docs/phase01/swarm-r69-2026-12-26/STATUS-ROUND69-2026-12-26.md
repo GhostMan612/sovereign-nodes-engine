@@ -34,8 +34,8 @@
   77936 plain/Classic, 76470 with 397 monsters, back
   BOTH WAYS 4/4 exit reached 87947, E5M1..E5M5 single
   all finish, E9M1..E9M8 still finish. Integrator walk
-  of E9M9 running on this VM at docs time (big map,
-  CPU-bound); result to board.
+  E9M9 FINISHED 77936 exact (route E5M1>E5M2 3744>
+  E5M3 10637>E5M4 19357>E5M5 55445).
 - No WAD/built map/pictures in repo; built map private
   Drive only. Census/corpus unchanged (not re-measured):
   real-pack GREEN0/YELLOW-AIRLOCK111/RED117, corpus 0/8,
