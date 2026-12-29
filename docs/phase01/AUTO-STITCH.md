@@ -248,7 +248,18 @@ transcription of any external Ops document.
   compatible). Seam records also echo
   `trigger_assemblies` so `check` re-derives the
   adjacent-reach unit count against the census fact,
-  not `len(units)`. Until then
+  not `len(units)`, plus `trigger_count` /
+  `trigger_assembly_choice` so `check` cross-validates
+  assemblies against grouping/segments on GREEN /
+  YELLOW-AIRLOCK seams with the same helpers
+  `audit_geometry` uses — a coordinated tamper (drop a
+  unit and set `trigger_assemblies: 1` under a
+  `unified-all` grouping, which requires assemblies > 1)
+  and every other audit-denied combo (segments over
+  `trigger_count`, perimeter under 3, unified-all without
+  the choice) fail closed however re-hashed. RED stays
+  exempt: an inconsistent census legitimately compiles
+  RED/host because the audit denied it. Until then
   the final-4 stay RED/host in the census; synthetic
   alcove shapes airlock in `SeamAirlockCeilingTest`.
 - **Structural RED is terminal by design** — master

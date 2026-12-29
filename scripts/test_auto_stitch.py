@@ -1035,6 +1035,108 @@ class ManifestEmitTest(unittest.TestCase):
             self.assertEqual(az.main(
                 ["auto_stitch", "check", "--out", out]), 1)
 
+    def test_check_rejects_coordinated_assembly_tamper(self):
+        # R78 re-review LOW residual: dropping one adjacent-
+        # reach unit AND setting trigger_assemblies=1 passed
+        # check (rc0) although the echoed grouping stayed
+        # unified-all with segments=2 -- a combo compile's
+        # audit_geometry denies (unified-all requires
+        # assemblies > 1). cmd_check must cross-validate the
+        # echoed assemblies/grouping/segments (and the
+        # trigger_count/choice echoes) on proof-bearing
+        # GREEN/YELLOW-AIRLOCK seams, mirroring audit_geometry.
+        import hashlib
+        unit = {"trigger_kind": "switch", "front_headroom": 32,
+                "alcove_static": True, "neighbour_headroom": 120,
+                "neighbour_secret": False,
+                "opening_impassable": False, "opening_width": 64,
+                "alcove_depth": 16, "entry_path": "sector-graph"}
+
+        def census_with(**over):
+            geom = good_geometry(
+                trigger_count=2, trigger_assemblies=2,
+                trigger_assembly_choice=True,
+                trigger_assembly_grouping="unified-all",
+                trigger_assembly_segments=2,
+                trigger_east_edge_vertical_one_sided=False,
+                airlock_proven=True,
+                airlock_front_min_headroom=32,
+                airlock_trigger_min_unit_max_headroom=32,
+                airlock_adjacent_reach_units=[dict(unit),
+                                              dict(unit)])
+            geom.update(over)
+            return {
+                "maps": [{"id": "E1:E1M1", "linedefs": 486,
+                          "width": 2048, "height": 1536},
+                         {"id": "E1:E1M2", "linedefs": 1033,
+                          "width": 3072, "height": 2048}],
+                "seams": [{"src": "E1:E1M1", "dst": "E1:E1M2",
+                           "seam_score": 89, "geometry": geom}],
+            }
+
+        def compile_and_check(census, mutate=None):
+            with tempfile.TemporaryDirectory() as td:
+                out = os.path.join(td, "a")
+                self.assertEqual(az.main(
+                    ["auto_stitch", "compile", "--census",
+                     census_file(self, census), "--out", out]), 0)
+                doc = self._load(out, "op-01.json")
+                seam = next(x for x in doc["seams"]
+                            if x["id"] == "SEAM:E1:E1M1>E1:E1M2")
+                if mutate is not None:
+                    mutate(seam)
+                    data = json.dumps(
+                        doc, sort_keys=True,
+                        separators=(",", ":")).encode()
+                    with open(os.path.join(out, "op-01.json"),
+                              "wb") as fh:
+                        fh.write(data)
+                    index_path = os.path.join(out, "index.json")
+                    with open(index_path) as fh:
+                        index = json.load(fh)
+                    index["files"]["op-01.json"] = \
+                        hashlib.sha256(data).hexdigest()
+                    with open(index_path, "w") as fh:
+                        json.dump(index, fh)
+                rc = az.main(["auto_stitch", "check",
+                              "--out", out])
+                return seam["bucket"], rc
+
+        # Untampered unified-all airlock passes.
+        self.assertEqual(compile_and_check(census_with()),
+                         ("YELLOW-AIRLOCK", 0))
+
+        def coordinated_drop(seam):
+            seam["airlock_adjacent_reach_units"].pop()
+            seam["trigger_assemblies"] = 1
+        self.assertEqual(
+            compile_and_check(census_with(), coordinated_drop),
+            ("YELLOW-AIRLOCK", 1))
+        # Other audit_geometry-denied combos on the same
+        # proof-bearing seam fail closed however re-hashed:
+        # segments over trigger_count, perimeter under 3,
+        # unified-all without the explicit choice, single
+        # grouping with 2 segments, assemblies over count.
+        for over in ({"trigger_assembly_segments": 3},
+                     {"trigger_assembly_grouping":
+                      "closed-perimeter"},
+                     {"trigger_assembly_choice": False},
+                     {"trigger_assembly_grouping": "single"},
+                     {"trigger_assemblies": 3}):
+            def mutate(seam, over=over):
+                seam.update(over)
+            self.assertEqual(
+                compile_and_check(census_with(), mutate)[1], 1,
+                over)
+        # A legitimately inconsistent census compiles RED/host
+        # (that inconsistency is why it is RED); check must
+        # not reject compile's own RED output.
+        self.assertEqual(
+            compile_and_check(census_with(
+                trigger_assemblies=1,
+                airlock_adjacent_reach_units=[dict(unit)])),
+            ("RED", 0))
+
     def test_check_rejects_intra_operation_map_reorder(self):
         # R50 leftover / R74: placement was recorded as a dict, so
         # swapping two route_maps inside one operation (re-hashed)

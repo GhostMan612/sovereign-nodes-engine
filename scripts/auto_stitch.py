@@ -745,6 +745,8 @@ class Seam:
         self.assembly_grouping = None
         self.assembly_segments = None
         self.trigger_assemblies = None
+        self.trigger_count = None
+        self.trigger_assembly_choice = None
         self.sector_exit_triggers = None
         self.airlock_front_min_headroom = None
         self.airlock_trigger_min_unit_max_headroom = None
@@ -856,6 +858,74 @@ def build_seams(maps, chapter_route, ops, op_of):
     return seams
 
 
+def _trigger_count_ok(trigger_count, assemblies, choice,
+                      sector_triggers):
+    """Chosen-assembly count proof (R36 resolution mirrors
+    SeamCorridor.resolveAssemblies): sector-only resolves
+    unchosen (or trivial unified); one assembly beside sector
+    triggers resolves unchosen; several assemblies beside
+    sector triggers resolve only unified-all (covers both); a
+    single-assembly choice beside sector triggers does not
+    cover them. With no sector triggers the pre-R36 count
+    rule is unchanged. Shared by audit_geometry (compile) and
+    cmd_check (manifest re-derivation) so the two cannot
+    drift apart."""
+    sector_only = sector_triggers > 0 and trigger_count == 0
+    if sector_only:
+        return assemblies in (None, 0)
+    if sector_triggers > 0:
+        return (trigger_count >= 1
+                and ((assemblies == 1 and not choice)
+                     or (assemblies is None
+                         and trigger_count == 1
+                         and not choice)
+                     or (assemblies is not None
+                         and assemblies > 1 and choice)))
+    return (trigger_count >= 1
+            and (trigger_count == 1
+                 or assemblies == 1
+                 or (assemblies is not None
+                     and assemblies > 1 and choice)))
+
+
+def _grouping_consistent(trigger_count, assemblies, choice,
+                         grouping, segments, sector_triggers):
+    """Self-consistent grouping claim (R30/R31/R34/R40):
+    assembly/segment counts physically possible against
+    trigger_count, per-grouping segment bounds, sector-exit
+    only sector-only, unified-all only with the explicit
+    choice, assemblies > 1, and segments == trigger_count.
+    Shared by audit_geometry and cmd_check (see
+    _trigger_count_ok)."""
+    sector_only = sector_triggers > 0 and trigger_count == 0
+    return (
+        # R40 lane E4: assembly count must be physically
+        # possible -- zero assemblies beside recorded
+        # trigger lines, or more assemblies than lines,
+        # is an inconsistent claim, never GREEN/airlock.
+        (assemblies is None or sector_only
+         or 1 <= assemblies <= trigger_count)
+        and (grouping is None or assemblies is not None
+         or trigger_count == 1 or sector_only)
+        and (segments is None
+             or (segments == 0 and grouping == "sector-exit")
+             or 1 <= segments <= trigger_count)
+        and (grouping != "sector-exit"
+             or (sector_only and segments == 0
+                 and assemblies in (None, 0)))
+        and (grouping != "single" or segments == 1)
+        and (grouping != "collinear-contiguous"
+             or (segments is not None and segments >= 2))
+        and (grouping != "contiguous-chain"
+             or (segments is not None and segments >= 2))
+        and (grouping != "closed-perimeter"
+             or (segments is not None and segments >= 3))
+        and (grouping != "unified-all"
+             or (choice and assemblies is not None
+                 and assemblies > 1
+                 and segments == trigger_count)))
+
+
 def audit_geometry(seam, geom):
     """Append geometry denials; returns (result, count_ok) with
     result 'fail'|'missing'|'pass'. count_ok is the chosen-
@@ -884,32 +954,13 @@ def audit_geometry(seam, geom):
     assemblies = geom.get("trigger_assemblies")
     seam.trigger_assemblies = assemblies
     choice = geom.get("trigger_assembly_choice", False)
+    seam.trigger_count = geom["trigger_count"]
+    seam.trigger_assembly_choice = choice
     sector_triggers = geom["sector_exit_triggers"]
     seam.sector_exit_triggers = sector_triggers
     sector_only = sector_triggers > 0 and geom["trigger_count"] == 0
-    # R36 resolution mirrors SeamCorridor.resolveAssemblies:
-    # sector-only resolves unchosen (or trivial unified); one
-    # assembly beside sector triggers resolves unchosen;
-    # several assemblies beside sector triggers resolve only
-    # unified-all (covers both); a single-assembly choice
-    # beside sector triggers does not cover them. With no
-    # sector triggers the pre-R36 count rule is unchanged.
-    if sector_only:
-        count_ok = assemblies in (None, 0)
-    elif sector_triggers > 0:
-        count_ok = (geom["trigger_count"] >= 1
-                    and ((assemblies == 1 and not choice)
-                         or (assemblies is None
-                             and geom["trigger_count"] == 1
-                             and not choice)
-                         or (assemblies is not None
-                             and assemblies > 1 and choice)))
-    else:
-        count_ok = (geom["trigger_count"] >= 1
-                    and (geom["trigger_count"] == 1
-                         or assemblies == 1
-                         or (assemblies is not None
-                             and assemblies > 1 and choice)))
+    count_ok = _trigger_count_ok(geom["trigger_count"], assemblies,
+                                 choice, sector_triggers)
     check("G-TRIGGER-COUNT", count_ok,
           "want exactly 1 recorded trigger line assembly, have "
           "%d lines / %s assemblies (choice=%s, "
@@ -938,32 +989,9 @@ def audit_geometry(seam, geom):
         grouping = "sector-exit"
     seam.assembly_grouping = grouping
     seam.assembly_segments = segments
-    grouping_ok = (
-        # R40 lane E4: assembly count must be physically
-        # possible -- zero assemblies beside recorded
-        # trigger lines, or more assemblies than lines,
-        # is an inconsistent claim, never GREEN/airlock.
-        (assemblies is None or sector_only
-         or 1 <= assemblies <= geom["trigger_count"])
-        and (grouping is None or assemblies is not None
-         or geom["trigger_count"] == 1 or sector_only)
-        and (segments is None
-             or (segments == 0 and grouping == "sector-exit")
-             or 1 <= segments <= geom["trigger_count"])
-        and (grouping != "sector-exit"
-             or (sector_only and segments == 0
-                 and assemblies in (None, 0)))
-        and (grouping != "single" or segments == 1)
-        and (grouping != "collinear-contiguous"
-             or (segments is not None and segments >= 2))
-        and (grouping != "contiguous-chain"
-             or (segments is not None and segments >= 2))
-        and (grouping != "closed-perimeter"
-             or (segments is not None and segments >= 3))
-        and (grouping != "unified-all"
-             or (choice and assemblies is not None
-                 and assemblies > 1
-                 and segments == geom["trigger_count"])))
+    grouping_ok = _grouping_consistent(
+        geom["trigger_count"], assemblies, choice, grouping,
+        segments, sector_triggers)
     # Sector-only has no line assembly to cut; G-SECTOR-TRIGGER
     # below is its graft denial, not a second assembly denial.
     check("G-TRIGGER-ASSEMBLY",
@@ -1253,7 +1281,14 @@ def seam_record(seam, op_of):
         # R78: echo the census assembly count so cmd_check
         # re-derives the adjacent-reach unit count against
         # an independent fact, not len(units) itself.
+        # R78 re-review: trigger_count/choice echo too, so
+        # check cross-validates assemblies vs grouping/
+        # segments with the same helpers audit_geometry uses
+        # (unified-all with assemblies <= 1, segments over
+        # trigger_count, etc. fail closed however re-hashed).
         "trigger_assemblies": seam.trigger_assemblies,
+        "trigger_count": seam.trigger_count,
+        "trigger_assembly_choice": seam.trigger_assembly_choice,
         "sector_exit_triggers": seam.sector_exit_triggers,
         "airlock_front_min_headroom":
             seam.airlock_front_min_headroom,
@@ -1877,6 +1912,7 @@ def cmd_check(args):
             for f in ("sector_exit_triggers",
                       "trigger_assembly_segments",
                       "trigger_assemblies",
+                      "trigger_count",
                       "airlock_front_min_headroom",
                       "airlock_trigger_min_unit_max_headroom"):
                 v = seam.get(f)
@@ -1884,6 +1920,90 @@ def cmd_check(args):
                     raise Fail("%s %s=%r must be an int or "
                                "null (bool is not a count); "
                                "fail closed" % (seam["id"], f, v))
+            # R78 re-review: compile never emits a negative
+            # count, an unknown grouping, or a non-bool choice
+            # (the census rejects all three), so any bucket
+            # carrying one is a tampered manifest. isinstance
+            # first: an unhashable grouping must fail closed
+            # cleanly, not crash set membership.
+            for f in ("sector_exit_triggers",
+                      "trigger_assembly_segments",
+                      "trigger_assemblies", "trigger_count"):
+                v = seam.get(f)
+                if v is not None and v < 0:
+                    raise Fail("%s %s=%r is negative; counts "
+                               "are counts, fail closed"
+                               % (seam["id"], f, v))
+            if seam.get("trigger_assembly_choice") is not None \
+                    and not isinstance(
+                        seam.get("trigger_assembly_choice"), bool):
+                raise Fail("%s trigger_assembly_choice=%r must "
+                           "be bool or null; fail closed"
+                           % (seam["id"],
+                              seam.get("trigger_assembly_choice")))
+            grouping = seam.get("trigger_assembly_grouping")
+            if grouping is not None and not (
+                    isinstance(grouping, str)
+                    and grouping in ASSEMBLY_GROUPINGS):
+                raise Fail("%s trigger_assembly_grouping=%r "
+                           "is not a known grouping; fail "
+                           "closed" % (seam["id"], grouping))
+            # R78 re-review LOW residual: coordinated tamper
+            # (drop one adjacent-reach unit AND set
+            # trigger_assemblies=1) passed check although the
+            # echoed grouping stayed unified-all/segments=2,
+            # a combo audit_geometry denies (unified-all
+            # requires assemblies > 1). Proof-bearing GREEN /
+            # YELLOW-AIRLOCK seams must re-derive the same
+            # count/grouping consistency compile required,
+            # from the echoed trigger_count/assemblies/choice/
+            # grouping/segments/sector facts; absent echoes
+            # (pre-fix manifest) fail closed. RED is exempt:
+            # an inconsistent census legitimately compiles
+            # RED/host precisely because audit denied it, and
+            # check must not reject compile's own RED output.
+            if seam["bucket"] in ("GREEN", "YELLOW-AIRLOCK"):
+                tc = seam.get("trigger_count")
+                assemblies = seam.get("trigger_assemblies")
+                choice = seam.get("trigger_assembly_choice")
+                segments = seam.get("trigger_assembly_segments")
+                sector = seam.get("sector_exit_triggers")
+                if not _is_int(tc) \
+                        or not isinstance(choice, bool) \
+                        or not _is_int(sector):
+                    raise Fail(
+                        "%s %s without echoed trigger_count/"
+                        "choice/sector facts (%r/%r/%r); "
+                        "assembly proof unauditable, fail "
+                        "closed" % (seam["id"], seam["bucket"],
+                                    tc, choice, sector))
+                if not _trigger_count_ok(tc, assemblies, choice,
+                                         sector) \
+                        or not _grouping_consistent(
+                            tc, assemblies, choice, grouping,
+                            segments, sector):
+                    raise Fail(
+                        "%s %s with inconsistent assembly claim "
+                        "(trigger_count=%s, assemblies=%s, "
+                        "choice=%s, grouping=%s, segments=%s, "
+                        "sector_exit_triggers=%s); "
+                        "audit_geometry denies this combo "
+                        "(unified-all requires choice and "
+                        "assemblies > 1 and segments == "
+                        "trigger_count), fail closed"
+                        % (seam["id"], seam["bucket"], tc,
+                           assemblies, choice, grouping,
+                           segments, sector))
+                if seam["bucket"] == "GREEN" and (
+                        segments != 1 or grouping != "single"
+                        or sector != 0):
+                    raise Fail(
+                        "%s GREEN without a proven single "
+                        "segment (grouping=%s, segments=%s, "
+                        "sector_exit_triggers=%s); GREEN is "
+                        "true-graft-only, fail closed"
+                        % (seam["id"], grouping, segments,
+                           sector))
             # R41 lane SIGIL: a hard break (secret / secret-
             # return / chapter / bridge / boss-exit /
             # R49: skip is mainline, not a hard break;
