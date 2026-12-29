@@ -111,8 +111,8 @@ object Hud {
         // Arms grid: slots 2..7 owned/current.
         val arms = SbarLayout.at("arms")
         for (slot in 2..7) {
-            val owned = WEAPON_SLOTS[slot]?.any { it in sim.ownedWeapons } == true
-            val current = WEAPON_SLOTS[slot]?.contains(sim.currentWeapon) == true
+            val owned = WeaponCycle.weaponsInSlot(slot).any { it in sim.ownedWeapons }
+            val current = sim.currentWeapon in WeaponCycle.weaponsInSlot(slot)
             val x = arms.x + (slot - 2) % 3 * 12
             val y = arms.y + (slot - 2) / 3 * 12
             drawText(fb, x, y, slot.toString(), if (current) YELLOW else if (owned) INK else DIM)
@@ -182,17 +182,8 @@ object Hud {
         return if (backpack) base * 2 else base
     }
 
-    private val WEAPON_SLOTS = mapOf(
-        1 to setOf("fist", "chainsaw"),
-        2 to setOf("pistol"), 3 to setOf("shotgun", "super-shotgun"),
-        4 to setOf("chaingun"), 5 to setOf("rocket-launcher"),
-        6 to setOf("plasma-rifle", "plasma-gun"), 7 to setOf("bfg9000"),
-        // ID24 weapons (M9).
-        8 to setOf("flamethrower"), 9 to setOf("calamity-blade"),
-    )
-
-    fun weaponSlotOf(weapon: String): Int =
-        WEAPON_SLOTS.entries.firstOrNull { weapon in it.value }?.key ?: 0
+    // Slot table lives in WeaponCycle (single source, R72).
+    fun weaponSlotOf(weapon: String): Int = WeaponCycle.slotOf(weapon)
 
     fun blit(fb: FrameBuffer, surface: Surface, dx: Int, dy: Int) {
         for (y in 0 until surface.height) for (x in 0 until surface.width) {

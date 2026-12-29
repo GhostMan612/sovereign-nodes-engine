@@ -787,7 +787,16 @@ object Renderer {
             for (x in plane.minX..plane.maxX) {
                 val top = plane.top[x]; val bottom = plane.bottom[x]
                 if (bottom < top) continue
-                val viewAngle = cam.angleDegrees +
+                // R72 device-bug fix: screen-right is DECREASING
+                // world angle here. The camera right vector is
+                // (sin, -cos), so a world direction theta lands at
+                // x = center - focal*tan(theta - facing); inverting
+                // gives theta = facing - atan((x-center)/focal).
+                // The old plus sign mirrored the sky and made it pan
+                // WITH the turn instead of staying world-locked.
+                // SKYDEFS and foreground u derive from viewAngle, so
+                // they inherit the correction.
+                val viewAngle = cam.angleDegrees -
                     Math.toDegrees(atan((x - width / 2) / focal))
                 // Default sky wraps 360 degrees over 1024 texels
                 // (documented); SKYDEFS scale/scroll adjust from there.
@@ -805,7 +814,15 @@ object Renderer {
                 if (plane.skyFlipped) u = skyTex.width - 1 - u
                 for (y in top..bottom) {
                     val v = if (skyDef == null) {
-                        (y * skyTex.height / height).coerceIn(0, skyTex.height - 1)
+                        // R72: anchor the documented sky midpoint
+                        // (v=100) at the horizon, same shape as the
+                        // SKYDEFS branch below (mid 100, scaleY 1).
+                        // The old y*128/200 stretch cut the sky at
+                        // mid-height and slid it with viewport height.
+                        floorMod(
+                            floor(100.0 + (y - height / 2.0) * 200.0 / height).toInt(),
+                            skyTex.height,
+                        )
                     } else {
                         // Midpoint 100 default; scroll/scale per spec
                         // shape (units labeled approximation).

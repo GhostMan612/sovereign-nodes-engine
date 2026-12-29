@@ -44,7 +44,8 @@ class RendererSkyStripTest {
         // step(): west ceil 128, east ceil 64, divider upper WALLTEX.
         // Divider at depth 128 (scale 1.25): strip spans y 0..70 at
         // center column. WALLTEX gradient at y=35 is palette 70;
-        // sky texture at (160,35) is palette 11.
+        // sky texture at (160,35) is palette 17 (R72 horizon-anchored
+        // v: v=35, pixel (0 + 35/2); was 11 under the y*128/200 stretch).
         val (map, gfx) = load(
             SyntheticMapWad.step(upperTexture = "WALLTEX", eastCeiling = 64))
         val bothSky = withSectors(map, listOf(
@@ -52,7 +53,7 @@ class RendererSkyStripTest {
             map.sectors[1].copy(ceilingFlat = "F_SKY1"),
         ))
         val fb = Renderer.render(bothSky, gfx, Camera(0.0, 0.0, 0.0))
-        assertEquals(11, fb[160, 35],
+        assertEquals(17, fb[160, 35],
             "sky-to-sky upper strip must show sky, not the upper texture")
         // Control: west ceiling solid -> upper texture still drawn.
         val fbControl = Renderer.render(map, gfx, Camera(0.0, 0.0, 0.0))
@@ -65,7 +66,9 @@ class RendererSkyStripTest {
         // step(): west floor 0, east floor 32, divider lower WALLTEX,
         // no masked middle. Lower strip spans y 111..150 at center.
         // WALLTEX at y=130 is palette 30: height 17, 15 rows below the
-        // higher floor the texture hangs from. Sky at (160,130) is 41.
+        // higher floor the texture hangs from. Sky at (160,130) is 1
+        // (R72 horizon-anchored v wraps: v=130 mod 128=2, pixel
+        // (0 + 2/2); was 41 under the y*128/200 stretch).
         val (map, gfx) = load(SyntheticMapWad.step(
             middleTexture = "-", eastCeiling = 128, eastCeilFlat = "CEIL1"))
         val bothSky = withSectors(map, listOf(
@@ -73,7 +76,7 @@ class RendererSkyStripTest {
             map.sectors[1].copy(floorFlat = "F_SKY1"),
         ))
         val fb = Renderer.render(bothSky, gfx, Camera(0.0, 0.0, 0.0))
-        assertEquals(41, fb[160, 130],
+        assertEquals(1, fb[160, 130],
             "sky-to-sky lower strip must show sky, not the lower texture")
         // Control: solid floors -> lower texture still drawn.
         val fbControl = Renderer.render(map, gfx, Camera(0.0, 0.0, 0.0))

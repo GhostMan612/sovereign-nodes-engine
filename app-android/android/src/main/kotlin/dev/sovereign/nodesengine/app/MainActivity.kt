@@ -363,7 +363,8 @@ class InputState {
         var buttons = 0
         if (use || useButton.held) buttons = buttons or TicCmd.BUTTON_USE
         if (fire || fireButton.held) buttons = buttons or TicCmd.BUTTON_FIRE
-        if (weaponSlot in 1..7) buttons = buttons or TicCmd.weaponButton(weaponSlot)
+        // Slots 8/9 are the ID24 weapons; the sim accepts 1..9.
+        if (weaponSlot in 1..9) buttons = buttons or TicCmd.weaponButton(weaponSlot)
         val cmd = TicCmd(forward, side, turn, buttons)
         turn = 0 // look delta consumed per tic
         weaponSlot = 0
@@ -389,7 +390,7 @@ class InputState {
         use = KeyEvent.KEYCODE_SPACE in keys || KeyEvent.KEYCODE_BUTTON_X in keys
         if (down) {
             when (keyCode) {
-                in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_7 ->
+                in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ->
                     weaponSlot = keyCode - KeyEvent.KEYCODE_1 + 1
                 KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_START ->
                     host.onMenuAction(MenuAction.PAUSE)
@@ -778,7 +779,13 @@ fun TouchOverlay(input: InputState, host: EngineHost) {
             PressButton("FIRE", input.fireButton, input)
             PressButton("USE", input.useButton, input)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OverlayChip("WEAPON") { input.weaponSlot = (input.weaponSlot % 7) + 1 }
+                // R72: ask the host for the next OWNED weapon's slot.
+                // Deriving it from input.weaponSlot was dead: ticCmd()
+                // resets that field every tic, so every tap asked for
+                // slot 1 (fist).
+                OverlayChip("WEAPON") {
+                    synchronized(input) { input.weaponSlot = host.nextWeaponSlotRequest() }
+                }
                 OverlayChip("MAP") { host.onMenuAction(MenuAction.AUTOMAP_TOGGLE) }
                 // Touch-only users had no way to pause/save/quit
                 // mid-game: menu taps are disabled while PLAYING.
