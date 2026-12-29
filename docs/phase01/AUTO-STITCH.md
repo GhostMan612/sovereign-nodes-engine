@@ -10,7 +10,7 @@ triggers; /5 R34 unified-all grouping)
 and an exact audit rule + reason for every denied or deferred graft.
 It is a batch compiler only: it reads no WAD/music payload, bakes
 nothing, and claims no graft acceptance. Demo-sync stays parked
-(corpus 0/8, FULL 10823, anchor untouched).
+(corpus 0/8, FULL 10524 re-baselined R72, anchor untouched).
 
 ## Partition
 
