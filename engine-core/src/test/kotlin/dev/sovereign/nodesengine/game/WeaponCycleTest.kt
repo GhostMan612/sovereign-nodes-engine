@@ -105,6 +105,11 @@ class WeaponCycleTest {
         assertEquals(1, chip.requestSlot())
         chip.clear()
         assertEquals(0, chip.requestSlot(), "no live sim: no request")
+        // New sim, tic counter restarted at the same value the
+        // stale pending used: must advance from current, not from
+        // the dead sim's pending target.
+        chip.publish(setOf("fist", "pistol"), currentWeapon = "pistol", tic = 2)
+        assertEquals(1, chip.requestSlot(), "pending does not survive clear")
     }
 
     @Test

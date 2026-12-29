@@ -85,9 +85,14 @@ class WeaponChip {
         snapshot = Snapshot(ownedWeapons.toSet(), currentWeapon, tic)
     }
 
-    /** No live sim (title / pack install): taps request nothing. */
+    /** No live sim (title / pack install): taps request nothing,
+     *  and no pending target survives into the next sim (its tic
+     *  counter restarts and could collide with the stale one). */
+    @Synchronized
     fun clear() {
         snapshot = null
+        pending = null
+        pendingTic = -1
     }
 
     /** UI thread: slot to request next, 0 for no switch. */
