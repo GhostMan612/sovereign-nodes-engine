@@ -32,10 +32,11 @@ probes cross-checked against ladder mode:
   (E3M3 player's-room bug); doors/ceilings/lifts check
   the whole player body, not just center sector;
   decorations 34/59-63 non-blocking (E3M2 start pin).
-  One or more of these changed the E3M9 demo path
-  (Freedoom E3M9, console player) 329 tics earlier to
-  death. Which single fix is not isolated — commit-level
-  attribution only, stated honestly.
+  Hunk-isolated (forward-apply each fix alone onto the
+  parent, build, run): stairs alone 2730, whole-player
+  alone 2730, **decoration-radii removal alone 2401** —
+  types 34/59/60/61/62 no longer solid is the whole
+  -329 on the E3M9 demo path (console player).
 - **E1M6 824 -> 854 first at `493f299`** (feat r69,
   Operation 7 + seven engine fixes, 26 Dec).
   Predecessor `e1e9542` (r68) still 824. The seven R69
@@ -44,7 +45,12 @@ probes cross-checked against ladder mode:
   46 tag; hitscan fires all crossed gun lines; floor 5
   amount + 119/128/129/130 speeds; missiles/hitscan
   past impassable railings; teleporter pad counts for
-  both rooms. Commit-level attribution only.
+  both rooms. Hunk-isolated: gun-lines alone 824,
+  floor/teleport/spec group alone 824, **impassable-flag
+  vs shots alone 854** — specifically the
+  `projectileLineBlocks` site (impassable two-sided lines
+  no longer block projectiles) reproduces the whole
+  +30; the twin hitscan site was not separately measured.
 - No other commit in the range moved either demo:
   baseline held through r64 for both, E1M6 held through
   r68, E3M9 held at 2401 from r65 through r70.
