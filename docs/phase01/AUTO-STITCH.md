@@ -237,7 +237,18 @@ transcription of any external Ops document.
   completability is never assumed -- a formal path
   proof or Glenn's explicit reviewed-choice substitute
   (also his call on dropping the host shortcut) is
-  owed before the real census converts. Until then
+  owed before the real census converts. R78 audit
+  trail: a `reviewed-choice` unit must carry
+  `entry_path_evidence`, a non-empty string recording
+  the Glenn decision reference (board comment / chat /
+  date) -- a bare reviewed-choice is unauditable and
+  fails closed in `adjacent_reach_verdict`; the field
+  is optional on `sector-graph` units and validated as
+  a non-empty string when present (schema /9
+  compatible). Seam records also echo
+  `trigger_assemblies` so `check` re-derives the
+  adjacent-reach unit count against the census fact,
+  not `len(units)`. Until then
   the final-4 stay RED/host in the census; synthetic
   alcove shapes airlock in `SeamAirlockCeilingTest`.
 - **Structural RED is terminal by design** — master

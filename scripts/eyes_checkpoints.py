@@ -57,18 +57,25 @@ def checkpoints(plan):
             continue
         name = j.get("name", "join")
         safe = "".join(c if c.isalnum() or c in "_-" else "_" for c in name)
-        mid, mid_ang = _midpoint(route)
-        # R77 eyes minor: short door-to-door joins (8-40u
-        # routes, 16u slabs) put the old d/4 inset camera
-        # inside the closed door sector at tic 1 -- every
-        # checkpoint frame was black-over-void while the join
-        # itself was fine in player context. Entry/exit
-        # cameras now stand a minimum 48u from the route
-        # ends: inset along the route when it is long
-        # enough (at most a third, so entry/mid/exit stay
-        # distinct), otherwise pulled back into the origin /
-        # destination room along the end segment direction,
-        # facing the join like the player approaching it.
+        # R77 eyes minor, R78 inset fix: short door-to-door
+        # joins (8-40u routes, 16u slabs) put the old d/4
+        # inset camera inside the closed door sector at
+        # tic 1 -- every checkpoint frame was
+        # black-over-void while the join itself was fine in
+        # player context. Entry/exit cameras stand a true
+        # minimum 48u from the route ends: inset 48u along
+        # the route only when it is at least 144u (so
+        # entry/mid/exit stay distinct), otherwise pulled
+        # back a full 48u into the origin / destination
+        # room along the end segment direction, facing the
+        # join like the player approaching it. (R77's
+        # inset-48 pull-back shrank toward 0 as total
+        # approached 144 -- real 112u plans got ~10u.)
+        # Mid stays at the route midpoint only when that is
+        # >= 48u from both ends (total >= 96); on shorter
+        # joins the midpoint is inside the door slab, so
+        # mid moves to the entry-side safe point 24u before
+        # the route start, between entry camera and door.
         total = sum(math.dist(route[i], route[i + 1])
                     for i in range(len(route) - 1))
         inset_dist = min(48.0, total / 3)
@@ -98,9 +105,13 @@ def checkpoints(plan):
                                   (route[i + 1][1] - route[i][1]) * t, 1)]
                 left -= d
             return list(route[-1])
-        entry_dist = inset_dist if total >= 144 else inset_dist - 48
+        entry_dist = inset_dist if total >= 144 else -48.0
         exit_dist = (total - inset_dist if total >= 144
-                     else total - inset_dist + 48)
+                     else total + 48.0)
+        if total >= 96:
+            mid, mid_ang = _midpoint(route)
+        else:
+            mid, mid_ang = arc_point(-24.0), _angle(route[0], route[1])
         pts = [("entry", arc_point(entry_dist),
                 _angle(route[0], route[1])),
                ("mid", mid, mid_ang),

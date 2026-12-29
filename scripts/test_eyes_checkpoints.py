@@ -21,15 +21,34 @@ class CheckpointsTest(unittest.TestCase):
         self.assertTrue(all(c["shot"].startswith("1:") for c in cps))
 
     def test_short_join_cameras_pull_back_out_of_door(self):
-        # R77: 8u door-to-door route -- entry/exit cameras
-        # stand in the origin/destination rooms, never
-        # inside the closed door sector.
+        # R77/R78: 8u door-to-door route -- entry/exit
+        # cameras stand a full 48u back in the origin /
+        # destination rooms, mid at the entry-side safe
+        # point, never inside the closed door sector.
         plan = {"joins": [{"name": "S", "route": [[0, 0], [8, 0]]}]}
         cps = ec.checkpoints(plan)
         entry, mid, exit_ = cps[0], cps[2], cps[4]
-        self.assertLess(entry["x"], -40)
-        self.assertEqual((mid["x"], mid["y"]), (4.0, 0.0))
-        self.assertGreater(exit_["x"], 48)
+        self.assertEqual(entry["x"], -48.0)
+        self.assertEqual((mid["x"], mid["y"]), (-24.0, 0.0))
+        self.assertEqual(exit_["x"], 56.0)
+
+    def test_mid_length_join_true_48_pullback(self):
+        # R78 MEDIUM: R77 pull-back was 48 - total/3, so
+        # real 112-113u plans got ~10u and total->144 got
+        # ~0. Every total < 144 now pulls back a true 48u;
+        # mid stays at the midpoint once total >= 96 (mid
+        # >= 48u from both ends, out of the door slab).
+        for total, entry_x, mid_x, exit_x in (
+                (100, -48.0, 50.0, 148.0),
+                (112, -48.0, 56.0, 160.0),
+                (143, -48.0, 71.5, 191.0),
+                (144, 48.0, 72.0, 96.0)):
+            plan = {"joins": [{"name": "M",
+                               "route": [[0, 0], [total, 0]]}]}
+            cps = ec.checkpoints(plan)
+            self.assertEqual(cps[0]["x"], entry_x, total)
+            self.assertEqual(cps[2]["x"], mid_x, total)
+            self.assertEqual(cps[4]["x"], exit_x, total)
 
     def test_real_plans_eight_joins(self):
         plans = os.path.join(os.path.dirname(__file__), "plans")

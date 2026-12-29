@@ -669,9 +669,26 @@ class CensusAuditTest(unittest.TestCase):
         rules = [d["rule"] for d in seam.denials]
         self.assertIn("G-FRONT-HEADROOM", rules)
         self.assertNotIn("A-AIRLOCK-HEADROOM", rules)
-        # Reviewed choice is the explicit substitute.
-        seam = compile_units([unit(entry_path="reviewed-choice")])
+        # Reviewed choice is the explicit substitute, but
+        # R78: only with an entry_path_evidence Glenn
+        # decision reference -- bare is unauditable.
+        seam = compile_units([unit(
+            entry_path="reviewed-choice",
+            entry_path_evidence="Glenn board GHO-5 test ref")])
         self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        for over in ({"entry_path": "reviewed-choice"},
+                     {"entry_path": "reviewed-choice",
+                      "entry_path_evidence": ""},
+                     {"entry_path": "reviewed-choice",
+                      "entry_path_evidence": ["ref"]},
+                     {"entry_path_evidence": 7},
+                     # R78 LOW: unhashable entry_path must
+                     # fail closed, not TypeError-crash.
+                     {"entry_path": ["sector-graph"]},
+                     {"entry_path": {"path": "sector-graph"}}):
+            seam = compile_units([unit(**over)])
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
         # Each obligation denied independently -> RED/host.
         for over in ({"trigger_kind": "walk-over"},
                      {"alcove_static": False},
@@ -960,6 +977,63 @@ class ManifestEmitTest(unittest.TestCase):
     def _load(self, out, name):
         with open(os.path.join(out, name)) as fh:
             return json.load(fh)
+
+    def test_check_rejects_dropped_adjacent_reach_unit(self):
+        # R78 LOW: cmd_check re-derived the assembly count
+        # as len(units), so dropping a unit from a
+        # re-hashed manifest tautologically passed. Seam
+        # records now echo trigger_assemblies; dropping a
+        # unit (echo untouched) must fail check.
+        import hashlib
+        unit = {"trigger_kind": "switch", "front_headroom": 32,
+                "alcove_static": True, "neighbour_headroom": 120,
+                "neighbour_secret": False,
+                "opening_impassable": False, "opening_width": 64,
+                "alcove_depth": 16, "entry_path": "sector-graph"}
+        geom = good_geometry(
+            trigger_count=2, trigger_assemblies=2,
+            trigger_assembly_choice=True,
+            trigger_assembly_grouping="unified-all",
+            trigger_assembly_segments=2,
+            trigger_east_edge_vertical_one_sided=False,
+            airlock_proven=True,
+            airlock_front_min_headroom=32,
+            airlock_trigger_min_unit_max_headroom=32,
+            airlock_adjacent_reach_units=[dict(unit), dict(unit)])
+        census = {
+            "maps": [{"id": "E1:E1M1", "linedefs": 486,
+                      "width": 2048, "height": 1536},
+                     {"id": "E1:E1M2", "linedefs": 1033,
+                      "width": 3072, "height": 2048}],
+            "seams": [{"src": "E1:E1M1", "dst": "E1:E1M2",
+                       "seam_score": 89, "geometry": geom}],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--census",
+                 census_file(self, census), "--out", out]), 0)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 0)
+            doc = self._load(out, "op-01.json")
+            seam = next(x for x in doc["seams"]
+                        if x["id"] == "SEAM:E1:E1M1>E1:E1M2")
+            self.assertEqual(seam["bucket"], "YELLOW-AIRLOCK")
+            self.assertEqual(seam["trigger_assemblies"], 2)
+            seam["airlock_adjacent_reach_units"].pop()
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, "op-01.json"), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"]["op-01.json"] = \
+                hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            self.assertEqual(az.main(
+                ["auto_stitch", "check", "--out", out]), 1)
 
     def test_check_rejects_intra_operation_map_reorder(self):
         # R50 leftover / R74: placement was recorded as a dict, so
