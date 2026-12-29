@@ -34,7 +34,7 @@ import dev.sovereign.nodesengine.game.GamePhase
 import dev.sovereign.nodesengine.game.GameStateMachine
 import dev.sovereign.nodesengine.game.Hud
 import dev.sovereign.nodesengine.game.ViewWeapon
-import dev.sovereign.nodesengine.game.WeaponCycle
+import dev.sovereign.nodesengine.game.WeaponChip
 import dev.sovereign.nodesengine.game.SbarRenderer
 import dev.sovereign.nodesengine.game.MenuAction
 import dev.sovereign.nodesengine.game.PaletteShift
@@ -439,13 +439,11 @@ class EngineHost(
     var genealogyState: GenealogyState? = null
     /** Previous-tic camera for render interpolation (cosmetic). */
     private var prevCamera: Camera? = null
-    /** R72 WEAPON chip: weapon the last tap aimed at + the sim tic
-     *  it was tapped on. Rapid taps inside one tic keep advancing
-     *  from the pending target (the sim has not applied it yet);
-     *  once a tic has run, the simulator's current weapon is the
-     *  truth again, so keyboard/gamepad switches are never fought. */
-    private var weaponChipPending: String? = null
-    private var weaponChipPendingTic: Int = -1
+    /** R72 WEAPON chip, R74: state lives in engine-core WeaponChip.
+     *  renderFrame (sim thread) publishes an immutable snapshot;
+     *  the UI-thread tap below reads only that snapshot, never the
+     *  simulator's live mutable ownedWeapons set. */
+    private val weaponChip = WeaponChip()
 
     /**
      * Slot the touch WEAPON chip should request next: the next
@@ -457,19 +455,7 @@ class EngineHost(
      * via the simulator's press-edge detection. 0 = no sim / nothing
      * owned, request no switch.
      */
-    fun nextWeaponSlotRequest(): Int {
-        val simulator = sim ?: return 0
-        val pending = weaponChipPending
-        val effectiveCurrent =
-            if (pending != null && simulator.tic == weaponChipPendingTic &&
-                pending in simulator.ownedWeapons
-            ) pending else simulator.currentWeapon
-        val next = WeaponCycle.nextWeapon(simulator.ownedWeapons, effectiveCurrent)
-            ?: return 0
-        weaponChipPending = next
-        weaponChipPendingTic = simulator.tic
-        return WeaponCycle.slotOf(next)
-    }
+    fun nextWeaponSlotRequest(): Int = weaponChip.requestSlot()
     // Lane09 perf: toMapData() rebuilds things/linedefs/sidedefs/
     // sectors lists (thousands of objects on big maps) and was called
     // every presentation frame; world state only changes on a tic.
@@ -1865,6 +1851,14 @@ class EngineHost(
     fun renderFrame(): Pair<FrameBuffer, Int> {
         val gfx = graphics
         val simulator = sim
+        // R74: publish chip snapshot on this (sim) thread; the UI
+        // thread tap never iterates live ownedWeapons.
+        if (simulator != null) {
+            weaponChip.publish(
+                simulator.ownedWeapons, simulator.currentWeapon, simulator.tic)
+        } else {
+            weaponChip.clear()
+        }
         val vp = viewport()
         fun screen(draw: (FrameBuffer) -> Unit): FrameBuffer {
             val overlay = overlayReuse.also { it.pixels.fill(0) }
@@ -1892,8 +1886,9 @@ class EngineHost(
                     tic = simulator.tic, viewport = vp, reuse = frameReuse)
                     .also { frame -> frameReuse = frame;
                     // R72: view weapon over the 3D view, under HUD.
-                    ViewWeapon.draw(frame, simulator, gfx)
-                    Hud.drawStatusBarAnchored(frame, simulator, gfx)
+                    ViewWeapon.drawUnderHud(frame, simulator, gfx) {
+                        Hud.drawStatusBarAnchored(it, simulator, gfx)
+                    }
                     Hud.drawText(frame, 8, 8, "DEMO", Hud.YELLOW, scale = 2)
                 }
             }
@@ -1979,20 +1974,21 @@ class EngineHost(
                         reuse = frameReuse,
                     ).also { frame -> frameReuse = frame
                         // R72: view weapon over the 3D view, under HUD.
-                        ViewWeapon.draw(frame, simulator, gfx)
-                        // SBARDEF HUD when the WAD provides one (M9),
-                        // anchored into modern viewports (M11).
-                        val sbarDef = lastRegistries?.id24?.sbarDef
-                        if (sbarDef != null && simulator.id24Active) {
-                            if (vp == Viewport.RETRO) {
-                                SbarRenderer.draw(frame, simulator, gfx, sbarDef)
+                        ViewWeapon.drawUnderHud(frame, simulator, gfx) { hudFrame ->
+                            // SBARDEF HUD when the WAD provides one (M9),
+                            // anchored into modern viewports (M11).
+                            val sbarDef = lastRegistries?.id24?.sbarDef
+                            if (sbarDef != null && simulator.id24Active) {
+                                if (vp == Viewport.RETRO) {
+                                    SbarRenderer.draw(hudFrame, simulator, gfx, sbarDef)
+                                } else {
+                                    val overlay = FrameBuffer()
+                                    SbarRenderer.draw(overlay, simulator, gfx, sbarDef)
+                                    OverlayScaler.anchorStatusBar(overlay, hudFrame)
+                                }
                             } else {
-                                val overlay = FrameBuffer()
-                                SbarRenderer.draw(overlay, simulator, gfx, sbarDef)
-                                OverlayScaler.anchorStatusBar(overlay, frame)
+                                Hud.drawStatusBarAnchored(hudFrame, simulator, gfx)
                             }
-                        } else {
-                            Hud.drawStatusBarAnchored(frame, simulator, gfx)
                         }
                         if (shell.phase == GamePhase.PAUSED) {
                             if (isDemo) {

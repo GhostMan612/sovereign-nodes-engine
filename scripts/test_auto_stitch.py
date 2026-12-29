@@ -865,6 +865,84 @@ class CensusAuditTest(unittest.TestCase):
 
 
 class ManifestEmitTest(unittest.TestCase):
+    def _tampered_check(self, mutate):
+        import hashlib
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "a")
+            self.assertEqual(az.main(
+                ["auto_stitch", "compile", "--out", out]), 0)
+            name, doc = mutate(out)
+            data = json.dumps(doc, sort_keys=True,
+                              separators=(",", ":")).encode()
+            with open(os.path.join(out, name), "wb") as fh:
+                fh.write(data)
+            index_path = os.path.join(out, "index.json")
+            with open(index_path) as fh:
+                index = json.load(fh)
+            index["files"][name] = hashlib.sha256(data).hexdigest()
+            with open(index_path, "w") as fh:
+                json.dump(index, fh)
+            return az.main(["auto_stitch", "check", "--out", out])
+
+    def _load(self, out, name):
+        with open(os.path.join(out, name)) as fh:
+            return json.load(fh)
+
+    def test_check_rejects_intra_operation_map_reorder(self):
+        # R50 leftover / R74: placement was recorded as a dict, so
+        # swapping two route_maps inside one operation (re-hashed)
+        # passed check -- probed identical for E1 (op-01) and E5
+        # (op-07) at d9c90cc. Route order is campaign order; the
+        # generic operation-order check must reject reorder of
+        # route_maps, branch_maps and maps[] in any operation.
+        for op_file in ("op-01.json", "op-07.json"):
+            def swap_route(out, op_file=op_file):
+                doc = self._load(out, op_file)
+                doc["route_maps"][0], doc["route_maps"][1] = \
+                    doc["route_maps"][1], doc["route_maps"][0]
+                return op_file, doc
+            self.assertEqual(self._tampered_check(swap_route), 1,
+                             op_file)
+
+            def reverse_route(out, op_file=op_file):
+                doc = self._load(out, op_file)
+                doc["route_maps"] = doc["route_maps"][::-1]
+                return op_file, doc
+            self.assertEqual(self._tampered_check(reverse_route), 1,
+                             op_file)
+
+            def swap_maps(out, op_file=op_file):
+                doc = self._load(out, op_file)
+                doc["maps"][0], doc["maps"][1] = \
+                    doc["maps"][1], doc["maps"][0]
+                return op_file, doc
+            self.assertEqual(self._tampered_check(swap_maps), 1,
+                             op_file)
+
+        # An operation with branch maps: swapping them also fails.
+        def swap_branches(out):
+            for name in sorted(os.listdir(out)):
+                if name.startswith("op-"):
+                    doc = self._load(out, name)
+                    if len(doc["branch_maps"]) >= 2:
+                        doc["branch_maps"][0], doc["branch_maps"][1] = \
+                            doc["branch_maps"][1], doc["branch_maps"][0]
+                        return name, doc
+            raise AssertionError("no op with 2+ branch maps")
+        self.assertEqual(self._tampered_check(swap_branches), 1)
+
+        # Cross-chapter swap inside one operation (op-02 spans
+        # E1/E2): relative per-chapter order is unchanged, so only
+        # the exact generic sequence catches it.
+        def cross_chapter(out):
+            doc = self._load(out, "op-02.json")
+            i = doc["route_maps"].index("E1:E1M8")
+            j = doc["route_maps"].index("E2:E2M1")
+            doc["route_maps"][i], doc["route_maps"][j] = \
+                doc["route_maps"][j], doc["route_maps"][i]
+            return "op-02.json", doc
+        self.assertEqual(self._tampered_check(cross_chapter), 1)
+
     def test_compile_check_roundtrip_deterministic(self):
         with tempfile.TemporaryDirectory() as td:
             out1, out2 = os.path.join(td, "a"), os.path.join(td, "b")

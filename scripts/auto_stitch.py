@@ -1453,6 +1453,63 @@ def _check_chapter_structure(out, index, chapter):
                        "fail closed" % want.id)
 
 
+def _check_operation_order(out, index):
+    """Operation map order is not manifest-editable (R50 leftover,
+    R74).
+
+    The per-chapter structure check records placement as a dict,
+    so reordering route_maps inside one operation (swap two maps,
+    re-hash) passed check for every chapter identically -- probed
+    E1 op-01 and E5 op-07 both PASS at d9c90cc. Route order is
+    campaign order: re-derive it from compile_all() and require
+    each operation doc's route_maps, branch_maps and maps[] id
+    sequence to match exactly, generically for all operations /
+    chapters (no per-chapter special case). Operation set must be
+    complete and unduplicated too.
+    """
+    maps, ops, op_of, _seams, _clusters = compile_all()
+    seen_ops = set()
+    for summary in index.get("operations", []):
+        op_id = summary.get("operation")
+        if op_id in seen_ops:
+            raise Fail("%s duplicated in index operations; "
+                       "fail closed" % op_id)
+        seen_ops.add(op_id)
+        if not (isinstance(op_id, str) and op_id.startswith("OP")
+                and op_id[2:].isdigit()):
+            raise Fail("operation id %r malformed; fail closed"
+                       % (op_id,))
+        oi = int(op_id[2:]) - 1
+        if not 0 <= oi < len(ops):
+            raise Fail("%s outside plan operations; fail closed"
+                       % op_id)
+        with open(os.path.join(out, summary.get("file", "")),
+                  encoding="utf-8") as fh:
+            doc = json.load(fh)
+        route = ops[oi]
+        branches = [m["id"] for m in maps.values()
+                    if m["index"] is None and op_of[m["id"]] == oi]
+        for field, want in (("route_maps", route),
+                            ("branch_maps", branches)):
+            if doc.get(field) != want:
+                raise Fail("%s %s=%r, want %r; intra-operation "
+                           "map order is plan data, fail closed"
+                           % (op_id, field, doc.get(field), want))
+        map_ids = [m.get("id") for m in doc.get("maps", [])]
+        if map_ids != route + branches:
+            raise Fail("%s maps order=%r, want %r; intra-"
+                       "operation map order is plan data, "
+                       "fail closed"
+                       % (op_id, map_ids, route + branches))
+        if doc.get("operation") != op_id:
+            raise Fail("%s doc operation=%r; fail closed"
+                       % (op_id, doc.get("operation")))
+    want_ops = {"OP%02d" % (oi + 1) for oi in range(len(ops))}
+    if seen_ops != want_ops:
+        raise Fail("index operations %s != plan %s; fail closed"
+                   % (sorted(seen_ops), sorted(want_ops)))
+
+
 def cmd_check(args):
     out = None
     it = iter(args)
@@ -1469,6 +1526,9 @@ def cmd_check(args):
         with open(os.path.join(out, name), "rb") as fh:
             if hashlib.sha256(fh.read()).hexdigest() != digest:
                 raise Fail("%s hash mismatch" % name)
+    # R74: intra-operation route/branch/maps order, generic over
+    # all operations/chapters (E1 and E5 probed identical).
+    _check_operation_order(out, index)
     # R46 lane E1-E3: 9 maps each (E1M1..E1M9 etc.),
     # spanning OP01-OP04 with the proven Op1-Op3 roster.
     # Verified secret legs only where plan data lists

@@ -47,15 +47,17 @@ object ViewWeapon {
 
     fun prefixFor(weapon: String): String? = PREFIX[weapon]
 
-    /** Muzzle-flash lump candidates, first present wins. The
-     *  documented shape is <3-letter stem>FA0 (PISFA0, SHTFA0, ...);
-     *  the super shotgun's flash naming is not verified in-tree, so
-     *  both shapes are tried and absence fails closed to no flash.
-     *  Fist/chainsaw have no flash lump; their candidates simply
-     *  resolve to nothing. */
+    /** Muzzle-flash lump per weapon. The documented shape is
+     *  <3-letter stem>FA0 (PISFA0, SHTFA0, ...). The super
+     *  shotgun's stem is NOT SHT — that is the shotgun's flash, and
+     *  falling back to it would draw the wrong weapon's flash; its
+     *  only candidate is SHT2FA0, and absence fails closed to no
+     *  flash. Fist/chainsaw have no flash lump; their candidates
+     *  simply resolve to nothing. */
     fun flashCandidates(weapon: String): List<String> {
         val prefix = PREFIX[weapon] ?: return emptyList()
-        return listOf(prefix + "FA0", prefix.take(3) + "FA0").distinct()
+        return if (weapon == "super-shotgun") listOf(prefix + "FA0")
+        else listOf(prefix.take(3) + "FA0")
     }
 
     /** Top-left in 320x200 space for [surface] with [raiseTics]
@@ -63,6 +65,20 @@ object ViewWeapon {
     fun origin320(surface: Surface, raiseTics: Int): Pair<Int, Int> =
         (-surface.leftOffset) to
             (-surface.topOffset + raiseTics.coerceAtLeast(0) * RAISE_PIXELS_PER_TIC)
+
+    /**
+     * Host composition: view weapon over the 3D view, HUD over the
+     * weapon. The single draw-order call site both host phases
+     * (attract, playing) route through, so the order is pinned by
+     * test rather than by two hand-ordered call pairs.
+     */
+    fun drawUnderHud(
+        fb: FrameBuffer, sim: Simulator, graphics: Graphics?,
+        drawHud: (FrameBuffer) -> Unit,
+    ) {
+        draw(fb, sim, graphics)
+        drawHud(fb)
+    }
 
     /** Host entry: draw the simulator's current weapon. */
     fun draw(fb: FrameBuffer, sim: Simulator, graphics: Graphics?) {

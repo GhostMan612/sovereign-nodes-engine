@@ -1,8 +1,15 @@
 package dev.sovereign.nodesengine.game
 
+import dev.sovereign.nodesengine.core.AmmoType
+import dev.sovereign.nodesengine.core.EngineRegistries
+import dev.sovereign.nodesengine.core.WeaponDefinition
+import dev.sovereign.nodesengine.core.WeaponId
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.SyntheticMapWad
+import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.Graphics
+import dev.sovereign.nodesengine.wad.MapLoader
+import dev.sovereign.nodesengine.wad.MapResult
 import dev.sovereign.nodesengine.wad.SyntheticWad
 import dev.sovereign.nodesengine.wad.WadParser
 import dev.sovereign.nodesengine.wad.WadResult
@@ -97,6 +104,81 @@ class ViewWeaponTest {
         assertEquals("PUNG", ViewWeapon.prefixFor("fist"))
         assertEquals("SHT2", ViewWeapon.prefixFor("super-shotgun"))
         assertEquals(null, ViewWeapon.prefixFor("calamity-blade"))
+    }
+
+    @Test
+    fun `super shotgun never falls back to the shotgun flash patch`() {
+        // R74 low: SHTFA0 is the shotgun's flash. With only that
+        // lump present, a firing super shotgun draws no flash
+        // rather than the wrong weapon's.
+        fun superGraphics(withSuperFlash: Boolean): Graphics {
+            val lumps = mutableListOf(
+                "SHT2A0" to SyntheticMapWad.picture(58, 62, -126, -106) { _, _ -> 80 },
+                "SHTFA0" to SyntheticMapWad.picture(20, 10, -150, -90) { _, _ -> 79 },
+            )
+            if (withSuperFlash) {
+                lumps += "SHT2FA0" to
+                    SyntheticMapWad.picture(20, 10, -150, -90) { _, _ -> 81 }
+            }
+            val wad = (WadParser.parse(SyntheticWad.build(lumps = lumps))
+                as WadResult.Ok).wad
+            return Graphics(wad)
+        }
+        assertEquals(listOf("SHT2FA0"), ViewWeapon.flashCandidates("super-shotgun"))
+        assertEquals(listOf("SHTFA0"), ViewWeapon.flashCandidates("shotgun"))
+        assertEquals(listOf("PISFA0"), ViewWeapon.flashCandidates("pistol"))
+        val noFlash = FrameBuffer()
+        ViewWeapon.draw(noFlash, superGraphics(false), "super-shotgun",
+            muzzleFlashTics = 2)
+        assertEquals(80, noFlash[140, 150], "super base sprite drawn")
+        assertTrue(noFlash.pixels.none { it.toInt() == 79 },
+            "shotgun flash patch must not stand in for the super")
+        val withFlash = FrameBuffer()
+        ViewWeapon.draw(withFlash, superGraphics(true), "super-shotgun",
+            muzzleFlashTics = 2)
+        assertEquals(81, withFlash[150, 90], "super flash patch drawn")
+    }
+
+    private fun sim(): Simulator {
+        val r = EngineRegistries()
+        r.weapons.register(WeaponDefinition(WeaponId("fist"), "Fist", 1, damageMax = 20, meleeRange = 64))
+        r.weapons.register(WeaponDefinition(WeaponId("pistol"), "Pistol", 2, AmmoType.BULLETS, 1, 1, 15, 0, 14))
+        val wad = (WadParser.parse(
+            SyntheticMapWad.threeRoom(midCeil = 128, dividerSpecial = 0),
+        ) as WadResult.Ok).wad
+        val map = (MapLoader.load(wad, "E1M1") as MapResult.Ok).map
+        return Simulator(map, r, 42, skill = 3)
+    }
+
+    @Test
+    fun `host composition draws weapon before HUD`() {
+        // R74 reviewer medium: pin the EngineHost draw order at the
+        // shared composition call site. The HUD lambda must observe
+        // the weapon already drawn, and HUD paint wins where the
+        // two overlap (reversed order would repaint 77 over 99).
+        val fb = FrameBuffer()
+        var weaponSeenByHud = -1
+        ViewWeapon.drawUnderHud(fb, sim(), graphics()) { frame ->
+            weaponSeenByHud = frame[140, 150]
+            frame[140, 150] = 99
+        }
+        assertEquals(77, weaponSeenByHud, "weapon drawn before HUD runs")
+        assertEquals(99, fb[140, 150], "HUD paint is on top")
+    }
+
+    @Test
+    fun `host composition with real status bar keeps weapon above bar`() {
+        val s = sim()
+        val fb = FrameBuffer()
+        ViewWeapon.drawUnderHud(fb, s, graphics()) { frame ->
+            Hud.drawStatusBarAnchored(frame, s, graphics())
+        }
+        assertEquals(77, fb[140, 150], "pistol visible above the bar")
+        val hudOnly = FrameBuffer()
+        Hud.drawStatusBarAnchored(hudOnly, s, graphics())
+        assertTrue((168 until 200).all { y ->
+            (0 until 320).all { x -> fb[x, y] == hudOnly[x, y] }
+        }, "status-bar strip identical to HUD-only draw")
     }
 
     @Test

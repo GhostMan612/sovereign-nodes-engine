@@ -39,32 +39,10 @@ object WeaponCycle {
     fun slotOf(weapon: String): Int =
         SLOT_WEAPONS.entries.firstOrNull { weapon in it.value }?.key ?: 0
 
-    /** Slots holding at least one owned weapon, ascending. */
-    fun ownedSlots(ownedWeapons: Set<String>): List<Int> =
-        SLOT_WEAPONS.entries
-            .filter { (_, weapons) -> weapons.any { it in ownedWeapons } }
-            .map { it.key }
-            .sorted()
-
-    /**
-     * Next owned slot after [currentSlot], wrapping to the first
-     * owned slot. Returns [currentSlot] when nothing is owned (the
-     * caller then requests no switch). A current slot that is not
-     * owned (0 = none yet) advances to the next owned slot above it.
-     * When the only owned slot is the current one this returns it
-     * again — a same-slot request, which the simulator reads as a
-     * press edge and toggles fist/chainsaw or shotgun/super.
-     */
-    fun nextSlot(ownedSlots: Collection<Int>, currentSlot: Int): Int {
-        val owned = ownedSlots.distinct().sorted()
-        if (owned.isEmpty()) return currentSlot
-        return owned.firstOrNull { it > currentSlot } ?: owned.first()
-    }
-
     /**
      * Next owned WEAPON after [currentWeapon] in cycle order,
-     * wrapping; null when nothing owned is in the table. Unlike
-     * [nextSlot] this stops on both members of a same-slot pair, so
+     * wrapping; null when nothing owned is in the table. This stops
+     * on both members of a same-slot pair, so
      * repeated chip taps walk fist -> chainsaw -> pistol -> shotgun
      * -> super-shotgun -> ... and the host requests [slotOf] the
      * result (a same-slot request toggles within the slot in the
@@ -77,5 +55,54 @@ object WeaponCycle {
         val index = owned.indexOf(currentWeapon)
         if (index < 0) return owned.first()
         return owned[(index + 1) % owned.size]
+    }
+}
+
+/**
+ * Touch WEAPON chip state (host wiring, extracted from EngineHost
+ * so the call site is JVM-testable). Threading: the sim/render
+ * thread [publish]es an immutable snapshot (owned set copied there,
+ * where the simulator's live mutable set is safe to iterate); the
+ * UI thread only ever reads that snapshot in [requestSlot], so a
+ * pickup mutating ownedWeapons mid-tap can never throw or tear.
+ * Rapid taps inside one tic keep advancing from the pending target
+ * (the sim has not applied it yet); once a newer tic is published
+ * the simulator's current weapon is the truth again, so keyboard /
+ * gamepad switches are never fought. 0 = no snapshot / nothing
+ * owned, request no switch.
+ */
+class WeaponChip {
+    private data class Snapshot(
+        val owned: Set<String>, val current: String, val tic: Int,
+    )
+
+    @Volatile private var snapshot: Snapshot? = null
+    private var pending: String? = null
+    private var pendingTic: Int = -1
+
+    /** Sim/render thread: publish the latest weapon state. */
+    fun publish(ownedWeapons: Collection<String>, currentWeapon: String, tic: Int) {
+        snapshot = Snapshot(ownedWeapons.toSet(), currentWeapon, tic)
+    }
+
+    /** No live sim (title / pack install): taps request nothing. */
+    fun clear() {
+        snapshot = null
+    }
+
+    /** UI thread: slot to request next, 0 for no switch. */
+    @Synchronized
+    fun requestSlot(): Int {
+        val snap = snapshot ?: return 0
+        val pendingWeapon = pending
+        val effectiveCurrent =
+            if (pendingWeapon != null && snap.tic == pendingTic &&
+                pendingWeapon in snap.owned
+            ) pendingWeapon else snap.current
+        val next = WeaponCycle.nextWeapon(snap.owned, effectiveCurrent)
+            ?: return 0
+        pending = next
+        pendingTic = snap.tic
+        return WeaponCycle.slotOf(next)
     }
 }
