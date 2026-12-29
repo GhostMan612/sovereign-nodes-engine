@@ -572,6 +572,15 @@ class Simulator(
             if (sovereignActive && thing.type in 3101..3109) sovereignStatePresent = true
             if (thing.flags and 0x10 != 0) continue // not in single player
             val skillBit = when (skill) { 1, 2 -> 0x01; 3 -> 0x02; else -> 0x04 }
+            // Authored-intent deviation (Glenn, 28 Dec 2026): a thing
+            // with no skill bits (flags and 0x07 == 0) is placed on
+            // every skill, not filtered out strict-style. Census:
+            // DOOM.WAD 75 such things/19 maps (E3M8 rockets, E4M3
+            // plasma, E4M8 cacodemon), Freedoom zero, so D5 corpus
+            // is unaffected; commercial DEMO2/DEMO3 differ from
+            // strict behavior by this decision. Pinned by
+            // SimulatorTest skill-flag tests; do not "fix" to strict
+            // without a new Glenn decision. See R72 STATUS.
             if (!(thing.flags and skillBit != 0 || thing.flags and 0x07 == 0)) continue
             val def = registries.things[ThingId(thingType)]
             val radius = def?.radius ?: solidRadius(thingType)

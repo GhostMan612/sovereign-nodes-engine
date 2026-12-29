@@ -48,10 +48,10 @@ class SimulatorTest {
         return r
     }
 
-    private fun sim(wadBytes: ByteArray, seed: Int = 42): Simulator {
+    private fun sim(wadBytes: ByteArray, seed: Int = 42, skill: Int = 4): Simulator {
         val wad = (WadParser.parse(wadBytes) as WadResult.Ok).wad
         val map = (MapLoader.load(wad, "E1M1") as MapResult.Ok).map
-        return Simulator(map, registries(), seed)
+        return Simulator(map, registries(), seed, skill = skill)
     }
 
     private fun run(sim: Simulator, tics: Int, cmd: TicCmd) = repeat(tics) { sim.tick(cmd) }
@@ -303,6 +303,100 @@ class SimulatorTest {
         run(s, 100, TicCmd(forward = 50))
         assertTrue(s.xUnits < 64.0, "walked through barrel: ${s.xUnits}")
         assertTrue(s.xUnits > 30.0)
+    }
+
+    // Skill-flag placement pins (Glenn, 28 Dec 2026): a thing with
+    // no skill bits (flags and 0x07 == 0) is authored intent for
+    // all skills and is placed on every skill. Deliberate
+    // deviation from strict skill-bit-only filtering -- do not
+    // "fix" Simulator's placement filter to strict behavior.
+    // Probe is barrel 2035: unregistered in this harness, placed
+    // solid r10 via the DECORATION_RADII fallback, so the flag
+    // filter is tested in isolation (no monster RNG, no pickup).
+    private fun barrelSim(flags: Int, skill: Int): Simulator = sim(
+        SyntheticMapWad.threeRoom(
+            midCeil = 128, dividerSpecial = 0,
+            extraThings = listOf(intArrayOf(64, 0, 0, 2035, flags)),
+        ),
+        skill = skill,
+    )
+
+    @Test
+    fun `thing with no skill bits is placed on every skill`() {
+        for (skill in listOf(1, 2, 3, 4, 5)) {
+            val s = barrelSim(flags = 0, skill = skill)
+            val barrel = s.things.singleOrNull { it.type == 2035 }
+            assertTrue(barrel != null,
+                "skill $skill: no-skill-bit barrel not placed")
+            assertEquals(1, s.things.size, "skill $skill")
+            assertTrue(barrel!!.solid, "skill $skill: barrel not solid")
+            assertEquals(10, barrel.radius, "skill $skill")
+            assertEquals(0, barrel.flags, "skill $skill")
+        }
+        // Non-skill bits alone still count as no skill bits: the
+        // mask is 0x07, not flags == 0 (0x08 = ambush).
+        val ambush = barrelSim(flags = 0x08, skill = 3)
+        assertEquals(listOf(2035), ambush.things.map { it.type },
+            "ambush-only barrel not placed on skill 3")
+    }
+
+    @Test
+    fun `skill-bit mismatch is not placed, matching bit is`() {
+        // skillBit map: skills 1-2 -> 0x01, skill 3 -> 0x02,
+        // skills 4-5 -> 0x04.
+        for ((flags, skill) in listOf(
+            0x01 to 3, 0x01 to 5,
+            0x02 to 1, 0x02 to 5,
+            0x04 to 1, 0x04 to 3,
+        )) {
+            val s = barrelSim(flags, skill)
+            assertEquals(0, s.things.size,
+                "flags $flags placed on mismatched skill $skill")
+        }
+        for ((flags, skill) in listOf(
+            0x01 to 1, 0x01 to 2, 0x02 to 3,
+            0x04 to 4, 0x04 to 5, 0x07 to 1, 0x07 to 3, 0x07 to 5,
+        )) {
+            val s = barrelSim(flags, skill)
+            assertEquals(listOf(2035), s.things.map { it.type },
+                "flags $flags not placed on matching skill $skill")
+        }
+    }
+
+    @Test
+    fun `not-in-single-player thing is excluded even with no skill bits`() {
+        for (skill in listOf(1, 3, 5)) {
+            val s = barrelSim(flags = 0x10, skill = skill)
+            assertEquals(0, s.things.size,
+                "skill $skill: 0x10 barrel placed despite no skill bits")
+        }
+        val s = barrelSim(flags = 0x10 or 0x07, skill = 3)
+        assertEquals(0, s.things.size, "0x10|0x07 barrel placed on skill 3")
+    }
+
+    @Test
+    fun `player coop and deathmatch starts are never placed things`() {
+        for (startFlags in listOf(7, 0)) {
+            val s = sim(
+                SyntheticMapWad.threeRoom(
+                    midCeil = 128, dividerSpecial = 0,
+                    extraThings = listOf(
+                        intArrayOf(64, 0, 0, 1, startFlags),
+                        intArrayOf(64, 32, 0, 2, startFlags),
+                        intArrayOf(64, -32, 0, 3, startFlags),
+                        intArrayOf(96, 32, 0, 4, startFlags),
+                        intArrayOf(96, -32, 0, 11, startFlags),
+                        intArrayOf(32, 64, 0, 2035, 0),
+                    ),
+                ),
+                skill = 3,
+            )
+            assertEquals(listOf(2035), s.things.map { it.type },
+                "startFlags $startFlags: starts leaked into things")
+            assertEquals(0.0, s.xUnits, 0.001, "startFlags $startFlags")
+            assertEquals(0.0, s.yUnits, 0.001, "startFlags $startFlags")
+            assertTrue(s.voodooDolls.isEmpty(), "startFlags $startFlags")
+        }
     }
 
     @Test
