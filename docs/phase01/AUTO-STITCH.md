@@ -153,6 +153,11 @@ transcription of any external Ops document.
   structural + the same final-4 mainline RED/host.
   GREEN stays 0 measured, airlock NOT GRAFTED.
   Detail: `swarm-r71-2026-12-28/STATUS-ROUND71-2026-12-28.md`.
+  This is the pre-R79 baseline: the R79 reviewed-choice
+  conversion (adjacent-reach bullet below) moves the
+  final-4 to YELLOW-AIRLOCK, expected GREEN 0 /
+  YELLOW-AIRLOCK 120 / RED 108, denials 787, pending
+  producer-overlay merge + re-census verification.
   **Dynamic-sector reachability: spec only, not
   implemented, no boolean accepted (R39 bound).** The
   final-4 unit min-of-max measured < 56 on all four
@@ -227,17 +232,46 @@ transcription of any external Ops document.
   depth + radius 16 <= 48, entry path discharged).
   Conversion is YELLOW-AIRLOCK at best,
   `G-FRONT-HEADROOM` retained, GREEN true-graft-only.
-  Expected once the outside-git producer emits units
-  with a discharged entry path: **GREEN 0 /
-  YELLOW-AIRLOCK 120 / RED 108** (all structural),
-  denials -8. Entry path is NOT yet discharged:
+  **R79 reviewed-choice conversion (29 Dec 2026):**
   sector-graph BFS over openings/doors/teleports does
   not reach the neighbour on 3 of 4 without modelling
   keys/switch sequencing/lifts, and authored
-  completability is never assumed -- a formal path
-  proof or Glenn's explicit reviewed-choice substitute
-  (also his call on dropping the host shortcut) is
-  owed before the real census converts. R78 audit
+  completability is never assumed, so the entry path
+  is discharged by reviewed choice instead: Glenn
+  said "You decide" 29 Dec 2026 and the Phoenix call
+  is recorded verbatim as
+  `FINAL4_REVIEWED_CHOICE_EVIDENCE` in
+  `auto_stitch.py` ("Glenn 'You decide' 29 Dec 2026
+  (chat); Phoenix reviewed-choice: final-4 entry path
+  accepted, RED->YELLOW-AIRLOCK (host shortcut
+  dropped); adjacent-reach proof
+  red112-2026-12-28/REPORT.md"). The outside-git
+  producer overlay emits `reviewed-choice` units
+  carrying that exact evidence string on the final-4
+  low alcove units (front/neighbour/depth/opening
+  32/120/16/32, 32/72/8/32, 16/64/12/32, and MAP26
+  unified-all standable 128 + 54/70/8/56), converting
+  them RED -> YELLOW-AIRLOCK and dropping the
+  host-driven shortcut for those seams. Expected
+  re-census against the R71 baseline (GREEN 0 /
+  YELLOW-AIRLOCK 116 / RED 112, denials 791):
+  **GREEN 0 / YELLOW-AIRLOCK 120 / RED 108** (all
+  structural), denials **787** (-4: only
+  `A-AIRLOCK-HEADROOM` drops per seam;
+  `G-FRONT-HEADROOM` is retained in the
+  YELLOW-AIRLOCK `denials[]` -- the red112 report's
+  -8 double-counted the retained G- denial, verified
+  on the synthetic final-4 shapes in
+  `test_final4_reviewed_choice_conversion_r79`).
+  Full real-pack re-census is UNVERIFIED at R79: the
+  R71 producer/census JSON was not persisted in the
+  workspace, so the overlay + expected census are
+  recorded here and the conversion gate is pinned by
+  tests; merging the overlay into a regenerated
+  producer census and re-running compile + check is
+  the remaining verification step. Without the
+  evidence string (missing/blank/whitespace) the same
+  units stay RED/host. R78 audit
   trail: a `reviewed-choice` unit must carry
   `entry_path_evidence`, a non-empty string recording
   the Glenn decision reference (board comment / chat /
@@ -259,9 +293,15 @@ transcription of any external Ops document.
   `trigger_count`, perimeter under 3, unified-all without
   the choice) fail closed however re-hashed. RED stays
   exempt: an inconsistent census legitimately compiles
-  RED/host because the audit denied it. Until then
-  the final-4 stay RED/host in the census; synthetic
-  alcove shapes airlock in `SeamAirlockCeilingTest`.
+  RED/host because the audit denied it. R79 pins the
+  converted MAP26 shape end-to-end: untampered
+  compile + check rc0, coordinated drop
+  (unit + `trigger_assemblies: 1`) and
+  stripped/blanked `entry_path_evidence` in a
+  re-hashed manifest both fail check rc1
+  (`test_check_rejects_final4_reviewed_choice_tamper`);
+  synthetic alcove shapes also airlock in
+  `SeamAirlockCeilingTest`.
 - **Structural RED is terminal by design** — master
   42 + secret 24 + boss-exit 11 + bridge 10 (+ chapter
   / boundary overlap) = 108 structural: branch/secret

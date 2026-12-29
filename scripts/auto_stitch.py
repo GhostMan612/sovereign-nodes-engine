@@ -142,12 +142,26 @@ SeamCorridor.planSeam gates):
   min(front_headroom) must equal the unit min-of-max
   fact. Conversion is YELLOW-AIRLOCK at best:
   G-FRONT-HEADROOM is retained, GREEN stays
-  true-graft-only. Expected on the final-4 once the
-  producer emits units with a discharged entry path:
-  GREEN 0 / YELLOW-AIRLOCK 120 / RED 108 (all
-  structural); until entry path is discharged or a
-  reviewed choice is recorded, they stay RED/host --
-  authored completability is never assumed.
+  true-graft-only. R79 reviewed-choice conversion:
+  Glenn said "You decide" 29 Dec 2026; Phoenix call
+  recorded as FINAL4_REVIEWED_CHOICE_EVIDENCE below --
+  the outside-git producer emits reviewed-choice units
+  carrying that exact evidence string on the final-4
+  (DOOM2 MAP22>MAP23, TNT MAP04>MAP05, MAP20>MAP21,
+  MAP26>MAP27), converting them RED -> YELLOW-AIRLOCK
+  and dropping the host-driven shortcut for those
+  seams. Expected re-census against the R71 baseline
+  (GREEN 0 / YELLOW-AIRLOCK 116 / RED 112, denials
+  791): GREEN 0 / YELLOW-AIRLOCK 120 / RED 108 (all
+  structural), denials 787 (-4: only A-AIRLOCK-
+  HEADROOM drops per seam; G-FRONT-HEADROOM is
+  retained in the YELLOW-AIRLOCK denials[] as the
+  graft denial, verified on the synthetic final-4
+  shapes -- the red112 report's -8 double-counted
+  the retained G- denial).
+  Without the evidence string the same units stay
+  RED/host -- authored completability is never
+  assumed, and a bare reviewed-choice never converts.
   Sector-special-11 triggers (R36 schema /6, mirroring R35):
   geometry.sector_exit_triggers (required) counts authored
   damaging-exit sectors (special 11) in the source map. Any
@@ -338,6 +352,22 @@ ADJACENT_ENTRY_PATHS = {"sector-graph", "reviewed-choice",
 # R78: optional audit-trail field on a unit; required
 # (non-empty string) when entry_path is "reviewed-choice".
 ADJACENT_UNIT_OPTIONAL_FIELDS = {"entry_path_evidence"}
+# R79: the recorded reviewed-choice decision for the
+# final-4. The outside-git producer emits this exact
+# string as entry_path_evidence on each low alcove unit
+# of these seams; conversion is YELLOW-AIRLOCK at best
+# and fail-closed without it (see module docstring).
+FINAL4_REVIEWED_CHOICE_SEAMS = (
+    ("DOOM2:MAP22", "DOOM2:MAP23"),
+    ("TNT:MAP04", "TNT:MAP05"),
+    ("TNT:MAP20", "TNT:MAP21"),
+    ("TNT:MAP26", "TNT:MAP27"),
+)
+FINAL4_REVIEWED_CHOICE_EVIDENCE = (
+    "Glenn 'You decide' 29 Dec 2026 (chat); Phoenix "
+    "reviewed-choice: final-4 entry path accepted, "
+    "RED->YELLOW-AIRLOCK (host shortcut dropped); "
+    "adjacent-reach proof red112-2026-12-28/REPORT.md")
 PLAYER_RADIUS = 16
 HOST_PROXIMITY = 48       # SeamHost trigger proximity
 USE_RANGE = 64            # Simulator.USE_RANGE

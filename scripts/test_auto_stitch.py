@@ -726,6 +726,122 @@ class CensusAuditTest(unittest.TestCase):
             trigger_assembly_segments=2)
         self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
 
+    def test_final4_reviewed_choice_conversion_r79(self):
+        # R79: Glenn "You decide" 29 Dec 2026; Phoenix
+        # reviewed-choice converts the final-4 RED ->
+        # YELLOW-AIRLOCK (never GREEN) only with the exact
+        # recorded evidence string on each low alcove unit.
+        # Aggregate unit facts are the red112 measurements
+        # (front/neighbour/depth/opening); the remaining
+        # geometry fields are synthetic good_geometry
+        # defaults, so this pins the conversion gate, not
+        # a real-pack re-census. Expected against the R71
+        # baseline GREEN0/YA116/RED112 denials791:
+        # GREEN0/YA120/RED108 (all structural), denials
+        # 787 (only A-AIRLOCK-HEADROOM drops per seam;
+        # G-FRONT-HEADROOM is retained in denials[]).
+        self.assertEqual(
+            az.FINAL4_REVIEWED_CHOICE_EVIDENCE,
+            "Glenn 'You decide' 29 Dec 2026 (chat); Phoenix "
+            "reviewed-choice: final-4 entry path accepted, "
+            "RED->YELLOW-AIRLOCK (host shortcut dropped); "
+            "adjacent-reach proof "
+            "red112-2026-12-28/REPORT.md")
+        self.assertEqual(
+            az.FINAL4_REVIEWED_CHOICE_SEAMS,
+            (("DOOM2:MAP22", "DOOM2:MAP23"),
+             ("TNT:MAP04", "TNT:MAP05"),
+             ("TNT:MAP20", "TNT:MAP21"),
+             ("TNT:MAP26", "TNT:MAP27")))
+        evidence = az.FINAL4_REVIEWED_CHOICE_EVIDENCE
+
+        def alcove(front, neighbour, depth, opening):
+            return {"trigger_kind": "switch",
+                    "front_headroom": front,
+                    "alcove_static": True,
+                    "neighbour_headroom": neighbour,
+                    "neighbour_secret": False,
+                    "opening_impassable": False,
+                    "opening_width": opening,
+                    "alcove_depth": depth,
+                    "entry_path": "reviewed-choice",
+                    "entry_path_evidence": evidence}
+
+        shapes = {
+            ("DOOM2:MAP22", "DOOM2:MAP23"):
+                [alcove(32, 120, 16, 32)],
+            ("TNT:MAP04", "TNT:MAP05"):
+                [alcove(32, 72, 8, 32)],
+            ("TNT:MAP20", "TNT:MAP21"):
+                [alcove(16, 64, 12, 32)],
+            # Unified-all: standable W1 unit (front 128,
+            # passes by standability alone) + low S1 alcove.
+            ("TNT:MAP26", "TNT:MAP27"): [
+                {"trigger_kind": "walk-over",
+                 "front_headroom": 128, "alcove_static": True,
+                 "neighbour_headroom": 112,
+                 "neighbour_secret": False,
+                 "opening_impassable": False,
+                 "opening_width": 160, "alcove_depth": 0,
+                 "entry_path": "unproven"},
+                alcove(54, 70, 8, 56)],
+        }
+
+        def compile_shape(src, dst, units):
+            front = min(u["front_headroom"] for u in units)
+            geom = good_geometry(
+                trigger_east_edge_vertical_one_sided=False,
+                airlock_proven=True,
+                trigger_count=len(units),
+                trigger_assemblies=len(units),
+                airlock_front_min_headroom=front,
+                airlock_trigger_min_unit_max_headroom=front,
+                airlock_adjacent_reach_units=units)
+            if len(units) > 1:
+                geom.update(
+                    trigger_assembly_choice=True,
+                    trigger_assembly_grouping="unified-all",
+                    trigger_assembly_segments=len(units))
+            _m, _o, _oo, seams, _c = self.compile_with(
+                {"seams": [{"src": src, "dst": dst,
+                            "seam_score": 89,
+                            "geometry": geom}]})
+            return seam_between(seams, src, dst)
+
+        import copy
+        for (src, dst), units in shapes.items():
+            seam = compile_shape(src, dst, copy.deepcopy(units))
+            self.assertEqual(seam.bucket, "YELLOW-AIRLOCK",
+                             (src, dst))
+            self.assertEqual(seam.fallback_mode, "airlock")
+            self.assertTrue(seam.airlock_adjacent_reach_proven)
+            rules = [d["rule"] for d in seam.denials]
+            # YA at best: graft denial retained, airlock
+            # headroom denial gone, never GREEN.
+            self.assertIn("G-FRONT-HEADROOM", rules, (src, dst))
+            self.assertNotIn("A-AIRLOCK-HEADROOM", rules,
+                             (src, dst))
+            # Missing / blank / whitespace-only evidence on
+            # the low unit fails closed RED/host.
+            for bad in (None, "", "   "):
+                tampered = copy.deepcopy(units)
+                for u in tampered:
+                    if u["entry_path"] == "reviewed-choice":
+                        if bad is None:
+                            del u["entry_path_evidence"]
+                        else:
+                            u["entry_path_evidence"] = bad
+                seam = compile_shape(src, dst, tampered)
+                self.assertEqual(seam.bucket, "RED",
+                                 (src, dst, bad))
+                self.assertEqual(seam.fallback_mode, "host")
+                self.assertFalse(
+                    seam.airlock_adjacent_reach_proven)
+                self.assertIn(
+                    "A-AIRLOCK-HEADROOM",
+                    [d["rule"] for d in seam.denials],
+                    (src, dst, bad))
+
     def test_red_decomposition_partitions_structural_mainline(self):
         # R37/R49: default census RED is exactly the 108
         # structural seams (113 pre-R49; 5 skip seams are
@@ -1136,6 +1252,98 @@ class ManifestEmitTest(unittest.TestCase):
                 trigger_assemblies=1,
                 airlock_adjacent_reach_units=[dict(unit)])),
             ("RED", 0))
+
+    def test_check_rejects_final4_reviewed_choice_tamper(self):
+        # R79: the converted TNT MAP26>MAP27 shape
+        # (unified-all, standable W1 + reviewed-choice S1
+        # alcove with recorded evidence) compiles
+        # YELLOW-AIRLOCK and checks rc0; coordinated
+        # tamper of the re-hashed manifest -- drop the
+        # alcove unit AND set trigger_assemblies=1, or
+        # strip/blank the entry_path_evidence -- fails
+        # check rc1. Conversion only with evidence.
+        import hashlib
+        evidence = az.FINAL4_REVIEWED_CHOICE_EVIDENCE
+        units = [
+            {"trigger_kind": "walk-over", "front_headroom": 128,
+             "alcove_static": True, "neighbour_headroom": 112,
+             "neighbour_secret": False,
+             "opening_impassable": False, "opening_width": 160,
+             "alcove_depth": 0, "entry_path": "unproven"},
+            {"trigger_kind": "switch", "front_headroom": 54,
+             "alcove_static": True, "neighbour_headroom": 70,
+             "neighbour_secret": False,
+             "opening_impassable": False, "opening_width": 56,
+             "alcove_depth": 8, "entry_path": "reviewed-choice",
+             "entry_path_evidence": evidence}]
+        geom = good_geometry(
+            trigger_count=2, trigger_assemblies=2,
+            trigger_assembly_choice=True,
+            trigger_assembly_grouping="unified-all",
+            trigger_assembly_segments=2,
+            trigger_east_edge_vertical_one_sided=False,
+            airlock_proven=True,
+            airlock_front_min_headroom=54,
+            airlock_trigger_min_unit_max_headroom=54,
+            airlock_adjacent_reach_units=units)
+        census = {"seams": [{"src": "TNT:MAP26",
+                             "dst": "TNT:MAP27",
+                             "seam_score": 89, "geometry": geom}]}
+
+        def compile_and_check(mutate=None):
+            with tempfile.TemporaryDirectory() as td:
+                out = os.path.join(td, "a")
+                self.assertEqual(az.main(
+                    ["auto_stitch", "compile", "--census",
+                     census_file(self, census), "--out", out]), 0)
+                name = doc = seam = None
+                for fname in sorted(os.listdir(out)):
+                    if not fname.startswith("op-"):
+                        continue
+                    cand = self._load(out, fname)
+                    hit = [x for x in cand["seams"]
+                           if x["id"] ==
+                           "SEAM:TNT:MAP26>TNT:MAP27"]
+                    if hit:
+                        name, doc, seam = fname, cand, hit[0]
+                        break
+                self.assertIsNotNone(seam)
+                self.assertEqual(seam["bucket"],
+                                 "YELLOW-AIRLOCK")
+                if mutate is not None:
+                    mutate(seam)
+                    data = json.dumps(
+                        doc, sort_keys=True,
+                        separators=(",", ":")).encode()
+                    with open(os.path.join(out, name),
+                              "wb") as fh:
+                        fh.write(data)
+                    index_path = os.path.join(out, "index.json")
+                    with open(index_path) as fh:
+                        index = json.load(fh)
+                    index["files"][name] = \
+                        hashlib.sha256(data).hexdigest()
+                    with open(index_path, "w") as fh:
+                        json.dump(index, fh)
+                return az.main(["auto_stitch", "check",
+                                "--out", out])
+
+        self.assertEqual(compile_and_check(), 0)
+
+        def coordinated_drop(seam):
+            seam["airlock_adjacent_reach_units"].pop()
+            seam["trigger_assemblies"] = 1
+        self.assertEqual(compile_and_check(coordinated_drop), 1)
+
+        def strip_evidence(seam):
+            del seam["airlock_adjacent_reach_units"][1][
+                "entry_path_evidence"]
+        self.assertEqual(compile_and_check(strip_evidence), 1)
+
+        def blank_evidence(seam):
+            seam["airlock_adjacent_reach_units"][1][
+                "entry_path_evidence"] = "   "
+        self.assertEqual(compile_and_check(blank_evidence), 1)
 
     def test_check_rejects_intra_operation_map_reorder(self):
         # R50 leftover / R74: placement was recorded as a dict, so
