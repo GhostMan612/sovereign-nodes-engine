@@ -69,8 +69,9 @@ object WadParser {
     /** Merge IWAD + PWADs in load order; later lumps override earlier by name. */
     fun merge(files: List<WadFile>): WadFile {
         val merged = ArrayList<Lump>()
-        for (file in files) {
-            for (lump in file.lumps) merged += lump.copy(directoryIndex = merged.size)
+        for ((source, file) in files.withIndex()) {
+            for (lump in file.lumps) merged += lump.copy(
+                directoryIndex = merged.size, sourceIndex = source)
         }
         val kind = if (files.any { it.kind == WadKind.IWAD }) WadKind.IWAD else WadKind.PWAD
         return WadFile(kind, merged)

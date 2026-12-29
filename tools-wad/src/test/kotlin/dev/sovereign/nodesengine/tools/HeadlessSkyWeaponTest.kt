@@ -1,6 +1,17 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.game.Hud
+import dev.sovereign.nodesengine.game.SbarLayout
+import dev.sovereign.nodesengine.game.ViewWeapon
+import dev.sovereign.nodesengine.render.FrameBuffer
+import dev.sovereign.nodesengine.render.Renderer
+import dev.sovereign.nodesengine.sim.Simulator
+import dev.sovereign.nodesengine.wad.Graphics
+import dev.sovereign.nodesengine.wad.MapLoader
+import dev.sovereign.nodesengine.wad.MapResult
 import dev.sovereign.nodesengine.wad.SyntheticWad
+import dev.sovereign.nodesengine.wad.WadParser
+import dev.sovereign.nodesengine.wad.WadResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -162,5 +173,70 @@ class HeadlessSkyWeaponTest {
             "pistol pixels in eyes frame: ${greyCount(eyesPng, 201)}")
         assertTrue(greyCount(eyesPng, 25) > 500,
             "SKY5 in eyes frame: ${greyCount(eyesPng, 25)}")
+    }
+
+    /**
+     * R76: headless frames must carry the status bar, composed
+     * exactly like EngineHost (weapon under HUD, anchored bar).
+     * The synthetic WAD has no STBAR lump, so the bar background
+     * is Hud.BAR_BG (96); the pistol patch is index 201.
+     */
+    @Test
+    fun `walk and eyes frames draw status bar over weapon like host`() {
+        val eyes = EyesRecorder(0)
+        val outcome = Walk.walk(roomWad("E9M9"), "E9M9", "frame start", eyes = eyes)
+        assertTrue(outcome is Walk.Outcome.Ok, "walk ok: $outcome")
+        for ((label, png) in listOf(
+            "walk" to (outcome as Walk.Outcome.Ok).pngs.getValue("start"),
+            "eyes" to eyes.captures.first().framePng,
+        )) {
+            val img = ImageIO.read(ByteArrayInputStream(png))
+            var barBg = 0; var weaponInBar = 0; var weaponAboveBar = 0
+            for (y in 0 until img.height) for (x in 0 until img.width) {
+                val v = img.getRGB(x, y) and 0xFF
+                if (y >= SbarLayout.BAR_Y) {
+                    if (v == Hud.BAR_BG) barBg++
+                    if (v == 201) weaponInBar++
+                } else if (v == 201) weaponAboveBar++
+            }
+            assertTrue(barBg > 5000, "$label status-bar pixels: $barBg")
+            assertTrue(weaponAboveBar > 1000,
+                "$label pistol above bar: $weaponAboveBar")
+            assertEquals(0, weaponInBar,
+                "$label weapon must not paint over the status bar")
+        }
+    }
+
+    @Test
+    fun `renderFrame equals manual host composition pixel for pixel`() {
+        val wad = (WadParser.parse(roomWad("E9M9")) as WadResult.Ok).wad
+        val graphics = Graphics(wad)
+        val map = (MapLoader.load(wad, "E9M9") as MapResult.Ok).map
+        val sim = Simulator(map, Walk.registries(), 42, 4)
+
+        val headless = Eyes.renderFrame(sim, graphics)
+
+        // EngineHost order: 3D view, weapon under anchored HUD.
+        val host = Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
+        ViewWeapon.drawUnderHud(host, sim, graphics) { hudFrame ->
+            Hud.drawStatusBarAnchored(hudFrame, sim, graphics)
+        }
+        assertEquals(host.sha256(), headless.sha256(),
+            "headless frame must match host composition exactly")
+
+        // Draw-order pin: the bar strip is byte-identical to a
+        // HUD-only bar (HUD drawn last, weapon never over it),
+        // and differs from the pre-R76 weapon-only composition.
+        val hudOnly = FrameBuffer()
+        Hud.drawStatusBarAnchored(hudOnly, sim, graphics)
+        for (y in SbarLayout.BAR_Y until 200) for (x in 0 until 320) {
+            assertEquals(hudOnly[x, y], headless[x, y],
+                "bar pixel ($x,$y) must be the HUD's, drawn last")
+        }
+        val weaponOnly = Renderer.render(
+            sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
+        ViewWeapon.draw(weaponOnly, sim, graphics)
+        assertNotEquals(weaponOnly.sha256(), headless.sha256(),
+            "status bar must actually change the frame (R76)")
     }
 }

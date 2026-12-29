@@ -14,6 +14,10 @@ data class Lump(
     val directoryIndex: Int,
     /** Namespace the lump was found in, e.g. "sprites", "flats", or null for global. */
     val namespace: String?,
+    /** Which input file the lump came from (0 = first/only file);
+     *  WadParser.merge stamps it. TEXTURE patch indices are relative
+     *  to the PNAMES of the file that defined the texture (R76). */
+    val sourceIndex: Int = 0,
 ) {
     val size: Int get() = data.size
     override fun equals(other: Any?): Boolean =

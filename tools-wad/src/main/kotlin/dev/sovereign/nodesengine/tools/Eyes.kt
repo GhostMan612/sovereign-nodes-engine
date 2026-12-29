@@ -1,5 +1,6 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.game.Hud
 import dev.sovereign.nodesengine.game.ViewWeapon
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
@@ -64,9 +65,15 @@ object Eyes {
      *    theirs; only bare F_SKY1 ceilings take the declared sky.
      *    No UMAPINFO entry -> Renderer.skyTextureForMap fallback
      *    (merged-lump table) inside Renderer.
-     *  - View weapon: Renderer.render draws the 3D view only;
-     *    EngineHost composites ViewWeapon over it. Headless
-     *    frames skipped that step and showed no weapon at all.
+     *  - View weapon + status bar (R76): Renderer.render draws
+     *    the 3D view only; EngineHost composites the weapon
+     *    under the anchored status bar
+     *    (ViewWeapon.drawUnderHud + Hud.drawStatusBarAnchored).
+     *    Headless frames first skipped the weapon (R75), then
+     *    still omitted the HUD, so proof frames showed no
+     *    status bar at all — Glenn caught it on the R75 frame.
+     *    Compose exactly like the host here; callers must NOT
+     *    draw the HUD again over the returned frame.
      * Render at the sim tic (lane08): tic=0 froze animated
      * decor/pickup frames and sky scroll/fire in every capture,
      * while the host passes sim.tic — proof frames lied.
@@ -85,7 +92,9 @@ object Eyes {
             renderMap.rejectSize, renderMap.blockmap, renderMap.reject,
         )
         val frame = Renderer.render(framed, graphics, sim.camera(), tic = sim.tic)
-        ViewWeapon.draw(frame, sim, graphics)
+        ViewWeapon.drawUnderHud(frame, sim, graphics) { hudFrame ->
+            Hud.drawStatusBarAnchored(hudFrame, sim, graphics)
+        }
         return frame
     }
 

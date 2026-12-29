@@ -100,11 +100,20 @@ class Graphics(val wad: WadFile) {
      * Multi-WAD texture definitions (Op1 pack merge): scan the merged
      * directory in order; every TEXTURE1/TEXTURE2 lump registers its
      * definitions, later definitions of the same name win, and each
-     * definition keeps the PNAMES list in effect at its position
-     * (patch indices are relative to that file's PNAMES — a PWAD
-     * TEXTURE1 must not orphan the IWAD's textures or renumber its
-     * patches). Before this, lump("TEXTURE1") was last-file-only, so
-     * any PWAD with its own TEXTURE1 checkerboarded every IWAD wall.
+     * definition resolves patch indices against the PNAMES of the
+     * file that defined it (Lump.sourceIndex — a PWAD TEXTURE1 must
+     * not orphan the IWAD's textures or renumber its patches).
+     * Before this, lump("TEXTURE1") was last-file-only, so any PWAD
+     * with its own TEXTURE1 checkerboarded every IWAD wall.
+     *
+     * R76: pairing by directory position was still wrong — real
+     * files put TEXTURE1/TEXTURE2 BEFORE their PNAMES, so a PWAD
+     * texture whose patch index was appended past the IWAD's PNAMES
+     * length (SIGIL SKY5: index 351 vs 351 IWAD entries) resolved
+     * against the IWAD list, fell out of range, and composited as a
+     * blank black texture. Pair by source file, not position.
+     * A file with TEXTURE but no PNAMES falls back to the nearest
+     * earlier file's PNAMES (the IWAD's, in practice).
      */
     private class TextureDef(
         val data: ByteArray, val offset: Int, val patchNames: List<String>,
@@ -112,26 +121,30 @@ class Graphics(val wad: WadFile) {
 
     private val textureDefs: Map<String, TextureDef> = run {
         val defs = LinkedHashMap<String, TextureDef>()
-        // A TEXTURE lump preceding its own PNAMES resolves against
-        // the first PNAMES in the merged directory.
-        var currentPnames = parsePnames(
-            wad.lumps.firstOrNull { it.name == "PNAMES" }?.data)
+        val pnamesBySource = HashMap<Int, List<String>>()
         for (lump in wad.lumps) {
-            when (lump.name) {
-                "PNAMES" -> currentPnames = parsePnames(lump.data)
-                "TEXTURE1", "TEXTURE2" -> {
-                    val data = lump.data
-                    if (data.size < 4) continue
-                    val count = leInt(data, 0)
-                    if (count < 0 || 4 + count * 4 > data.size) continue
-                    for (i in 0 until count) {
-                        val offset = leInt(data, 4 + i * 4)
-                        if (offset < 0 || offset + 22 > data.size) continue
-                        val name = name8(data, offset)
-                        if (name.isNotEmpty()) {
-                            defs[name] = TextureDef(data, offset, currentPnames)
-                        }
-                    }
+            if (lump.name == "PNAMES") {
+                pnamesBySource[lump.sourceIndex] = parsePnames(lump.data)
+            }
+        }
+        fun pnamesFor(source: Int): List<String> =
+            pnamesBySource[source]
+                ?: (source - 1 downTo 0).firstNotNullOfOrNull { pnamesBySource[it] }
+                ?: pnamesBySource.values.firstOrNull()
+                ?: emptyList()
+        for (lump in wad.lumps) {
+            if (lump.name != "TEXTURE1" && lump.name != "TEXTURE2") continue
+            val data = lump.data
+            if (data.size < 4) continue
+            val count = leInt(data, 0)
+            if (count < 0 || 4 + count * 4 > data.size) continue
+            val patchNames = pnamesFor(lump.sourceIndex)
+            for (i in 0 until count) {
+                val offset = leInt(data, 4 + i * 4)
+                if (offset < 0 || offset + 22 > data.size) continue
+                val name = name8(data, offset)
+                if (name.isNotEmpty()) {
+                    defs[name] = TextureDef(data, offset, patchNames)
                 }
             }
         }

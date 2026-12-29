@@ -151,11 +151,10 @@ fun viewMain(args: Array<String>) {
                 FrameBuffer().also { Automap.draw(it, sim, automapState) }
                     .also { Hud.drawStatusBar(it, sim, graphics) }
             } else {
-                // R75: renderFrame composites sky + view weapon;
-                // HUD draws over the weapon (host draw order).
-                Eyes.renderFrame(sim, graphics).also { frame ->
-                    Hud.drawStatusBar(frame, sim, graphics)
-                }
+                // R76: renderFrame composites sky + view weapon
+                // under the anchored status bar (host draw order);
+                // drawing the HUD again here would double-draw it.
+                Eyes.renderFrame(sim, graphics)
             }
             if (paused) Hud.drawText(fb, 140, 90, "PAUSED", Hud.YELLOW, scale = 2)
             val palette = graphics.palettes.getOrElse(PaletteShift.index(sim)) { graphics.palette }
