@@ -138,6 +138,21 @@ transcription of any external Ops document.
   of them; they stay RED/host. A schema-/7 census (min
   only) fails closed to YELLOW/host on the missing unit
   value — do not re-census with the old producer.
+  **Real-pack census refreshed R71 (28 Dec 2026):**
+  producer rebuilt with both headroom facts, the
+  sector-special-11 fact and R49 skip-seam inclusion
+  against the current roster (R61-R64 secret legs
+  E3M6/E4M2/E5M6/E6M3, skips, moved boundaries), run
+  twice byte-identical, compile + check PASS:
+  **GREEN 0 / YELLOW-AIRLOCK 116 / RED 112**,
+  clusters **80**, denials **791** (stale R38:
+  111/117, 85, 767). Net +5 airlock = 9 skip seams
+  YELLOW-AIRLOCK under R49 minus 4 mainline seams
+  that became Operation boundaries (E3M2>E3M3,
+  E4M6>E4M7, E5M5>E5M6, E6M4>E6M5); RED 108
+  structural + the same final-4 mainline RED/host.
+  GREEN stays 0 measured, airlock NOT GRAFTED.
+  Detail: `swarm-r71-2026-12-28/STATUS-ROUND71-2026-12-28.md`.
   **Dynamic-sector reachability: spec only, not
   implemented, no boolean accepted (R39 bound).** The
   final-4 unit min-of-max measured < 56 on all four
