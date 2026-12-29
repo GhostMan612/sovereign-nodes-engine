@@ -62,7 +62,7 @@ class RendererTest {
     @Test
     fun `step masked sky sprite golden frame hash`() {
         val fb = render(SyntheticMapWad.step())
-        if (fb.sha256() != GOLDEN_STEP) throw IllegalStateException("actual step golden=${fb.sha256()}")
+        assertEquals(GOLDEN_STEP, fb.sha256())
         // Imp sprite (solid 90) visible through divider opening at center.
         assertTrue(
             (140..180).any { x -> (70..130).any { y -> fb[x, y] == 90 } },
@@ -130,7 +130,10 @@ class RendererTest {
         // (RendererMaskedMidtextureTest pins the pixels).
         // Re-recorded: the step's lower texture now hangs from the
         // higher floor (RendererPeggingTest pins the rows).
-        const val GOLDEN_STEP = "86d877a60e919b174eb147972d6e7dc02ced241dd3c9fd7ac8edf93555e533f7"
+        // Re-recorded 28 Dec 2026: sky angle sign corrected (world-locked,
+        // was mirrored) + horizon anchor v=100
+        // (RendererSkyDirectionTest pins the columns/rows).
+        const val GOLDEN_STEP = "98b6f725f64e7ab37afbbb13edf3ae77fecdba4c52bddd2387b314fe78cc8863"
     }
 }
 
