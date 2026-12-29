@@ -62,7 +62,7 @@ class RendererTest {
     @Test
     fun `step masked sky sprite golden frame hash`() {
         val fb = render(SyntheticMapWad.step())
-        assertEquals(GOLDEN_STEP, fb.sha256(), "actual step golden=${fb.sha256()}")
+        if (fb.sha256() != GOLDEN_STEP) throw IllegalStateException("actual step golden=${fb.sha256()}")
         // Imp sprite (solid 90) visible through divider opening at center.
         assertTrue(
             (140..180).any { x -> (70..130).any { y -> fb[x, y] == 90 } },
