@@ -636,6 +636,79 @@ class CensusAuditTest(unittest.TestCase):
             with self.assertRaises(az.Fail, msg=(field, value)):
                 self.compile_with(self.green_census(claimed))
 
+    def test_adjacent_reach_schema9_converts_final4_shape(self):
+        # R77 schema /9: recessed alcove unit (front 32,
+        # neighbour 120, depth 16) converts RED -> YA with
+        # G-FRONT-HEADROOM retained, never GREEN. Every
+        # obligation fails closed independently.
+        def unit(**over):
+            u = {"trigger_kind": "switch", "front_headroom": 32,
+                 "alcove_static": True, "neighbour_headroom": 120,
+                 "neighbour_secret": False,
+                 "opening_impassable": False, "opening_width": 64,
+                 "alcove_depth": 16, "entry_path": "sector-graph"}
+            u.update(over)
+            return u
+
+        def compile_units(units, **geom_over):
+            geom = good_geometry(
+                trigger_east_edge_vertical_one_sided=False,
+                airlock_proven=True, trigger_assemblies=1,
+                airlock_front_min_headroom=32,
+                airlock_trigger_min_unit_max_headroom=32,
+                airlock_adjacent_reach_units=units)
+            geom.update(geom_over)
+            _m, _o, _oo, seams, _c = self.compile_with(
+                self.green_census(geom))
+            return seam_between(seams, "E1:E1M1", "E1:E1M2")
+
+        seam = compile_units([unit()])
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        self.assertEqual(seam.fallback_mode, "airlock")
+        self.assertTrue(seam.airlock_adjacent_reach_proven)
+        rules = [d["rule"] for d in seam.denials]
+        self.assertIn("G-FRONT-HEADROOM", rules)
+        self.assertNotIn("A-AIRLOCK-HEADROOM", rules)
+        # Reviewed choice is the explicit substitute.
+        seam = compile_units([unit(entry_path="reviewed-choice")])
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        # Each obligation denied independently -> RED/host.
+        for over in ({"trigger_kind": "walk-over"},
+                     {"alcove_static": False},
+                     {"neighbour_headroom": 55},
+                     {"neighbour_secret": True},
+                     {"opening_impassable": True},
+                     {"opening_width": 31},
+                     {"alcove_depth": 33},
+                     {"entry_path": "unproven"},
+                     {"front_headroom": 31}):
+            seam = compile_units([unit(**over)])
+            self.assertEqual(seam.bucket, "RED", over)
+            self.assertEqual(seam.fallback_mode, "host", over)
+            self.assertIn("A-AIRLOCK-HEADROOM",
+                          [d["rule"] for d in seam.denials], over)
+        # Depth boundary: 32 + radius 16 == host proximity 48.
+        seam = compile_units([unit(alcove_depth=32)])
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+        # Unit count must equal assembly count; sector
+        # triggers are never covered.
+        seam = compile_units([unit(), unit()])
+        self.assertEqual(seam.bucket, "RED")
+        seam = compile_units([unit()], sector_exit_triggers=1)
+        self.assertEqual(seam.bucket, "RED")
+        # Unified-all shape: standable second unit passes by
+        # standability, alcove unit by adjacent proof.
+        seam = compile_units(
+            [unit(front_headroom=128, trigger_kind="walk-over",
+                  neighbour_headroom=-1, opening_width=0,
+                  alcove_depth=0, entry_path="unproven"),
+             unit()],
+            trigger_assemblies=2, trigger_count=2,
+            trigger_assembly_choice=True,
+            trigger_assembly_grouping="unified-all",
+            trigger_assembly_segments=2)
+        self.assertEqual(seam.bucket, "YELLOW-AIRLOCK")
+
     def test_red_decomposition_partitions_structural_mainline(self):
         # R37/R49: default census RED is exactly the 108
         # structural seams (113 pre-R49; 5 skip seams are

@@ -149,7 +149,9 @@ fun viewMain(args: Array<String>) {
             }
             val fb = if (showAutomap) {
                 FrameBuffer().also { Automap.draw(it, sim, automapState) }
-                    .also { Hud.drawStatusBar(it, sim, graphics) }
+                    // R77 reviewer LOW: anchored, like the
+                    // host and renderFrame paths.
+                    .also { Hud.drawStatusBarAnchored(it, sim, graphics) }
             } else {
                 // R76: renderFrame composites sky + view weapon
                 // under the anchored status bar (host draw order);

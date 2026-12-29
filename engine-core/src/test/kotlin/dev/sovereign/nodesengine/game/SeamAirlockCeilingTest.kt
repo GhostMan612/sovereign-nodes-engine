@@ -218,6 +218,102 @@ class SeamAirlockCeilingTest {
         )
     }
 
+    /**
+     * R77 recessed exit-switch alcove: neighbour room
+     * (sector 0) opens north into a low alcove (sector 1,
+     * headroom 32) of the given depth; the switch line is
+     * the alcove's north wall.
+     */
+    private fun alcoveRoom(
+        name: String,
+        depth: Int = 16,
+        special: Int = 11,
+        neighbourCeiling: Int = 128,
+        neighbourSpecial: Int = 0,
+        openingFlags: Int = 4,
+        alcoveTag: Int = 0,
+        neighbourTag: Int = 0,
+        taggedSpecial: Int = 0,
+    ): MapData {
+        val top = 768 + depth
+        val vertexes = listOf(
+            Vertex(0, 0), Vertex(1024, 0), Vertex(1024, 768),
+            Vertex(576, 768), Vertex(576, top), Vertex(448, top),
+            Vertex(448, 768), Vertex(0, 768),
+        )
+        // Sidedefs: neighbour walls, opening pair, alcove
+        // walls, switch front.
+        // 0-2 neighbour walls, 3/4 opening neighbour/alcove,
+        // 5 alcove east, 6 switch front, 7 alcove west,
+        // 8 neighbour north-west wall.
+        val sidedefs = listOf(
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+            Sidedef(0, 0, "-", "-", "WALL", 1),
+            Sidedef(0, 0, "-", "-", "WALL", 1),
+            Sidedef(0, 0, "-", "-", "WALL", 1),
+            Sidedef(0, 0, "-", "-", "WALL", 1),
+            Sidedef(0, 0, "-", "-", "WALL", 0),
+        ) + if (taggedSpecial == 0) {
+            emptyList()
+        } else {
+            listOf(
+                Sidedef(0, 0, "-", "-", "WALL", 0),
+                Sidedef(0, 0, "-", "-", "WALL", 0),
+            )
+        }
+        val linedefs = listOf(
+            Linedef(0, 1, 1, 0, 5, 0, -1),
+            Linedef(1, 2, 1, 0, 0, 1, -1),
+            Linedef(2, 3, 1, 0, 0, 2, -1),
+            // Opening neighbour <-> alcove.
+            Linedef(3, 6, openingFlags, 0, 0, 3, 4),
+            Linedef(3, 4, 1, 0, 0, 5, -1),
+            // Switch line, front = alcove.
+            Linedef(4, 5, 1, special, 0, 6, -1),
+            Linedef(5, 6, 1, 0, 0, 7, -1),
+            Linedef(6, 7, 1, 0, 0, 8, -1),
+            Linedef(7, 0, 1, 0, 0, 0, -1),
+        ) + if (taggedSpecial == 0) {
+            emptyList()
+        } else {
+            listOf(
+                Linedef(
+                    0, 2, 5, taggedSpecial, neighbourTag,
+                    sidedefs.size - 2, sidedefs.size - 1,
+                ),
+            )
+        }
+        val segs = linedefs.indices.map { i ->
+            Seg(linedefs[i].v1, linedefs[i].v2, 0, i, 0, 0)
+        }
+        return MapData(
+            name = name,
+            things = listOf(Thing(64, 64, 0, 1, 7)),
+            linedefs = linedefs,
+            sidedefs = sidedefs,
+            vertexes = vertexes,
+            segs = segs,
+            subsectors = listOf(Subsector(segs.size, 0)),
+            nodes = emptyList(),
+            sectors = listOf(
+                Sector(
+                    0, neighbourCeiling, "FLOOR", "CEIL", 192,
+                    neighbourSpecial, neighbourTag,
+                ),
+                Sector(
+                    0, 32, "LOWFLOOR", "LOWCEIL", 144, 0,
+                    alcoveTag,
+                ),
+            ),
+            rejectSize = 1,
+            blockmap = null,
+            reject = byteArrayOf(0),
+        )
+    }
+
     private fun maps(
         e1m1: MapData,
         e1m2: MapData = plainRoom("E1M2"),
@@ -509,5 +605,69 @@ class SeamAirlockCeilingTest {
                 "mover $mover: ${s.denialReasons}",
             )
         }
+    }
+
+    @Test
+    fun `adjacent switch alcove airlocks never grafted`() {
+        // R77 final-4 shape: front headroom 32 static,
+        // neighbour 128, depth 16 (+ radius 16 <= 48).
+        val s = session(maps(alcoveRoom("E1M1")))
+        assertEquals(
+            SeamCrossing.VOID_AIRLOCK,
+            s.outcome("SEAM:E1M1>E1M2"),
+            s.denialReasons.toString(),
+        )
+        val corridor = s.corridors.single {
+            it.seamId == "SEAM:E1M1>E1M2"
+        }
+        assertEquals(SeamCrossing.VOID_AIRLOCK, corridor.crossing)
+        assertTrue(corridor.synthesizedCeiling)
+        // Teleport-tagged neighbour (landing sector) is not
+        // a competing mover.
+        val teleport = session(
+            maps(
+                alcoveRoom(
+                    "E1M1", neighbourTag = 28, taggedSpecial = 97,
+                ),
+            ),
+        )
+        assertEquals(
+            SeamCrossing.VOID_AIRLOCK,
+            teleport.outcome("SEAM:E1M1>E1M2"),
+            teleport.denialReasons.toString(),
+        )
+    }
+
+    @Test
+    fun `adjacent alcove obligations deny independently`() {
+        val denied = listOf(
+            alcoveRoom("E1M1", depth = 33),
+            alcoveRoom("E1M1", special = 52),
+            alcoveRoom("E1M1", neighbourCeiling = 55),
+            alcoveRoom("E1M1", neighbourSpecial = 9),
+            alcoveRoom("E1M1", openingFlags = 5),
+            alcoveRoom("E1M1", alcoveTag = 7),
+            alcoveRoom(
+                "E1M1", neighbourTag = 28, taggedSpecial = 62,
+            ),
+        )
+        for (room in denied) {
+            val s = session(maps(room, alcoveRoom("E1M2")))
+            assertEquals(
+                SeamCrossing.HOST_DRIVEN_FALLBACK,
+                s.outcome("SEAM:E1M1>E1M2"),
+                s.denialReasons.toString(),
+            )
+            assertTrue(
+                s.corridors.none { it.seamId == "SEAM:E1M1>E1M2" },
+            )
+        }
+        // Depth boundary 32 + radius 16 == host proximity 48.
+        val boundary = session(maps(alcoveRoom("E1M1", depth = 32)))
+        assertEquals(
+            SeamCrossing.VOID_AIRLOCK,
+            boundary.outcome("SEAM:E1M1>E1M2"),
+            boundary.denialReasons.toString(),
+        )
     }
 }

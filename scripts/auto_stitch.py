@@ -112,6 +112,36 @@ SeamCorridor.planSeam gates):
   RED/host, synthesized ceiling never manufactures
   trigger reachability, dynamic-sector motion unproven.
   Absent evidence is missing geometry, never assumed.
+  Adjacent-standable switch-reach (R77 schema /9, final-4
+  lane): the recessed exit-switch alcove shape -- front
+  sector static below 56, player presses the S1 switch
+  from the standable neighbour (host proximity <= 48,
+  use range 64), never entering the front sector. The
+  R39 dynamic-sector premise is disproven on the final-4
+  lumps (tag 0, no movers, headroom never rises).
+  geometry.airlock_adjacent_reach_units (optional) lists
+  one unit per chosen assembly: trigger_kind "switch",
+  front_headroom (unit max), alcove_static (tag 0 or
+  mover inventory proves no competing mover; teleport
+  tags resolved, unknown specials deny -- producer
+  fact), neighbour_headroom >= 56, neighbour_secret
+  false, opening_impassable false, opening_width >= 32,
+  alcove_depth + player radius 16 <= 48, and entry_path
+  "sector-graph" (formal path proof) or "reviewed-choice"
+  (explicit reviewed substitute) -- "unproven" never
+  converts. A unit also passes by standability alone
+  (front_headroom >= 56, the unified-all second unit).
+  Every unit must pass, unit count must equal the
+  assembly count, sector triggers must be zero, and
+  min(front_headroom) must equal the unit min-of-max
+  fact. Conversion is YELLOW-AIRLOCK at best:
+  G-FRONT-HEADROOM is retained, GREEN stays
+  true-graft-only. Expected on the final-4 once the
+  producer emits units with a discharged entry path:
+  GREEN 0 / YELLOW-AIRLOCK 120 / RED 108 (all
+  structural); until entry path is discharged or a
+  reviewed choice is recorded, they stay RED/host --
+  authored completability is never assumed.
   Sector-special-11 triggers (R36 schema /6, mirroring R35):
   geometry.sector_exit_triggers (required) counts authored
   damaging-exit sectors (special 11) in the source map. Any
@@ -148,7 +178,7 @@ import math
 import os
 import sys
 
-SCHEMA = "sovereign-nodes-engine/auto-stitch/8"
+SCHEMA = "sovereign-nodes-engine/auto-stitch/9"
 MAX_OP_ROUTE_MAPS = 7
 MAX_CLUSTER_LINEDEFS = 65_535      # ClusterPlan measured cap (R36:
                                    # u16 linedef-index ceiling, bake
@@ -286,7 +316,22 @@ GEOMETRY_FIELDS = {
     # -1/-1 = no such sector resolves.
     "airlock_front_min_headroom",
     "airlock_trigger_min_unit_max_headroom",
+    # R77 schema /9 adjacent-standable switch-reach units
+    # (optional; absent = no adjacent proof, fail closed).
+    "airlock_adjacent_reach_units",
 }
+# R77: one adjacent-reach unit per chosen assembly.
+ADJACENT_UNIT_FIELDS = {
+    "trigger_kind", "front_headroom", "alcove_static",
+    "neighbour_headroom", "neighbour_secret",
+    "opening_impassable", "opening_width", "alcove_depth",
+    "entry_path",
+}
+ADJACENT_ENTRY_PATHS = {"sector-graph", "reviewed-choice",
+                        "unproven"}
+PLAYER_RADIUS = 16
+HOST_PROXIMITY = 48       # SeamHost trigger proximity
+USE_RANGE = 64            # Simulator.USE_RANGE
 ASSEMBLY_GROUPINGS = {"single", "collinear-contiguous",
                       "closed-perimeter", "contiguous-chain",
                       "unified-all", "sector-exit"}
@@ -451,6 +496,88 @@ def _strict_eq(a, b):
     return type(a) is type(b) and a == b
 
 
+def adjacent_reach_verdict(units, assemblies, sector_triggers,
+                           unit_max):
+    """R77 schema /9 adjacent-standable switch-reach proof.
+
+    Returns (proven, reasons). Fail closed on any gap: unit
+    count must equal the chosen assembly count, no sector
+    triggers, min(front_headroom) must equal the evidenced
+    unit min-of-max, and every unit must pass by standability
+    (front >= MIN_CLEARANCE) or by the full adjacent proof
+    (switch trigger, static alcove, standable non-secret
+    neighbour, passable opening >= 32 wide, alcove depth +
+    player radius <= host proximity 48 and <= use range 64,
+    entry path discharged -- never "unproven")."""
+    reasons = []
+    if not isinstance(units, list) or not units:
+        return False, ["no adjacent-reach units supplied"]
+    if assemblies is None or len(units) != assemblies:
+        reasons.append("unit count %d != assembly count %s"
+                       % (len(units), assemblies))
+    if sector_triggers:
+        reasons.append("sector-special-11 triggers present; "
+                       "adjacent switch-reach never covers them")
+    fronts = []
+    for i, u in enumerate(units):
+        if not isinstance(u, dict) or \
+                set(u) != ADJACENT_UNIT_FIELDS:
+            reasons.append("unit %d fields %s != %s"
+                           % (i, sorted(u) if isinstance(u, dict)
+                              else type(u).__name__,
+                              sorted(ADJACENT_UNIT_FIELDS)))
+            continue
+        if not _is_int(u["front_headroom"]) or \
+                u["front_headroom"] < -1:
+            reasons.append("unit %d front_headroom %r invalid"
+                           % (i, u["front_headroom"]))
+            continue
+        fronts.append(u["front_headroom"])
+        if u["front_headroom"] >= MIN_CLEARANCE:
+            continue  # standable unit: no adjacent proof needed
+        if u["trigger_kind"] != "switch":
+            reasons.append("unit %d trigger_kind %r is not "
+                           "switch-press" % (i, u["trigger_kind"]))
+        if u["alcove_static"] is not True:
+            reasons.append("unit %d alcove not proven static "
+                           "(mover inventory)" % i)
+        if not _is_int(u["neighbour_headroom"]) or \
+                u["neighbour_headroom"] < MIN_CLEARANCE:
+            reasons.append("unit %d neighbour headroom %r < %d"
+                           % (i, u["neighbour_headroom"],
+                              MIN_CLEARANCE))
+        if u["neighbour_secret"] is not False:
+            reasons.append("unit %d neighbour secret/unproven" % i)
+        if u["opening_impassable"] is not False:
+            reasons.append("unit %d opening impassable/unproven" % i)
+        if not _is_int(u["opening_width"]) or \
+                u["opening_width"] < 32:
+            reasons.append("unit %d opening width %r < 32"
+                           % (i, u["opening_width"]))
+        if not _is_int(u["alcove_depth"]) or \
+                u["alcove_depth"] < 0 or \
+                u["alcove_depth"] + PLAYER_RADIUS > HOST_PROXIMITY or \
+                u["alcove_depth"] + PLAYER_RADIUS > USE_RANGE:
+            reasons.append("unit %d alcove depth %r + radius %d "
+                           "exceeds host proximity %d / use "
+                           "range %d" % (i, u["alcove_depth"],
+                                         PLAYER_RADIUS,
+                                         HOST_PROXIMITY, USE_RANGE))
+        if u["entry_path"] not in ADJACENT_ENTRY_PATHS or \
+                u["entry_path"] == "unproven":
+            reasons.append("unit %d entry path %r not discharged "
+                           "(sector-graph proof or explicit "
+                           "reviewed choice owed; authored "
+                           "completability never assumed)"
+                           % (i, u["entry_path"]))
+    if fronts and unit_max is not None and \
+            min(fronts) != unit_max:
+        reasons.append("min unit front_headroom %d != evidenced "
+                       "unit min-of-max %s; inconsistent census"
+                       % (min(fronts), unit_max))
+    return not reasons, reasons
+
+
 def load_census(path, maps):
     """Strict census overlay; returns (map_fields, seam_fields)."""
     if path is None:
@@ -509,7 +636,18 @@ def load_census(path, maps):
             raise Fail("census seam %s>%s geometry has unknown fields"
                        % (src, dst))
         for f, v in geom.items():
-            if f == "trigger_assembly_grouping":
+            if f == "airlock_adjacent_reach_units":
+                # R77: structured per-unit proof; shape is
+                # validated by adjacent_reach_verdict at audit
+                # time (a malformed proof denies the airlock,
+                # it does not abort the census), but the
+                # container type itself fails closed here.
+                if not isinstance(v, list) or not all(
+                        isinstance(u, dict) for u in v):
+                    raise Fail("census seam %s>%s %s must be a "
+                               "list of unit objects"
+                               % (src, dst, f))
+            elif f == "trigger_assembly_grouping":
                 if v not in ASSEMBLY_GROUPINGS:
                     raise Fail("census seam %s>%s %s must be one "
                                "of %s" % (src, dst, f,
@@ -583,6 +721,8 @@ class Seam:
         self.sector_exit_triggers = None
         self.airlock_front_min_headroom = None
         self.airlock_trigger_min_unit_max_headroom = None
+        self.airlock_adjacent_reach_units = None
+        self.airlock_adjacent_reach_proven = False
 
     @property
     def id(self):
@@ -865,19 +1005,38 @@ def audit_geometry(seam, geom):
           {"airlock_front_min_headroom": front_min,
            "airlock_trigger_min_unit_max_headroom": unit_max,
            "min_clearance": MIN_CLEARANCE})
-    headroom_ok = unit_max >= MIN_CLEARANCE
+    # R77 schema /9: adjacent-standable switch-reach is the
+    # alternative per-unit proof for the recessed alcove
+    # shape. It converts the airlock gate only; the graft
+    # gate above (G-FRONT-HEADROOM) is retained, so a
+    # converted seam is YELLOW-AIRLOCK, never GREEN.
+    units = geom.get("airlock_adjacent_reach_units")
+    seam.airlock_adjacent_reach_units = units
+    adjacent_proven, adjacent_reasons = (False, [])
+    if units is not None:
+        adjacent_proven, adjacent_reasons = \
+            adjacent_reach_verdict(units, assemblies,
+                                   sector_triggers, unit_max)
+    seam.airlock_adjacent_reach_proven = adjacent_proven
+    headroom_ok = unit_max >= MIN_CLEARANCE or adjacent_proven
     check("A-AIRLOCK-HEADROOM", headroom_ok,
           "trigger-unit min-of-max front/trigger-sector "
           "headroom %d (pool minimum %d) < minClearance %d "
           "(player height); some chosen exit has no "
           "standable trigger front/trigger sector proven "
+          "and no adjacent-standable switch-reach proof "
+          "discharged (%s) "
           "-- synthesized ceiling fixes only the "
           "void airlock sector, never trigger reachability; "
           "host-driven fallback, never GREEN/GRAFTED"
-          % (unit_max, front_min, MIN_CLEARANCE),
+          % (unit_max, front_min, MIN_CLEARANCE,
+             "; ".join(adjacent_reasons)
+             or "no adjacent-reach units supplied"),
           {"airlock_front_min_headroom": front_min,
            "airlock_trigger_min_unit_max_headroom": unit_max,
-           "min_clearance": MIN_CLEARANCE})
+           "min_clearance": MIN_CLEARANCE,
+           "adjacent_reach_proven": adjacent_proven,
+           "adjacent_reach_reasons": adjacent_reasons})
     check("G-PORTAL-SECRET", not geom["portal_secret"],
           "portal sector is secret (special 9); never cut", {})
     check("G-SEG-SPLIT", geom["seg_unsplit"],
@@ -1068,6 +1227,10 @@ def seam_record(seam, op_of):
             seam.airlock_front_min_headroom,
         "airlock_trigger_min_unit_max_headroom":
             seam.airlock_trigger_min_unit_max_headroom,
+        "airlock_adjacent_reach_units":
+            seam.airlock_adjacent_reach_units,
+        "airlock_adjacent_reach_proven":
+            seam.airlock_adjacent_reach_proven,
         "denials": seam.denials,
     }
 
@@ -1773,13 +1936,44 @@ def cmd_check(args):
                            "true-graft-only, fail closed"
                            % (seam["id"], hmin, MIN_CLEARANCE))
             # YELLOW-AIRLOCK: per-unit existence proof
-            # (synthesized void ceiling covers inheritance).
+            # (synthesized void ceiling covers inheritance),
+            # or R77 adjacent-standable switch-reach proof
+            # re-derived from the echoed units -- the proven
+            # flag alone is never trusted. Assembly count is
+            # re-derived as the unit count only when the
+            # grouping/segments facts cannot contradict it:
+            # unified-all segments == trigger lines, so units
+            # must not exceed segments when segments known.
+            adjacent_ok = False
+            units = seam.get("airlock_adjacent_reach_units")
+            if units is not None:
+                if not isinstance(units, list):
+                    raise Fail("%s adjacent-reach units not a "
+                               "list; fail closed" % seam["id"])
+                adjacent_ok, reasons = adjacent_reach_verdict(
+                    units, len(units),
+                    seam.get("sector_exit_triggers") or 0, hmax)
+                if seam.get("airlock_adjacent_reach_proven") \
+                        is not adjacent_ok:
+                    raise Fail("%s adjacent-reach proven flag "
+                               "%r != re-derived %r (%s); fail "
+                               "closed" % (seam["id"],
+                                           seam.get(
+                                               "airlock_adjacent_"
+                                               "reach_proven"),
+                                           adjacent_ok,
+                                           "; ".join(reasons)))
+            elif seam.get("airlock_adjacent_reach_proven"):
+                raise Fail("%s adjacent-reach proven without "
+                           "units; fail closed" % seam["id"])
             if seam["bucket"] == "YELLOW-AIRLOCK" and (
-                    hmax is None or hmax < MIN_CLEARANCE):
+                    hmax is None or (hmax < MIN_CLEARANCE
+                                     and not adjacent_ok)):
                 raise Fail("%s YELLOW-AIRLOCK with trigger-"
                            "unit min-of-max headroom %s < %d; "
                            "some chosen exit has no standable "
-                           "trigger sector proven, fail closed"
+                           "trigger sector or adjacent-reach "
+                           "proof, fail closed"
                            % (seam["id"], hmax, MIN_CLEARANCE))
             if seam["bucket"] == "YELLOW-AIRLOCK" and any(
                     d.get("rule") == "A-AIRLOCK-HEADROOM"

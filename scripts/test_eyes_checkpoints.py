@@ -13,11 +13,23 @@ class CheckpointsTest(unittest.TestCase):
                          ["entry", "reverse-exit", "mid", "reverse-mid",
                           "exit", "reverse-entry"])
         entry, mid, exit_ = cps[0], cps[2], cps[4]
-        self.assertEqual((entry["x"], entry["y"], entry["angle"]), (25.0, 0.0, 0))
+        # R77 minimum 48u inset along the route.
+        self.assertEqual((entry["x"], entry["y"], entry["angle"]), (48.0, 0.0, 0))
         self.assertEqual((mid["x"], mid["y"]), (100.0, 0.0))
-        self.assertEqual((exit_["x"], exit_["y"], exit_["angle"]), (100.0, 75.0, 90))
+        self.assertEqual((exit_["x"], exit_["y"], exit_["angle"]), (100.0, 52.0, 90))
         self.assertEqual(cps[1]["angle"], 180)  # reverse faces back
         self.assertTrue(all(c["shot"].startswith("1:") for c in cps))
+
+    def test_short_join_cameras_pull_back_out_of_door(self):
+        # R77: 8u door-to-door route -- entry/exit cameras
+        # stand in the origin/destination rooms, never
+        # inside the closed door sector.
+        plan = {"joins": [{"name": "S", "route": [[0, 0], [8, 0]]}]}
+        cps = ec.checkpoints(plan)
+        entry, mid, exit_ = cps[0], cps[2], cps[4]
+        self.assertLess(entry["x"], -40)
+        self.assertEqual((mid["x"], mid["y"]), (4.0, 0.0))
+        self.assertGreater(exit_["x"], 48)
 
     def test_real_plans_eight_joins(self):
         plans = os.path.join(os.path.dirname(__file__), "plans")

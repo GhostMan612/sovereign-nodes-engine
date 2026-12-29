@@ -69,9 +69,23 @@ object WadParser {
     /** Merge IWAD + PWADs in load order; later lumps override earlier by name. */
     fun merge(files: List<WadFile>): WadFile {
         val merged = ArrayList<Lump>()
-        for ((source, file) in files.withIndex()) {
-            for (lump in file.lumps) merged += lump.copy(
-                directoryIndex = merged.size, sourceIndex = source)
+        var nextSource = 0
+        for (file in files) {
+            // R77 reviewer LOW: nested merge must preserve
+            // source grouping. Re-stamping every lump of an
+            // already-merged file with one sourceIndex
+            // collapsed its files together and re-paired
+            // TEXTURE lumps with the wrong PNAMES. Each
+            // distinct incoming sourceIndex gets a fresh
+            // sequential id, in first-seen order.
+            val remap = HashMap<Int, Int>()
+            for (lump in file.lumps) {
+                val source = remap.getOrPut(lump.sourceIndex) {
+                    nextSource++
+                }
+                merged += lump.copy(
+                    directoryIndex = merged.size, sourceIndex = source)
+            }
         }
         val kind = if (files.any { it.kind == WadKind.IWAD }) WadKind.IWAD else WadKind.PWAD
         return WadFile(kind, merged)

@@ -123,14 +123,22 @@ class Graphics(val wad: WadFile) {
         val defs = LinkedHashMap<String, TextureDef>()
         val pnamesBySource = HashMap<Int, List<String>>()
         for (lump in wad.lumps) {
-            if (lump.name == "PNAMES") {
+            // R77 reviewer LOW: a duplicate PNAMES in one
+            // source file must not silently re-pair that
+            // file's TEXTURE lumps; first PNAMES wins.
+            if (lump.name == "PNAMES" &&
+                lump.sourceIndex !in pnamesBySource
+            ) {
                 pnamesBySource[lump.sourceIndex] = parsePnames(lump.data)
             }
         }
+        // R77 reviewer LOW: no later-file fallback. The old
+        // values.firstOrNull() paired a TEXTURE lump with an
+        // arbitrary later file's PNAMES (HashMap order --
+        // nondeterministic), renumbering its patches.
         fun pnamesFor(source: Int): List<String> =
             pnamesBySource[source]
                 ?: (source - 1 downTo 0).firstNotNullOfOrNull { pnamesBySource[it] }
-                ?: pnamesBySource.values.firstOrNull()
                 ?: emptyList()
         for (lump in wad.lumps) {
             if (lump.name != "TEXTURE1" && lump.name != "TEXTURE2") continue

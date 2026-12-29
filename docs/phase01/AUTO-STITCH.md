@@ -3,7 +3,7 @@
 `scripts/auto_stitch.py` compiles the 196-map campaign census
 (175 chapter maps + 21 secret branches, mirroring `Campaign.kt`)
 into 30 Operation manifests with GREEN / YELLOW /
-YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/8, R38: synthesized
+YELLOW-AIRLOCK / RED seam buckets (schema auto-stitch/9, R77 adjacent-standable switch-reach; /8 R38: synthesized
 void-airlock ceiling + per-trigger-unit standability proof; /7 R37
 front-headroom minimum + RED decomposition; /6 R36 sector-special-11
 triggers; /5 R34 unified-all grouping)
@@ -205,11 +205,49 @@ transcription of any external Ops document.
   together, then re-census before any k > 0 claim.
   Until then a census field claiming dynamic
   reachability (any spelling/value) is unknown in
-  schema /8 and fails closed, and synthetic door /
+  schema /9 and fails closed, and synthetic door /
   locked-door / tagged-lift shapes deny host fallback
   in `SeamAirlockCeilingTest`; converting would also
   drop the explicit host-driven shortcut for that seam,
   which is Glenn's design call, not a proof consequence.
+- **Adjacent-standable switch-reach (R77, schema /9)** —
+  the R39 dynamic premise is disproven on the final-4
+  lumps (DOOM2 MAP22>MAP23, TNT MAP04>MAP05,
+  MAP20>MAP21, MAP26>MAP27): every alcove front sector
+  is tag 0 with no bounding specials and no tagged
+  movers, static at 32/32/16/54, never reaching 56.
+  The authored shape is a recessed exit-switch alcove
+  pressed from the standable neighbour (host proximity
+  <= 48, use range 64; worst-case centre distance
+  32/24/28/24). Engine `planAirlock` and the census
+  mirror now accept the per-unit proof in
+  `auto_stitch.py` (switch only, static alcove, one
+  opening >= 32 to a standable non-secret neighbour,
+  no competing mover -- teleport tags resolved,
+  depth + radius 16 <= 48, entry path discharged).
+  Conversion is YELLOW-AIRLOCK at best,
+  `G-FRONT-HEADROOM` retained, GREEN true-graft-only.
+  Expected once the outside-git producer emits units
+  with a discharged entry path: **GREEN 0 /
+  YELLOW-AIRLOCK 120 / RED 108** (all structural),
+  denials -8. Entry path is NOT yet discharged:
+  sector-graph BFS over openings/doors/teleports does
+  not reach the neighbour on 3 of 4 without modelling
+  keys/switch sequencing/lifts, and authored
+  completability is never assumed -- a formal path
+  proof or Glenn's explicit reviewed-choice substitute
+  (also his call on dropping the host shortcut) is
+  owed before the real census converts. Until then
+  the final-4 stay RED/host in the census; synthetic
+  alcove shapes airlock in `SeamAirlockCeilingTest`.
+- **Structural RED is terminal by design** — master
+  42 + secret 24 + boss-exit 11 + bridge 10 (+ chapter
+  / boundary overlap) = 108 structural: branch/secret
+  snapshot semantics, boss/chapter host loads. Future
+  census attacks should not re-derive them; conversion
+  would be a semantics redesign, not a stitch fix.
+  The 21 sole-rule O-BOUNDARY mainline seams are a
+  repartition decision (Glenn/Claude), not a proof gap.
 - **RED** — graft denied by rule: hard break (secret,
   secret-return, skip, chapter, bridge, boss-exit, master branch),
   Operation boundary, failed geometry gate (`G-*`) without a

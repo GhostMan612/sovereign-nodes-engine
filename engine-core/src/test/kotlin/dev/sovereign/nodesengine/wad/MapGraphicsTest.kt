@@ -153,6 +153,60 @@ class MapGraphicsTest {
     }
 
     @Test
+    fun `nested merge and duplicate pnames keep pairing`() {
+        // R77 reviewer LOWs: merge(merge(iwad, pwad), extra)
+        // must not collapse source grouping, and a duplicate
+        // PNAMES in one file must not re-pair its textures.
+        fun lump(build: java.io.ByteArrayOutputStream.() -> Unit): ByteArray {
+            val out = java.io.ByteArrayOutputStream(); out.build(); return out.toByteArray()
+        }
+        fun java.io.ByteArrayOutputStream.le16(v: Int) {
+            write(v and 0xFF); write((v shr 8) and 0xFF)
+        }
+        fun java.io.ByteArrayOutputStream.le32(v: Int) {
+            for (i in 0..3) write((v shr (8 * i)) and 0xFF)
+        }
+        fun java.io.ByteArrayOutputStream.name8(name: String) {
+            val b = ByteArray(8); name.toByteArray(Charsets.US_ASCII).copyInto(b); write(b)
+        }
+        fun picture(value: Int) = lump {
+            le16(4); le16(4); le16(0); le16(0)
+            var offset = 8 + 4 * 4
+            repeat(4) { le32(offset); offset += 9 }
+            repeat(4) { write(0); write(4); write(0); repeat(4) { write(value) }; write(0); write(0xFF) }
+        }
+        fun texture(name: String, patchIndex: Int) = lump {
+            le32(1); le32(8)
+            name8(name); le32(0); le16(4); le16(4); le32(0); le16(1)
+            le16(0); le16(0); le16(patchIndex); le16(0); le16(0)
+        }
+        fun pnames(vararg names: String) = lump {
+            le32(names.size); names.forEach { name8(it) }
+        }
+        val iwad = wad(SyntheticWad.build(lumps = listOf(
+            "PNAMES" to pnames("BASEP"),
+            "TEXTURE1" to texture("BASETEX", 0),
+            "BASEP" to picture(50),
+        )))
+        val pwad = wad(SyntheticWad.build(kind = "PWAD", lumps = listOf(
+            "TEXTURE2" to texture("SKYNEW", 1),
+            "PNAMES" to pnames("BASEP", "SKYP"),
+            // Duplicate PNAMES would renumber SKYNEW's patch
+            // to BASEP if it won; first PNAMES wins.
+            "PNAMES" to pnames("BASEP", "BASEP"),
+            "SKYP" to picture(201),
+        )))
+        val extra = wad(SyntheticWad.build(kind = "PWAD", lumps = listOf(
+            "TITLEPIC" to picture(7),
+        )))
+        val gfx = Graphics(
+            WadParser.merge(listOf(WadParser.merge(listOf(iwad, pwad)), extra)),
+        )
+        assertEquals(201, gfx.texture("SKYNEW").pixel(0, 0))
+        assertEquals(50, gfx.texture("BASETEX").pixel(0, 0))
+    }
+
+    @Test
     fun `sprite rotation resolution`() {
         val gfx = Graphics(wad(SyntheticMapWad.step()))
         assertNotNull(gfx.sprite("TROO", 'A', 1))

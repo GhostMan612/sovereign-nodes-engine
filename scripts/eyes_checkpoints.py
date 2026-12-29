@@ -58,16 +58,53 @@ def checkpoints(plan):
         name = j.get("name", "join")
         safe = "".join(c if c.isalnum() or c in "_-" else "_" for c in name)
         mid, mid_ang = _midpoint(route)
-        # stand inside the join, not on the door line / in the
-        # origin map: inset entry/exit along the route
-        def inset(a, b):
-            d = math.dist(a, b); t = min(48, d / 4) / d if d else 0
-            return [round(a[0] + (b[0] - a[0]) * t, 1),
-                    round(a[1] + (b[1] - a[1]) * t, 1)]
-        pts = [("entry", inset(route[0], route[1]),
+        # R77 eyes minor: short door-to-door joins (8-40u
+        # routes, 16u slabs) put the old d/4 inset camera
+        # inside the closed door sector at tic 1 -- every
+        # checkpoint frame was black-over-void while the join
+        # itself was fine in player context. Entry/exit
+        # cameras now stand a minimum 48u from the route
+        # ends: inset along the route when it is long
+        # enough (at most a third, so entry/mid/exit stay
+        # distinct), otherwise pulled back into the origin /
+        # destination room along the end segment direction,
+        # facing the join like the player approaching it.
+        total = sum(math.dist(route[i], route[i + 1])
+                    for i in range(len(route) - 1))
+        inset_dist = min(48.0, total / 3)
+        def arc_point(dist):
+            """Point at arc distance dist from route start;
+            negative dist extends before the start, dist
+            past total extends past the end."""
+            if dist < 0:
+                a, b = route[0], route[1]
+                d = math.dist(a, b) or 1
+                return [round(a[0] + (b[0] - a[0]) * dist / d, 1),
+                        round(a[1] + (b[1] - a[1]) * dist / d, 1)]
+            if dist > total:
+                a, b = route[-2], route[-1]
+                d = math.dist(a, b) or 1
+                over = dist - total
+                return [round(b[0] + (b[0] - a[0]) * over / d, 1),
+                        round(b[1] + (b[1] - a[1]) * over / d, 1)]
+            left = dist
+            for i in range(len(route) - 1):
+                d = math.dist(route[i], route[i + 1])
+                if d and left <= d:
+                    t = left / d
+                    return [round(route[i][0] +
+                                  (route[i + 1][0] - route[i][0]) * t, 1),
+                            round(route[i][1] +
+                                  (route[i + 1][1] - route[i][1]) * t, 1)]
+                left -= d
+            return list(route[-1])
+        entry_dist = inset_dist if total >= 144 else inset_dist - 48
+        exit_dist = (total - inset_dist if total >= 144
+                     else total - inset_dist + 48)
+        pts = [("entry", arc_point(entry_dist),
                 _angle(route[0], route[1])),
                ("mid", mid, mid_ang),
-               ("exit", inset(route[-1], route[-2]),
+               ("exit", arc_point(exit_dist),
                 _angle(route[-2], route[-1]))]
         for label, (x, y), ang in pts:
             out.append({"join": name, "at": label, "x": x, "y": y,

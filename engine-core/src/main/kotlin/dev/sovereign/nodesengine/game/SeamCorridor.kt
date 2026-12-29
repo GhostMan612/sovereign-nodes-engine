@@ -108,7 +108,12 @@ import dev.sovereign.nodesengine.wad.Vertex
  * has no sector at/above player height (the final-4
  * mainline RED shape, pool min below 56 with per-unit max
  * still unproven), no standable trigger point is proven
- * for that exit: a synthesized
+ * for that exit unless the R77 adjacent-standable
+ * switch-reach proof discharges it (recessed switch
+ * alcove pressed from the standable neighbour, static
+ * tag-0 alcove, one opening, depth + radius <= 48; see
+ * adjacentReachProven -- airlock at best, never grafted):
+ * a synthesized
  * ceiling cannot manufacture reachability, dynamic-sector
  * motion is not lump-proven here (R39 proof bound in
  * docs/phase01/AUTO-STITCH.md: mover inventory, no
@@ -741,15 +746,25 @@ object SeamCorridor {
         // (door/lift/crusher raising headroom at trigger
         // time) is not lump-proven, so it denies here
         // rather than assuming it.
-        val triggerUnits: List<Pair<String, List<Int>>> =
+        // R77 adjacent-standable switch-reach: a low assembly
+        // unit may alternatively prove the recessed alcove
+        // shape (switch pressed from the standable neighbour;
+        // see adjacentReachProven). Sector-11 units never do.
+        val triggerUnits: List<Triple<String, List<Int>, Boolean>> =
             assemblies.mapIndexed { i, assembly ->
-                "assembly $i front sectors " +
-                    "${assembly.allFrontSectors}" to
-                    assembly.allFrontSectors
+                Triple(
+                    "assembly $i front sectors " +
+                        "${assembly.allFrontSectors}",
+                    assembly.allFrontSectors,
+                    adjacentReachProven(map, assembly, options),
+                )
             } + triggerSectors.map { sector ->
-                "sector trigger sector $sector" to listOf(sector)
+                Triple(
+                    "sector trigger sector $sector",
+                    listOf(sector), false,
+                )
             }
-        for ((unit, sectors) in triggerUnits) {
+        for ((unit, sectors, adjacent) in triggerUnits) {
             val headrooms = sectors
                 .filter { it in map.sectors.indices }
                 .map {
@@ -758,8 +773,8 @@ object SeamCorridor {
                 }
             val unitMax = headrooms.maxOrNull()
             val unitMin = headrooms.minOrNull()
-            if (unitMax == null ||
-                unitMax < options.minClearance
+            if ((unitMax == null ||
+                    unitMax < options.minClearance) && !adjacent
             ) {
                 fail(
                     "airlock headroom sector trigger/front " +
@@ -855,6 +870,144 @@ object SeamCorridor {
             xs = xs, xd = xd, y0 = y0, y1 = y1,
             airlockCeilingHeight = airlockCeiling.toInt(),
         )
+    }
+
+    /**
+     * R77 adjacent-standable switch-reach proof (final-4
+     * alcove shape), fail closed on any gap. The authored
+     * exit is a recessed switch alcove: front sector static
+     * below player height, player never enters it, they
+     * press the S1 switch from the standable neighbour --
+     * which is how the airlock actually fires (SeamHost
+     * proximity <= 48 to the trigger line; use range 64).
+     * The R39 dynamic-sector premise is disproven on the
+     * final-4 lumps (tag 0, no movers, headroom never
+     * rises), so no mover window is assumed here either:
+     *  1. trigger kind is switch-press only;
+     *  2. exactly one front (alcove) sector, tag 0, no
+     *     bounding special lines (trigger lines are inert
+     *     at bake), non-secret;
+     *  3. exactly one opening line-set to exactly one
+     *     neighbour: two-sided, special 0, not impassable,
+     *     total width >= 32, laterally overlapping the
+     *     switch segment, neighbour headroom >=
+     *     minClearance, non-secret, and no competing mover
+     *     (lines targeting the neighbour tag must all be
+     *     teleport specials -- a teleport landing sector is
+     *     not a mover; unknown specials deny);
+     *  4. reach arithmetic: alcove depth (opening plane to
+     *     switch line) + player radius 16 <= 48 host
+     *     proximity and <= 64 use range.
+     * Entry path to the neighbour is a census obligation
+     * (schema /9 entry_path), not an engine one: at runtime
+     * the player standing in the neighbour is the proof of
+     * arrival. Conversion is VOID_AIRLOCK at best, never
+     * GRAFTED/GREEN.
+     */
+    private fun adjacentReachProven(
+        map: MapData,
+        assembly: TriggerAssembly,
+        options: SeamCorridorOptions,
+    ): Boolean {
+        if (assembly.kind != TriggerKind.SWITCH) return false
+        val fronts = assembly.allFrontSectors.distinct()
+        if (fronts.size != 1) return false
+        val alcove = fronts.single()
+        if (alcove !in map.sectors.indices) return false
+        val alcoveSec = map.sectors[alcove]
+        if (alcoveSec.tag != 0 ||
+            alcoveSec.special == SECRET_SPECIAL
+        ) return false
+        fun sectorOf(line: Linedef, side: Int): Int {
+            val sd = if (side == 0) line.side0 else line.side1
+            return if (sd in map.sidedefs.indices) {
+                map.sidedefs[sd].sector
+            } else -1
+        }
+        val triggerLines = assembly.lineIndices.toSet()
+        val openings = mutableListOf<Int>()
+        var neighbour = -1
+        for ((index, line) in map.linedefs.withIndex()) {
+            val a = sectorOf(line, 0)
+            val b = sectorOf(line, 1)
+            if (alcove != a && alcove != b) continue
+            if (index in triggerLines) continue
+            if (line.special != 0) return false
+            val other = if (a == alcove) b else a
+            if (other < 0 || other == alcove) continue
+            if (line.impassable) return false
+            if (neighbour == -1) neighbour = other
+            if (other != neighbour) return false
+            openings += index
+        }
+        if (neighbour !in map.sectors.indices ||
+            openings.isEmpty()
+        ) return false
+        val neighSec = map.sectors[neighbour]
+        if (neighSec.special == SECRET_SPECIAL ||
+            neighSec.ceilingHeight - neighSec.floorHeight <
+            options.minClearance
+        ) return false
+        // No competing mover on the neighbour: every line
+        // targeting its tag must be a teleport special.
+        if (neighSec.tag != 0) {
+            val teleports = setOf(
+                39, 97, 125, 126, 174, 195, 207, 208, 209, 210,
+            )
+            if (map.linedefs.any {
+                    it.tag == neighSec.tag && it.special != 0 &&
+                        it.special !in teleports
+                }
+            ) return false
+        }
+        fun vertex(index: Int): Vertex? =
+            map.vertexes.getOrNull(index)
+        var openingWidth = 0.0
+        val openingPoints = mutableListOf<Vertex>()
+        for (index in openings) {
+            val line = map.linedefs[index]
+            val p = vertex(line.v1) ?: return false
+            val q = vertex(line.v2) ?: return false
+            openingWidth += kotlin.math.hypot(
+                (q.x - p.x).toDouble(), (q.y - p.y).toDouble(),
+            )
+            openingPoints += p
+            openingPoints += q
+        }
+        if (openingWidth < 32.0) return false
+        // Depth + lateral alignment against each switch
+        // segment: some segment must laterally overlap the
+        // opening and sit within reach of the opening plane.
+        var proven = false
+        for (index in assembly.lineIndices) {
+            val line = map.linedefs.getOrNull(index) ?: continue
+            val p = vertex(line.v1) ?: continue
+            val q = vertex(line.v2) ?: continue
+            val dx = (q.x - p.x).toDouble()
+            val dy = (q.y - p.y).toDouble()
+            val len = kotlin.math.hypot(dx, dy)
+            if (len == 0.0) continue
+            val projections = openingPoints.map {
+                ((it.x - p.x) * dx + (it.y - p.y) * dy) / len
+            }
+            val overlap = minOf(len, projections.max()) -
+                maxOf(0.0, projections.min())
+            if (overlap <= 0.0) continue
+            val depth = openingPoints.minOf { point ->
+                val t = (((point.x - p.x) * dx +
+                    (point.y - p.y) * dy) / (len * len))
+                    .coerceIn(0.0, 1.0)
+                kotlin.math.hypot(
+                    point.x - (p.x + t * dx),
+                    point.y - (p.y + t * dy),
+                )
+            }
+            if (depth + Simulator.PLAYER_RADIUS <= 48.0 &&
+                depth + Simulator.PLAYER_RADIUS <=
+                Simulator.USE_RANGE.toDouble()
+            ) proven = true
+        }
+        return proven
     }
 
     /** Validate one seam and, if it can be grafted, return its plan.
