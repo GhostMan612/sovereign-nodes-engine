@@ -7,8 +7,8 @@ import dev.sovereign.nodesengine.core.BuildKind
 import dev.sovereign.nodesengine.core.CampaignMode
 import dev.sovereign.nodesengine.core.EngineProfile
 import dev.sovereign.nodesengine.core.EngineRegistries
+import dev.sovereign.nodesengine.core.Id24Lumps
 import dev.sovereign.nodesengine.core.installArenaPads
-import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.sim.TicStream
@@ -110,7 +110,16 @@ object Walk {
             .map { it.substringBefore('#').trim() }
             .firstOrNull { it.startsWith("skill ") }
             ?.removePrefix("skill ")?.trim()?.toIntOrNull()?.coerceIn(1, 5) ?: 4
-        val sim = Simulator(map, registries(), seed, skill)
+        // R75: parse ID24/UMAPINFO from the merged wad and hand the
+        // map's entry to the sim, like EngineHost does. The walk sim
+        // stays VANILLA_STRICT, so playsim consumption (boss
+        // actions/music/statics) remains inert and state hashes /
+        // walk anchors do not move; the declared skytexture is
+        // applied cosmetically at frame export (Eyes.renderFrame).
+        val regs = registries()
+        Id24Lumps.loadInto(wad, regs)
+        val sim = Simulator(map, regs, seed, skill,
+            umapInfo = regs.id24.umapInfo?.mapNamed(mapName))
         val cmds = mutableListOf<TicCmd>()
         val frames = mutableListOf<FrameMark>()
         val pngs = LinkedHashMap<String, ByteArray>()
@@ -132,7 +141,11 @@ object Walk {
         fun markFrame(name: String) {
             // Render at sim tic: tic=0 froze animated decor/sky in
             // every walk frame (same freeze Eyes had pre-r4).
-            val frame = Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
+            // R75: same composition as eyes/device (UMAPINFO sky +
+            // view weapon). Frame sha changes where a weapon lump
+            // or a non-SKY1 declared sky is present; state hash
+            // is untouched (cosmetic layer only).
+            val frame = Eyes.renderFrame(sim, graphics)
             pngs[name] = FrameExport.toPng(frame, graphics)
             frames += FrameMark(name, sim.tic, frame.sha256(), sim.stateHash())
             log.appendLine(
@@ -339,7 +352,10 @@ object Walk {
             is MapResult.Err -> return "ERROR: ${r.error}"
             is MapResult.Ok -> r.map
         }
-        val sim = Simulator(map, registries(), decoded.seed, decoded.skill)
+        val regs = registries()
+        Id24Lumps.loadInto(wad, regs)
+        val sim = Simulator(map, regs, decoded.seed, decoded.skill,
+            umapInfo = regs.id24.umapInfo?.mapNamed(mapName))
         decoded.cmds.forEach { sim.tick(it) }
         return sim.stateHash()
     }

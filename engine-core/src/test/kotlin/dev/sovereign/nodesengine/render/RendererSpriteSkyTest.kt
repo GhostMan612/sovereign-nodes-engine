@@ -52,6 +52,28 @@ class RendererSpriteSkyTest {
     }
 
     @Test
+    fun `merged campaign lump skies mirror declared umapinfo`() {
+        // R75: plans op1-op8 cumulative skytexture per lump; the
+        // no-UMAPINFO fallback must agree, or headless frames show
+        // the episode-1 sky on every operation.
+        assertEquals("SKY1", Renderer.skyTextureForMap("E9M1"))
+        assertEquals("SKY1", Renderer.skyTextureForMap("E9M2"))
+        assertEquals("SKY2", Renderer.skyTextureForMap("E9M3"))
+        assertEquals("SKY2", Renderer.skyTextureForMap("E9M4"))
+        assertEquals("SKY3", Renderer.skyTextureForMap("E9M5"))
+        assertEquals("SKY3", Renderer.skyTextureForMap("E9M6"))
+        assertEquals("SKY4", Renderer.skyTextureForMap("E9M7"))
+        assertEquals("SKY4", Renderer.skyTextureForMap("E9M8"))
+        assertEquals("SKY5", Renderer.skyTextureForMap("E9M9"))
+        assertEquals("SKY5", Renderer.skyTextureForMap("e8m1"))
+        // Negative controls: neighbours outside the merged set
+        // keep the first-present chain (null), never a guessed sky.
+        assertEquals(null, Renderer.skyTextureForMap("E8M2"))
+        assertEquals(null, Renderer.skyTextureForMap("E9M0"))
+        assertEquals(null, Renderer.skyTextureForMap("E5M1"))
+    }
+
+    @Test
     fun `episode sky renders instead of first present sky1`() {
         // SKY3 as a solid 4096B flat lump (texture/flat interchange);
         // value 77 appears only if the E3 sky is chosen over SKY1.

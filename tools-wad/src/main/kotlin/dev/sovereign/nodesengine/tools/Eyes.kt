@@ -1,5 +1,7 @@
 package dev.sovereign.nodesengine.tools
 
+import dev.sovereign.nodesengine.game.ViewWeapon
+import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
@@ -48,11 +50,47 @@ object Eyes {
         135, 136, 137,
     )
 
+    /**
+     * Headless frame composition (R75), shared by Eyes captures,
+     * Walk frame marks, and the desktop Viewer so proof frames
+     * match the device host:
+     *  - UMAPINFO skytexture: the walk/viewer sims run
+     *    VANILLA_STRICT, where ID24 statics are inert by design
+     *    (applyId24Statics is id24Active-gated), so the declared
+     *    sky never reached sector state headless. Apply it here,
+     *    on the render copy only — playsim, state hashes, and
+     *    saves never see it. Sectors that already carry a
+     *    skyTexture (Boom transfer / host-applied UMAPINFO) keep
+     *    theirs; only bare F_SKY1 ceilings take the declared sky.
+     *    No UMAPINFO entry -> Renderer.skyTextureForMap fallback
+     *    (merged-lump table) inside Renderer.
+     *  - View weapon: Renderer.render draws the 3D view only;
+     *    EngineHost composites ViewWeapon over it. Headless
+     *    frames skipped that step and showed no weapon at all.
+     * Render at the sim tic (lane08): tic=0 froze animated
+     * decor/pickup frames and sky scroll/fire in every capture,
+     * while the host passes sim.tic — proof frames lied.
+     */
+    fun renderFrame(sim: Simulator, graphics: Graphics): FrameBuffer {
+        val declaredSky = sim.umapInfo?.skyTexture
+        val renderMap = sim.toMapData()
+        val framed = if (declaredSky == null) renderMap else MapData(
+            renderMap.name, renderMap.things, renderMap.linedefs,
+            renderMap.sidedefs, renderMap.vertexes, renderMap.segs,
+            renderMap.subsectors, renderMap.nodes,
+            renderMap.sectors.map { sector ->
+                if (sector.skyTexture == null && sector.isSkyCeiling)
+                    sector.copy(skyTexture = declaredSky) else sector
+            },
+            renderMap.rejectSize, renderMap.blockmap, renderMap.reject,
+        )
+        val frame = Renderer.render(framed, graphics, sim.camera(), tic = sim.tic)
+        ViewWeapon.draw(frame, sim, graphics)
+        return frame
+    }
+
     fun capture(sim: Simulator, map: MapData, graphics: Graphics, label: String): Capture {
-        // Render at the sim tic (lane08): tic=0 froze animated
-        // decor/pickup frames and sky scroll/fire in every capture,
-        // while the host passes sim.tic — proof frames lied.
-        val frame = Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
+        val frame = renderFrame(sim, graphics)
         val json = semanticJson(sim, map, label)
         val visible = visibleMonsters(sim)
         val caption = "tic=${sim.tic} $label hp=${sim.health} armor=${sim.armor} " +

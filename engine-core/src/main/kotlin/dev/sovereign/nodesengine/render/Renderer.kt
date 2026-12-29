@@ -191,9 +191,26 @@ object Renderer {
      * chapters keep the first-present chain). Caller falls back to the
      * SKY1..SKY4 chain when the preferred lump is absent (shareware /
      * PWAD without that sky), so no map loses its sky.
+     *
+     * Merged campaign lumps (R75): the stitched operations carry
+     * their sky in UMAPINFO skytexture (plans op1-op8, cumulative),
+     * but a headless/strict render has no ID24 statics applied, so
+     * the merged lumps fell through to the SKY1 chain and every
+     * operation showed the episode-1 sky. This table mirrors the plans'
+     * declared skytexture per lump as the no-UMAPINFO fallback:
+     * E9M1/E9M2 SKY1, E9M3/E9M4 SKY2, E9M5/E9M6 SKY3,
+     * E9M7/E9M8 SKY4, E9M9/E8M1 SKY5. A per-sector skyTexture
+     * (UMAPINFO/transfer, applied by the host) still wins above.
      */
     fun skyTextureForMap(mapName: String): String? {
         val name = mapName.uppercase()
+        when (name) {
+            "E9M1", "E9M2" -> return "SKY1"
+            "E9M3", "E9M4" -> return "SKY2"
+            "E9M5", "E9M6" -> return "SKY3"
+            "E9M7", "E9M8" -> return "SKY4"
+            "E9M9", "E8M1" -> return "SKY5"
+        }
         Regex("E([1-4])M[1-9]").matchEntire(name)?.let {
             return "SKY" + it.groupValues[1]
         }

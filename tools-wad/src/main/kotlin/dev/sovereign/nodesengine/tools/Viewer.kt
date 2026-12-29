@@ -6,6 +6,7 @@ import dev.sovereign.nodesengine.audio.MusicBankKind
 import dev.sovereign.nodesengine.audio.MusicCatalog
 import dev.sovereign.nodesengine.game.Automap
 import dev.sovereign.nodesengine.game.AutomapState
+import dev.sovereign.nodesengine.core.Id24Lumps
 import dev.sovereign.nodesengine.game.Hud
 import dev.sovereign.nodesengine.game.PaletteShift
 import dev.sovereign.nodesengine.render.FrameBuffer
@@ -50,7 +51,12 @@ fun viewMain(args: Array<String>) {
         is MapResult.Ok -> r.map
     }
     val graphics = Graphics(wad)
-    val sim = Simulator(map, Walk.registries(), seed = 42)
+    // R75: same UMAPINFO wiring as Walk/EngineHost (strict sim;
+    // sky applied at frame composition, playsim inert).
+    val regs = Walk.registries()
+    Id24Lumps.loadInto(wad, regs)
+    val sim = Simulator(map, regs, seed = 42,
+        umapInfo = regs.id24.umapInfo?.mapNamed(args[2]))
     // M5 desktop sound (optional): javax.sound line if available,
     // M toggles mute. Headless/no-device = silent, never fatal.
     val audio = AudioEngine(wad)
@@ -143,10 +149,14 @@ fun viewMain(args: Array<String>) {
             }
             val fb = if (showAutomap) {
                 FrameBuffer().also { Automap.draw(it, sim, automapState) }
+                    .also { Hud.drawStatusBar(it, sim, graphics) }
             } else {
-                Renderer.render(sim.toMapData(), graphics, sim.camera(), tic = sim.tic)
+                // R75: renderFrame composites sky + view weapon;
+                // HUD draws over the weapon (host draw order).
+                Eyes.renderFrame(sim, graphics).also { frame ->
+                    Hud.drawStatusBar(frame, sim, graphics)
+                }
             }
-            Hud.drawStatusBar(fb, sim, graphics)
             if (paused) Hud.drawText(fb, 140, 90, "PAUSED", Hud.YELLOW, scale = 2)
             val palette = graphics.palettes.getOrElse(PaletteShift.index(sim)) { graphics.palette }
             for (y in 0 until fb.height) for (x in 0 until fb.width) {
