@@ -252,7 +252,9 @@ class HeadlessSkyWeaponTest {
         val graphics = Graphics(wad)
         val map = (MapLoader.load(wad, "E9M9") as MapResult.Ok).map
         val sim = Simulator(map, Walk.registries(), 42, 4)
-        val camera = Camera(sim.xUnits, sim.yUnits, sim.angleDegrees + 180.0)
+        // Offset toward the east wall: the room is a symmetric
+        // square, so a pure 180-degree turn renders identically.
+        val camera = Camera(sim.xUnits + 384.0, sim.yUnits, sim.angleDegrees)
         val viewport = Viewport(960, 540)
         val hashBefore = sim.stateHash()
 
