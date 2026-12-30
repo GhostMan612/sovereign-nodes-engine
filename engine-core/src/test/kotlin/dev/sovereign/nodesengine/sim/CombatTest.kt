@@ -686,6 +686,19 @@ class CombatTest {
     }
 
     @Test
+    fun `corpse beside a step does not pop up onto it`() {
+        // Reviewer r80: footprint-floor carry snapped a grounded
+        // corpse within radius of a higher sector up onto the step.
+        val s = sim(SyntheticMapWad.step())
+        val imp = s.things.single { it.type == 3001 }
+        imp.xRaw = 120 shl 16; imp.yRaw = 0; imp.zRaw = 0
+        s.damageThing(imp, 10_000, -2)
+        repeat(10) { s.tick(TicCmd.EMPTY) }
+        assertEquals(0, imp.zRaw,
+            "corpse popped onto step: z=${imp.zRaw shr 16}")
+    }
+
+    @Test
     fun `D5r17 chase settle only on displacement`() {
         // Step map: imp east on floor 32. Placed below that
         // floor, its chase destination step check fails, so it

@@ -4766,8 +4766,10 @@ class Simulator(
      * altitude (or any monster killed with upward momentum / over
      * a floor that later dropped) hung in the air forever.
      * Corpses now slide with friction and fall under gravity to
-     * the footprint floor, like living non-flying things; a floor
-     * rising under a corpse carries it up.
+     * the center-sector floor; a floor rising under a corpse
+     * carries it up. Center floor, not footprint (reviewer r80):
+     * footprint is the highest floor touching the radius, so a
+     * grounded corpse beside a step would pop up onto it.
      */
     private fun updateCorpse(thing: ThingState) {
         if (thing.momXRaw != 0 || thing.momYRaw != 0) {
@@ -4779,20 +4781,22 @@ class Simulator(
             thing.momYRaw = (thing.momYRaw.toLong() * 59392 shr 16).toInt()
         }
         val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw)) ?: return
-        val floorRaw = bboxFloorCeil(
-            thing.xRaw, thing.yRaw, thing.radius,
-            thing.definition?.height ?: 56,
-        )?.first ?: sector.floorRaw
-        if (thing.zRaw > floorRaw) {
+        val floorRaw = sector.floorRaw
+        if (thing.zRaw > floorRaw || thing.momZRaw > 0) {
             val gravity = if (mbf21Active &&
                 mbf21BitsOf(thing) and Mbf21ThingBits.LOGRAV != 0
             ) GRAVITY_RAW / 8 else GRAVITY_RAW
             thing.momZRaw -= gravity
             thing.zRaw += thing.momZRaw
+            val ceilRaw = sector.ceilRaw - ((thing.definition?.height ?: 56) shl 16)
+            if (thing.zRaw > ceilRaw && ceilRaw > floorRaw) {
+                thing.zRaw = ceilRaw; thing.momZRaw = minOf(thing.momZRaw, 0)
+            }
             if (thing.zRaw <= floorRaw) {
                 thing.zRaw = floorRaw; thing.momZRaw = 0
             }
         } else if (thing.zRaw < floorRaw) {
+            // Floor rose under the corpse (lift): carry it up.
             thing.zRaw = floorRaw; thing.momZRaw = 0
         } else {
             thing.momZRaw = 0
