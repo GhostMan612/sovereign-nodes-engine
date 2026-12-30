@@ -3824,6 +3824,7 @@ class Simulator(
             when (thing.phase) {
                 ThingPhase.REMOVED -> continue
                 ThingPhase.DEAD -> {
+                    updateCorpse(thing)
                     // Death frame chain keeps running (M8 frame machine).
                     if (mbf21Active && thing.frameDriven) updateFrameThing(thing)
                 }
@@ -4756,6 +4757,46 @@ class Simulator(
         if (openingCeil - openingFloor < height shl 16) return true
         if (self.definition?.flying != true && openingFloor - self.zRaw > STEP_HEIGHT shl 16) return true
         return false
+    }
+
+    /**
+     * Corpse physics (Glenn, 29 Dec 2026: dead enemies floated
+     * mid-air). The DEAD phase previously ran no momentum or
+     * gravity at all, so a flying monster killed at its +24 spawn
+     * altitude (or any monster killed with upward momentum / over
+     * a floor that later dropped) hung in the air forever.
+     * Corpses now slide with friction and fall under gravity to
+     * the footprint floor, like living non-flying things; a floor
+     * rising under a corpse carries it up.
+     */
+    private fun updateCorpse(thing: ThingState) {
+        if (thing.momXRaw != 0 || thing.momYRaw != 0) {
+            val nx = thing.xRaw + thing.momXRaw
+            val ny = thing.yRaw + thing.momYRaw
+            if (tryMoveEntity(nx, ny, thing)) { thing.xRaw = nx; thing.yRaw = ny }
+            else { thing.momXRaw = 0; thing.momYRaw = 0 }
+            thing.momXRaw = (thing.momXRaw.toLong() * 59392 shr 16).toInt()
+            thing.momYRaw = (thing.momYRaw.toLong() * 59392 shr 16).toInt()
+        }
+        val sector = sectors.getOrNull(sectorIndexAt(thing.xRaw, thing.yRaw)) ?: return
+        val floorRaw = bboxFloorCeil(
+            thing.xRaw, thing.yRaw, thing.radius,
+            thing.definition?.height ?: 56,
+        )?.first ?: sector.floorRaw
+        if (thing.zRaw > floorRaw) {
+            val gravity = if (mbf21Active &&
+                mbf21BitsOf(thing) and Mbf21ThingBits.LOGRAV != 0
+            ) GRAVITY_RAW / 8 else GRAVITY_RAW
+            thing.momZRaw -= gravity
+            thing.zRaw += thing.momZRaw
+            if (thing.zRaw <= floorRaw) {
+                thing.zRaw = floorRaw; thing.momZRaw = 0
+            }
+        } else if (thing.zRaw < floorRaw) {
+            thing.zRaw = floorRaw; thing.momZRaw = 0
+        } else {
+            thing.momZRaw = 0
+        }
     }
 
     private fun applyThingMomentum(thing: ThingState) {

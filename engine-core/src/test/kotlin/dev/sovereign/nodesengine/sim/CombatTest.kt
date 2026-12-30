@@ -660,6 +660,32 @@ class CombatTest {
     }
 
     @Test
+    fun `corpse falls to floor instead of floating`() {
+        // Glenn 29 Dec 2026: dead enemies floated mid-air. A
+        // flying monster spawns at floor+24; killed there, its
+        // corpse must fall to the floor under gravity.
+        val s = sim(roomWith(intArrayOf(256, 64, 0, 3005, 7)))
+        val caco = s.things.single { it.type == 3005 }
+        val floorRaw = caco.zRaw - (24 shl 16)
+        assertTrue(caco.zRaw > floorRaw, "caco did not spawn elevated")
+        s.damageThing(caco, 10_000, -2)
+        assertEquals(Simulator.ThingPhase.DEAD, caco.phase)
+        repeat(35) { s.tick(TicCmd.EMPTY) }
+        assertEquals(floorRaw, caco.zRaw,
+            "corpse floated: z=${caco.zRaw shr 16} floor=${floorRaw shr 16}")
+        assertEquals(0, caco.momZRaw)
+        // Non-flying corpse knocked upward also settles.
+        val s2 = sim(roomWith(intArrayOf(256, 64, 0, 3001, 7)))
+        val imp = s2.things.single { it.type == 3001 }
+        val impFloor = imp.zRaw
+        imp.zRaw += 40 shl 16
+        s2.damageThing(imp, 10_000, -2)
+        repeat(35) { s2.tick(TicCmd.EMPTY) }
+        assertEquals(impFloor, imp.zRaw,
+            "imp corpse floated: z=${imp.zRaw shr 16} floor=${impFloor shr 16}")
+    }
+
+    @Test
     fun `D5r17 chase settle only on displacement`() {
         // Step map: imp east on floor 32. Placed below that
         // floor, its chase destination step check fails, so it
