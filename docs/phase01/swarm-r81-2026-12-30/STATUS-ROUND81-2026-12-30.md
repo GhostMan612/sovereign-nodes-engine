@@ -22,8 +22,8 @@
   NR3>NR4 -520 drop (22 rects @24). Between-pair joins are
   virtual elevator vista chambers; physical stitch inside
   pairs only. Tags clean (no 666/667/999, max <=35).
-  Assumed naming E8M11/OPSEAM20, E8M12/OPSEAM21,
-  E8M13/OPSEAM22 — subject to naming cascade below.
+  Naming E7M2/OPSEAM20, E7M3/OPSEAM21,
+  E7M4/OPSEAM22 — adopted cascade below (30 Dec 2026).
   Full table outside git:
   `~/workspace/hallway-op16-2026-12-30/REPORT.md`.
 - Lane Op17 (measured): Plutonia MAP01-07 (PL01-PL07,
@@ -39,7 +39,7 @@
   sectors 108/110/112 (+1000 blocks would break 999 unless
   preserved or bossRegions carries it). Authored spec107
   exactly 1 (PL04, preserved; connective adds zero).
-  Assumed naming E8M14/OPSEAM23 — subject to cascade.
+  Naming E7M5/OPSEAM23 — adopted cascade below.
   Full table: `~/workspace/hallway-op17-2026-12-30/REPORT.md`.
 - Lane Op15 host prep (spec, no code): two headline host
   findings at `5fdc109`. (1) **MAP30 boss gate not
@@ -68,19 +68,22 @@
   shape** — `WadFile.EPISODE_MAP = Regex("E[1-9]M[1-9]")`
   does not match E8M10 (marker/music/sky tables assume
   single-digit), so the assumed Op15 NR lump E8M10/
-  OPSEAM19 needs a real decision. **Recommendation
-  (option A): confirm E8M2-E8M9/OPSEAM11-18; NR lump =
-  E7M1/OPSEAM19**, following the recorded scheme
+  OPSEAM19 needed a real decision. **Adopted 30 Dec
+  2026 (Glenn you-decide-best; Phoenix option A):
+  E8M2-E8M9/OPSEAM11-18 confirmed as assumed; NR lump =
+  E7M1/OPSEAM19** (not E8M10), following the recorded
+  scheme
   E8M1-E8M9 then E7M1-E7M9 with zero engine widening;
   decouple lump-name and OPSEAM series forever (OPSEAM
-  numbers never move once baked). Option B (literal E8M10)
-  requires widening every E[1-9]M[1-9]-shaped regex/table
-  and makes every future lump two-digit. Origin spelling
-  NR1/NR2 vs MAP01/MAP02 is an independent call.
-  **Glenn's call** — confirm now while rename is free;
-  after release it is breaking (save/demo/automap/snapshot
-  state, shared packs). Op16/Op17 assumed names above
-  (E8M11-14) inherit whatever prefix Glenn confirms.
+  numbers never move once baked). Option B (literal
+  E8M10) rejected: it would require widening every
+  E[1-9]M[1-9]-shaped regex/table and make every future
+  lump two-digit. Origin spelling NR1/NR2 vs MAP01/MAP02
+  remains an independent call. Cascade onward: Op16
+  E7M2/OPSEAM20 + E7M3/OPSEAM21 + E7M4/OPSEAM22, Op17
+  E7M5/OPSEAM23; OPSEAM numbers unchanged throughout.
+  Canonical table:
+  `docs/phase01/swarm-r82-2026-12-30/NAMING-CASCADE-ADOPTED-2026-12-30.md`.
   Spec: `~/workspace/naming-cascade-2026-12-30/SPEC.md`.
 - Eyes lane: **flag-stopped, no proof this round** — no
   frames produced or claimed. Resume needs Glenn's fresh
@@ -91,5 +94,6 @@
   hallways (Thursday queue Op9-Op16 ahead); host
   integration later on Glenn yes.
 - Owed: PR #11 merge (Glenn), device retest (Glenn),
-  naming cascade option A/B + NR origin spelling (Glenn),
-  eyes lane resume go-ahead (Glenn).
+  NR origin spelling (Glenn; naming cascade adopted
+  option A 30 Dec 2026), eyes lane resume go-ahead
+  (Glenn).

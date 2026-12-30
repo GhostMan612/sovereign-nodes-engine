@@ -20,9 +20,11 @@
   sectors, [NR1-NR2] 5,654 / 1,245; no secret in band;
   MAP30 has no exit line (boss-brain death gate into the
   virtual bridge to NR1); hardest joins MAP28>MAP29 +648
-  rise and NR1>NR2 tunnel-out. Assumed naming E8M9/
-  OPSEAM18 + E8M10/OPSEAM19 — Glenn confirm owed (NR pair
-  may want a new episode prefix). Full table outside git:
+  rise and NR1>NR2 tunnel-out. Naming E8M9/OPSEAM18 +
+  E7M1/OPSEAM19 — adopted 30 Dec 2026 (Glenn
+  you-decide-best; Phoenix option A, not E8M10; see
+  `docs/phase01/swarm-r82-2026-12-30/`). Full table
+  outside git:
   `~/workspace/hallway-op15-2026-12-29/REPORT.md`, board
   `2617e3c4`; Op14 host prep
   `~/workspace/op14-host-prep/SPEC.md` (E8M8/OPSEAM17
