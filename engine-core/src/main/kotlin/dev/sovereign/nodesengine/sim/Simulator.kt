@@ -198,6 +198,18 @@ class Simulator(
             0, "boss door", kind = SpecialKind.DOOR, repeatable = false,
             speedRaw = 4 shl 16, waitTics = -1)
 
+        /** Final corpse frame per editor number: last letter of
+         *  the documented dying sequence (DoomWiki data tables).
+         *  Lost soul / pain elemental leave no corpse normally;
+         *  their last dying letter is the explosion's end. */
+        private val CORPSE_FRAME = mapOf(
+            3004 to 'L', 9 to 'L', 65 to 'N', 3001 to 'M',
+            3002 to 'N', 58 to 'N', 3006 to 'K', 3005 to 'L',
+            3003 to 'O', 69 to 'O', 64 to 'Z', 66 to 'Q',
+            67 to 'T', 68 to 'P', 71 to 'M', 84 to 'M',
+            16 to 'P', 7 to 'S', 72 to 'M',
+        )
+
         // 8-way monster movement directions (D5 round 3):
         // 0=E 1=NE 2=N 3=NW 4=W 5=SW 6=S 7=SE.
         private val DIR_X = intArrayOf(1, 1, 0, -1, -1, -1, 0, 1)
@@ -2825,10 +2837,14 @@ class Simulator(
      * DEH sprite table, letter = subnumber low bits, bright = the
      * documented 32768 subnumber bit. Table-AI monsters use the
      * documented idle (first two walking frames) and chase (A-D)
-     * cycles at the definition's frame tics; attack/pain/dead letters
-     * E/G/K are a labeled approximation (no per-monster frame table
-     * in-repo yet) and the renderer falls back to frame A when that
-     * lump is absent, so a wrong letter can never hide a thing.
+     * cycles at the definition's frame tics; attack/pain letters
+     * E/G are a labeled approximation and the renderer falls back
+     * to frame A when that lump is absent, so a wrong letter can
+     * never hide a thing. Dead things draw their documented final
+     * corpse frame (last letter of each monster's dying sequence,
+     * DoomWiki data tables): a generic mid-death letter left the
+     * cacodemon corpse standing 66u tall instead of the squashed
+     * 49u HEADL heap on the floor (Glenn, 29 Dec 2026).
      */
     private fun renderSprite(thing: ThingState): Triple<Char, Boolean, String?> {
         val def = thing.definition
@@ -2842,7 +2858,7 @@ class Simulator(
         }
         if (def?.monster != true) return Triple('A', false, def?.spritePrefix)
         val frame = when {
-            thing.phase == ThingPhase.DEAD -> 'K'
+            thing.phase == ThingPhase.DEAD -> CORPSE_FRAME[thing.type] ?: 'K'
             thing.phase == ThingPhase.PAIN -> 'G'
             thing.pendingAttackTics > 0 -> 'E'
             thing.phase == ThingPhase.CHASE -> {

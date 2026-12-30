@@ -156,7 +156,8 @@ class RendererSpriteSkyTest {
         assertTrue(rendered().spriteFrame in 'A'..'B', "idle A/B")
         assertEquals(imp.zRaw / 65536.0, rendered().spriteZ)
         imp.phase = Simulator.ThingPhase.DEAD
-        assertEquals('K', rendered().spriteFrame, "dead corpse frame")
+        assertEquals('M', rendered().spriteFrame,
+            "dead imp draws final corpse frame M, not mid-death K")
         imp.phase = Simulator.ThingPhase.PAIN
         assertEquals('G', rendered().spriteFrame, "pain frame")
         imp.phase = Simulator.ThingPhase.CHASE

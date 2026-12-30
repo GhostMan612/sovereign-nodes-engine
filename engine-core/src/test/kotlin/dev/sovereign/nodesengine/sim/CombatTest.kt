@@ -674,6 +674,12 @@ class CombatTest {
         assertEquals(floorRaw, caco.zRaw,
             "corpse floated: z=${caco.zRaw shr 16} floor=${floorRaw shr 16}")
         assertEquals(0, caco.momZRaw)
+        // Glenn 29 Dec 2026: corpse still looked floating because
+        // the render copy drew mid-death frame K (66u tall); the
+        // final corpse frame is L, the squashed heap on the floor.
+        assertEquals('L',
+            s.toMapData().things.single { it.type == 3005 }.spriteFrame,
+            "cacodemon corpse frame")
         // Non-flying corpse knocked upward also settles.
         val s2 = sim(roomWith(intArrayOf(256, 64, 0, 3001, 7)))
         val imp = s2.things.single { it.type == 3001 }
