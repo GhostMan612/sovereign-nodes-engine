@@ -2,8 +2,10 @@ package dev.sovereign.nodesengine.tools
 
 import dev.sovereign.nodesengine.game.Hud
 import dev.sovereign.nodesengine.game.ViewWeapon
+import dev.sovereign.nodesengine.render.Camera
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
+import dev.sovereign.nodesengine.render.Viewport
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.wad.Graphics
@@ -77,8 +79,16 @@ object Eyes {
      * Render at the sim tic (lane08): tic=0 froze animated
      * decor/pickup frames and sky scroll/fire in every capture,
      * while the host passes sim.tic — proof frames lied.
+     * [camera]/[viewport] (R80): test-player shots stand a camera
+     * elsewhere at 960×540; weapon/HUD scale to any viewport, so
+     * shots route here instead of bare Renderer.render (which
+     * dropped weapon, status bar, and the declared sky).
      */
-    fun renderFrame(sim: Simulator, graphics: Graphics): FrameBuffer {
+    fun renderFrame(
+        sim: Simulator, graphics: Graphics,
+        camera: Camera = sim.camera(),
+        viewport: Viewport = Viewport.RETRO,
+    ): FrameBuffer {
         val declaredSky = sim.umapInfo?.skyTexture
         val renderMap = sim.toMapData()
         val framed = if (declaredSky == null) renderMap else MapData(
@@ -91,7 +101,7 @@ object Eyes {
             },
             renderMap.rejectSize, renderMap.blockmap, renderMap.reject,
         )
-        val frame = Renderer.render(framed, graphics, sim.camera(), tic = sim.tic)
+        val frame = Renderer.render(framed, graphics, camera, tic = sim.tic, viewport = viewport)
         ViewWeapon.drawUnderHud(frame, sim, graphics) { hudFrame ->
             Hud.drawStatusBarAnchored(hudFrame, sim, graphics)
         }

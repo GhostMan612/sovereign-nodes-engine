@@ -155,9 +155,16 @@ transcription of any external Ops document.
   Detail: `swarm-r71-2026-12-28/STATUS-ROUND71-2026-12-28.md`.
   This is the pre-R79 baseline: the R79 reviewed-choice
   conversion (adjacent-reach bullet below) moves the
-  final-4 to YELLOW-AIRLOCK, expected GREEN 0 /
-  YELLOW-AIRLOCK 120 / RED 108, denials 787, pending
-  producer-overlay merge + re-census verification.
+  final-4 to YELLOW-AIRLOCK. **Re-census VERIFIED R80
+  (29 Dec 2026):** producer regenerated + persisted
+  outside git, compile + check PASS — GREEN 0 /
+  YELLOW-AIRLOCK 120 / RED 108, clusters 76, denials
+  **786** correct-field (**787** in the legacy counting
+  that produced this baseline; baseline denials are 790
+  correct / 791 legacy — the extra legacy denial is one
+  spurious `G-PORTAL-SECRET` from the carried
+  tag-9-vs-special-9 `portal_secret` field defect on
+  TNT MAP05>MAP06, unrelated to the final-4).
   **Dynamic-sector reachability: spec only, not
   implemented, no boolean accepted (R39 bound).** The
   final-4 unit min-of-max measured < 56 on all four
@@ -263,13 +270,17 @@ transcription of any external Ops document.
   -8 double-counted the retained G- denial, verified
   on the synthetic final-4 shapes in
   `test_final4_reviewed_choice_conversion_r79`).
-  Full real-pack re-census is UNVERIFIED at R79: the
-  R71 producer/census JSON was not persisted in the
-  workspace, so the overlay + expected census are
-  recorded here and the conversion gate is pinned by
-  tests; merging the overlay into a regenerated
-  producer census and re-running compile + check is
-  the remaining verification step. Without the
+  Full real-pack re-census VERIFIED at R80: producer
+  regenerated from the vault packs and persisted
+  outside git (`~/workspace/r79-final4-2026-12-29/`,
+  aggregate only, re-run byte-identical); overlay =
+  units + `airlock_proven` flip where the adjacent-reach
+  units discharge the unit gate (literal units-only
+  merge and stripped-evidence control both fail closed
+  YA116/RED112). Result GREEN0/YA120/RED108, clusters
+  76, denials 786 correct-field / 787 legacy (baseline
+  790/791; legacy extra = spurious `G-PORTAL-SECRET`
+  tag-9 defect, TNT MAP05>MAP06). Without the
   evidence string (missing/blank/whitespace) the same
   units stay RED/host. R78 audit
   trail: a `reviewed-choice` unit must carry

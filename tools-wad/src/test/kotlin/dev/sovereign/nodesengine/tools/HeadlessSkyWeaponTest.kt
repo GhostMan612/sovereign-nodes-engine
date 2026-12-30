@@ -3,8 +3,10 @@ package dev.sovereign.nodesengine.tools
 import dev.sovereign.nodesengine.game.Hud
 import dev.sovereign.nodesengine.game.SbarLayout
 import dev.sovereign.nodesengine.game.ViewWeapon
+import dev.sovereign.nodesengine.render.Camera
 import dev.sovereign.nodesengine.render.FrameBuffer
 import dev.sovereign.nodesengine.render.Renderer
+import dev.sovereign.nodesengine.render.Viewport
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.wad.Graphics
 import dev.sovereign.nodesengine.wad.MapLoader
@@ -238,5 +240,41 @@ class HeadlessSkyWeaponTest {
         ViewWeapon.draw(weaponOnly, sim, graphics)
         assertNotEquals(weaponOnly.sha256(), headless.sha256(),
             "status bar must actually change the frame (R76)")
+    }
+
+    @Test
+    fun `renderFrame honors custom camera and viewport with hud and weapon`() {
+        // R80: test-player shots stand a camera elsewhere at
+        // 960x540 and used bare Renderer.render, dropping weapon,
+        // status bar, and declared sky. The camera/viewport form
+        // must compose exactly like the host at that size.
+        val wad = (WadParser.parse(roomWad("E9M9")) as WadResult.Ok).wad
+        val graphics = Graphics(wad)
+        val map = (MapLoader.load(wad, "E9M9") as MapResult.Ok).map
+        val sim = Simulator(map, Walk.registries(), 42, 4)
+        val camera = Camera(sim.xUnits, sim.yUnits, sim.angleDegrees + 180.0)
+        val viewport = Viewport(960, 540)
+        val hashBefore = sim.stateHash()
+
+        val shot = Eyes.renderFrame(sim, graphics, camera, viewport)
+        assertEquals(960, shot.width)
+        assertEquals(540, shot.height)
+        assertEquals(hashBefore, sim.stateHash(), "capture never touches sim hash")
+
+        val host = Renderer.render(sim.toMapData(), graphics, camera,
+            tic = sim.tic, viewport = viewport)
+        ViewWeapon.drawUnderHud(host, sim, graphics) { hudFrame ->
+            Hud.drawStatusBarAnchored(hudFrame, sim, graphics)
+        }
+        assertEquals(host.sha256(), shot.sha256(),
+            "custom-camera shot must match host composition exactly")
+
+        val bare = Renderer.render(sim.toMapData(), graphics, camera,
+            tic = sim.tic, viewport = viewport)
+        assertNotEquals(bare.sha256(), shot.sha256(),
+            "weapon+status bar must actually change the shot (R80)")
+        assertNotEquals(
+            Eyes.renderFrame(sim, graphics, viewport = viewport).sha256(),
+            shot.sha256(), "custom camera must change the view")
     }
 }

@@ -7,6 +7,7 @@ import dev.sovereign.nodesengine.core.JsonParser
 import dev.sovereign.nodesengine.core.JsonValue
 import dev.sovereign.nodesengine.core.LinedefSpecial
 import dev.sovereign.nodesengine.core.ThingId
+import dev.sovereign.nodesengine.core.UmapInfoMap
 import dev.sovereign.nodesengine.sim.Simulator
 import dev.sovereign.nodesengine.sim.TicCmd
 import dev.sovereign.nodesengine.tools.Walk
@@ -51,10 +52,11 @@ object Common {
     }
 
     /** A new game on the map. Same random seed every time, so the same input gives the same game. */
-    fun sim(m: MapData, classic: Boolean = false, skill: Int = 4, facts: Facts? = null) = Simulator(
+    fun sim(m: MapData, classic: Boolean = false, skill: Int = 4, facts: Facts? = null, umapInfo: UmapInfoMap? = null) = Simulator(
         m, registries, 42, skill,
         if (classic) EngineProfile.VANILLA_STRICT else EngineProfile.SOVEREIGN_EXTENDED,
         compatLevel = if (classic) CompatLevel.BOOM else CompatLevel.ID24,
+        umapInfo = umapInfo,
         bossRegions = facts?.maps.orEmpty().map { Simulator.BossRegion(it.name, it.sector0 until it.sector1, it.tagBase) })
 
     /** The engine keeps these two private. A rename there stops the tools here, with a line that says so. */
