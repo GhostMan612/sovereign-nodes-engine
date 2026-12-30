@@ -52,6 +52,8 @@ import dev.sovereign.nodesengine.game.SeamHostPrepareResult
 import dev.sovereign.nodesengine.game.SeamHostSession
 import dev.sovereign.nodesengine.game.Op1MergedHost
 import dev.sovereign.nodesengine.game.MergedOperationHost
+import dev.sovereign.nodesengine.game.NestedSecretRouting
+import dev.sovereign.nodesengine.game.NestedSecretSnapshotChain
 import dev.sovereign.nodesengine.math.Angles
 import dev.sovereign.nodesengine.game.SeamPhase
 import dev.sovereign.nodesengine.game.SeamReadoutScroll
@@ -226,17 +228,20 @@ class EngineHost(
         op1Tracker.reset()
         op1SnapshotVault.clear()
         mergedTracker = null
-        mergedSnapshotVault.clear()
-        mergedSnapshotEntered = emptyList()
+        mergedSecretChain.clear()
     }
 
-    /** Merged-lump snapshot held across a secret detour beyond
-     *  Op1 (E9M4 across E2M9), with the origins entered at the
+    /** Merged-lump snapshot chain held across a secret detour
+     *  beyond Op1 (E9M4 across E2M9; Op13 across MAP31 and
+     *  the nested MAP32), with the origins entered at the
      *  secret exit so return seeding/key-clear stays exact.
-     *  Take-once; cleared wherever the Op1 vault is. */
-    private val mergedSnapshotVault =
-        Op1MergedHost.SnapshotVault<Simulator.Snapshot>()
-    private var mergedSnapshotEntered: List<String> = emptyList()
+     *  Root frame only carries a snapshot; a nested secret
+     *  leg pushes a marker frame so the root survives the
+     *  crossing untouched, and either return (depth 1 or 2)
+     *  unwinds it exactly once. Cleared wherever the Op1
+     *  vault is. */
+    private val mergedSecretChain =
+        NestedSecretSnapshotChain<Simulator.Snapshot>(maxDepth = 2)
 
     /** Validated OPSEAMS registration of the installed pack's
      *  merged lump, parsed once per pack install. Null = no
@@ -1450,8 +1455,36 @@ class EngineHost(
             shell.activeClusterOrigins)
         val mergedSecretHold = simulator.secretExit &&
             secretDef?.secretExitOrigin != null &&
+            secretDef.returnOrigin != null &&
             simulator.map.name.equals(
                 secretDef.mapName, ignoreCase = true)
+        // Nested secret leg (Op13: MAP31 secret -> MAP32 while
+        // the lump snapshot is held at depth 1): decide from
+        // the pre-advance position, descend only after the
+        // AlreadyAdvanced check. The nested crossing must not
+        // take, clear, or overwrite the root snapshot -- it
+        // pushes a marker frame guarding its lifetime until
+        // the shared return landing unwinds the chain. Null
+        // when no snapshot is held (direct MAP31 start: the
+        // return enters the lump fresh), at max depth, or
+        // when this secret exit takes a branch overlay.
+        val nestedReturnMap = if (simulator.secretExit &&
+            !mergedSecretHold && !op1SecretHold) {
+            NestedSecretRouting.nestedReturnMap(
+                shell.position,
+                mergedSecretChain.depth,
+                mergedSecretChain.maxDepth,
+            )
+        } else {
+            null
+        }
+        // A merged lump's normal exit with a live chain is an
+        // inconsistency (the return unwinds it, the skip route
+        // never pushes): fail closed by dropping the chain
+        // rather than carrying a stale snapshot into the next
+        // lump, where it could hijack a later return boundary.
+        val staleChainOnNormalExit = !simulator.secretExit &&
+            secretDef != null && mergedSecretChain.depth > 0
         val result = shell.onLevelComplete(simulator)
         // Repeated cluster-exit event: boundary already advanced
         // and tolled exactly once; leave seam/carryover and the
@@ -1461,9 +1494,22 @@ class EngineHost(
             op1SnapshotVault.store(simulator.snapshot())
         }
         if (mergedSecretHold) {
-            mergedSnapshotVault.store(simulator.snapshot())
-            mergedSnapshotEntered =
-                mergedTracker?.enteredOrigins().orEmpty()
+            // Push-root refuses on a live chain: a re-armed
+            // secret exit never clobbers the held snapshot.
+            mergedSecretChain.pushRoot(
+                simulator.snapshot(),
+                secretDef!!.returnOrigin!!,
+                mergedTracker?.enteredOrigins().orEmpty(),
+            )
+        }
+        if (nestedReturnMap != null) {
+            // Descend refuses on overflow or a return origin
+            // differing from the root's, without mutation; the
+            // root still unwinds at its own return landing.
+            mergedSecretChain.descend(nestedReturnMap)
+        }
+        if (staleChainOnNormalExit) {
+            mergedSecretChain.clear()
         }
         seam = null
         // Simulator construction truth, not possibly-reconfigured
@@ -1596,8 +1642,15 @@ class EngineHost(
                 built.simulator, mergedNextDef)
             mergedReturnDef != null -> bindMergedMap(
                 built.simulator, mergedReturnDef,
-                if (mergedSnapshotVault.hasSnapshot) {
-                    mergedSnapshotEntered
+                // Peek, never consume, for seeding: only the
+                // bound re-entry below unwinds the chain, so a
+                // failed build/binding cannot eat the snapshot.
+                // A chain held for a different return origin is
+                // stale here and seeds fresh.
+                if (mergedSecretChain.hasSnapshotForReturn(
+                        mergedReturnDef.returnOrigin!!)) {
+                    mergedSecretChain.enteredOriginsForReturn(
+                        mergedReturnDef.returnOrigin!!)
                 } else {
                     mergedReturnDef.origins.take(
                         mergedReturnDef.origins.indexOf(
@@ -1649,9 +1702,19 @@ class EngineHost(
             if (mergedReturnDef != null) {
                 // Restore merged-lump state, then land at the
                 // return origin's start (E2M6: 592, 400 facing
-                // 90); key-clear fires through the sector
-                // tracker iff that origin was never entered.
-                val snap = mergedSnapshotVault.take()
+                // 90; Op13 MAP16 from either MAP31 or the
+                // nested MAP32); key-clear fires through the
+                // sector tracker iff that origin was never
+                // entered. Unwind hands the root snapshot back
+                // exactly once at either depth; a chain held
+                // for a different return is stale and dropped
+                // rather than restored into the wrong lump.
+                val frame = mergedSecretChain.unwindForReturn(
+                    mergedReturnDef.returnOrigin!!)
+                if (frame == null && mergedSecretChain.depth > 0) {
+                    mergedSecretChain.clear()
+                }
+                val snap = frame?.snapshot
                 val restored = snap != null &&
                     built.simulator.restore(snap)
                 if (restored) {
@@ -1666,7 +1729,6 @@ class EngineHost(
                     status = "Merged return snapshot restore failed; " +
                         "fresh lump at ${mergedReturnDef.returnOrigin}"
                 }
-                mergedSnapshotEntered = emptyList()
                 val landing = mergedReturnDef.returnLanding!!
                 built.simulator.xRaw = landing.first shl 16
                 built.simulator.yRaw = landing.second shl 16
@@ -1718,6 +1780,15 @@ class EngineHost(
             }
         } else {
             shell.endCluster()
+            // A merged lump was built but could not bind: the
+            // boundary is consumed and the snapshot can no
+            // longer restore into it, so drop the chain rather
+            // than let it hijack a later return boundary.
+            // Plain singleton entry (MAP31/MAP32 mid-chain)
+            // matches no definition and must keep the chain.
+            if (mergedReturnDef != null || mergedNextDef != null) {
+                mergedSecretChain.clear()
+            }
         }
         return true
     }
