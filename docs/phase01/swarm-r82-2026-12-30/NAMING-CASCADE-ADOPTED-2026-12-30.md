@@ -29,6 +29,11 @@ run, sequentially, OPSEAM unchanged:
 | Op16 | **E7M3** | OPSEAM21 | NR5,NR6 |
 | Op16 | **E7M4** | OPSEAM22 | NR7,NR8 |
 | Op17 | **E7M5** | OPSEAM23 | PL01..PL07 |
+| Op18a | **E7M6** | OPSEAM24 | PL08..PL11 |
+| Op18b | **E7M7** | OPSEAM25 | PL12,PL13 |
+| Op19 | **E7M8** | OPSEAM26 | PL14,PL15 (+PL31/PL32 nested singletons) |
+| Op20a | **E7M9** | OPSEAM27 | PL16..PL20 |
+| Op20b | **MAP33** | OPSEAM28 | PL21,PL22 |
 
 Superseded assumed names, never to use: E8M10 (=E7M1),
 E8M11 (=E7M2), E8M12 (=E7M3), E8M13 (=E7M4), E8M14
@@ -39,11 +44,31 @@ the time; this table is the current accounting and wins
 over hallway reports alone (off by one from Op13 on if
 the Op12 split is missed).
 
-Projection: next lumps continue E7M6/OPSEAM24, E7M7/25,
-E7M8/26, E7M9/27; the E7 run then ends and the next
-descending prefix (or a new scheme) is a future Glenn
-call, with warning. UMAPINFO chain writes once as
-…E8M8 → E8M9 → E7M1 → E7M2 → … → E7M5 → next.
+## After E7M9: MAP33 onward (R84, Glenn: you decide)
+
+E7M9 (Op20a, OPSEAM27) is the last E7 name. **Every merged
+lump after it is MAP33, MAP34, MAP35, … sequentially in
+bake order, OPSEAM continuing decoupled** (MAP33=OPSEAM28,
+MAP34=OPSEAM29, … nominally Op21 MAP34/MAP35, then TNT,
+Legacy, Master Trials ending ~MAP53–MAP63). Splits consume
+one extra MAPnn+OPSEAM pair; secret/branch singletons keep
+origin spelling (PL31, TN31, LR15, …) and consume neither.
+**MAP99 is reserved, never assigned** (virtual-seam
+prototype marker; permanent unknown-map example for the
+music/sky fail-closed tests). E0M1–E0M9 was rejected:
+`E0M1` matches neither marker regex (`E[1-9]M[1-9]` /
+`MAP[0-9]{2}` in `Wad.kt`), so it would cost engine
+widening and buy only nine names before the same cliff —
+the R82 zero-widening logic that killed E8M10. MAP33 needs
+zero widening: marker-visible today, music fails closed to
+the per-lump override merged lumps already use, sky falls
+to UMAPINFO `skytexture` plus a Renderer fallback line per
+lump. Plutonia/TNT/Legacy origins must never be spelled
+MAPnn (PL/TN/LR spellings), or they collide with Doom II
+origins and then with MAP33+ merged lumps. No second
+prefix decision exists in this campaign (capacity
+MAP33–MAP98). UMAPINFO chain writes once as
+…E7M8 → E7M9 → MAP33 → MAP34 → …
 
 Still open, independent of this decision: NR origin
 spelling NR1/NR2 vs MAP01/MAP02 vs LEVEL1/LEVEL2 (Op15

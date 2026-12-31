@@ -75,8 +75,22 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     class Ev(val lo: Int, val hi: Int, val ce: Int)
     val solids: List<Simulator.ThingState> get() = sim.things.filter { it.solid && it.alive && it.phase != Simulator.ThingPhase.PROJECTILE && !it.isMonster }
     var solidMap = HashMap<Long, MutableList<Simulator.ThingState>>()
+    /** Live monsters are not walls (they move, and a corridor may hold nothing else), but a path through one is a
+     *  path into a body the drive cannot pass: cells a monster stands in cost extra, so the way round wins when
+     *  there is one. Bosses are exempt: the walk must go to them, not round them. */
+    var mobMap = HashMap<Long, MutableList<Simulator.ThingState>>()
     fun mapSolids() { solidMap = HashMap(); for (t in solids) { val x = t.xRaw shr 16; val y = t.yRaw shr 16
-        for (cx in (x - 80 shr 6)..(x + 80 shr 6)) for (cy in (y - 80 shr 6)..(y + 80 shr 6)) solidMap.getOrPut(k(cx, cy)) { ArrayList() }.add(t) } }
+        for (cx in (x - 80 shr 6)..(x + 80 shr 6)) for (cy in (y - 80 shr 6)..(y + 80 shr 6)) solidMap.getOrPut(k(cx, cy)) { ArrayList() }.add(t) }
+        mobMap = HashMap(); val bosses = Rules.bosses(sim, facts).map { it.id }.toSet()
+        for (t in sim.things) if (t.isMonster && t.alive && t.solid && t.id !in bosses) { val x = t.xRaw shr 16; val y = t.yRaw shr 16
+            for (cx in (x - 80 shr 6)..(x + 80 shr 6)) for (cy in (y - 80 shr 6)..(y + 80 shr 6)) mobMap.getOrPut(k(cx, cy)) { ArrayList() }.add(t) } }
+    /** Extra flood cost for a cell a live monster's body overlaps at floor height [z]; 0 clear, else flat. */
+    fun mobPenalty(x: Int, y: Int, z: Int): Int {
+        val near = mobMap[k(x shr 6, y shr 6)] ?: return 0
+        for (t in near) if (t.alive && t.solid && abs(x - (t.xRaw shr 16)) < R + t.radius + 8 && abs(y - (t.yRaw shr 16)) < R + t.radius + 8 &&
+            (t.zRaw shr 16) < z + 56 && (t.zRaw shr 16) + (t.definition?.height ?: 56) > z) return 45
+        return 0
+    }
     fun eval(c: Cell, now: Boolean): Ev? {
         if (c.wall || c.sec < 0) return null
         var a = if (now) fl(c.sec) else lo(c.sec); var b = if (now) a else hi(c.sec); var ce = ceil(c.sec, now)
@@ -153,7 +167,7 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 if ((cc.lines.isNotEmpty() || from.lines.isNotEmpty()) && jumps(from, cc)) continue
                 // keep off ledges: hanging over a drop is legal but one wobble is a fall
                 val edge = if (st.hi[cc.sec] < e.lo - 24) 60 else if (cc.lines.any { st.hi[secOf[L[it].side0]] < e.lo - 24 || st.hi[secOf[L[it].side1]] < e.lo - 24 }) 6 else 0
-                val nc = cost[c] + 1 + edge + (if (cc.lines.any { L[it].special != 0 && isJump(it) }) 25 else 0) + (if (cc.lines.any { L[it].special != 0 && shuts(it) && def(live[it])?.trigger == SpecialTrigger.WALK }) 200 else 0)
+                val nc = cost[c] + 1 + edge + mobPenalty(cc.x, cc.y, e.lo) + (if (cc.lines.any { L[it].special != 0 && isJump(it) }) 25 else 0) + (if (cc.lines.any { L[it].special != 0 && shuts(it) && def(live[it])?.trigger == SpecialTrigger.WALK }) 200 else 0)
                 val old = cost[n]; if (old in 0..nc) continue
                 if (old < 0) reached++
                 cost[n] = nc; prev[n] = c; fell[n] = fell[c] || a.lo - e.hi > 24; q.add((nc.toLong() shl 32) or n.toLong()) } }
@@ -280,7 +294,21 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
             // slower still off a high step onto a narrow ledge: the player steers nothing until both feet are down
             val drop = (max(0, i - 1)..min(p.size - 1, i + 2)).any { q -> brink(p[q]) && eval(cell(p[q].first, p[q].second)!!, true)!!.lo <= z - 20 }
             drive(p[j].first.toDouble(), p[j].second.toDouble(), if (drop) 2.0 else if ((i..min(p.size - 1, i + 5)).any { brink(p[it]) } && (i until min(p.size - 1, i + 6)).any { q -> q > 0 && (p[q + 1].first - p[q].first != p[q].first - p[q - 1].first) }) 6.0 else 11.0)
-            if (cmds.size % 35 == 0) { if (hypot(sim.xUnits - bx, sim.yUnits - by) < 4) { stuck++; if (stuck in 2..4) { for (b in listOf(max(0, i - stuck), max(0, i - 1), i)) { var g = 0; while (g++ < 25 && hypot(p[b].first - sim.xUnits, p[b].second - sim.yUnits) > 1.2) drive(p[b].first.toDouble(), p[b].second.toDouble(), 3.0) } } } else stuck = 0; bx = sim.xUnits; by = sim.yUnits; if (stuck > 4) { log("    stuck at $bx,$by z ${sim.zRaw shr 16} heading ${p[i]}: ${why(bx + (p[i].first - bx).coerceIn(-8.0, 8.0), by + (p[i].second - by).coerceIn(-8.0, 8.0))}"); return false } }
+            if (cmds.size % 35 == 0) { if (hypot(sim.xUnits - bx, sim.yUnits - by) < 4) { stuck++
+                // wedged on a body or a corner the plan cannot see: step sideways off the line first (left, then
+                // right, deterministic), and only then back along the path as before. Re-approaching head-on
+                // from the same squares wedges again in the same place.
+                if (stuck in 2..3) { val hx = p[i].first - sim.xUnits; val hy = p[i].second - sim.yUnits; val hd = max(1.0, hypot(hx, hy))
+                    var stepped = false
+                    for (side in if (stuck == 2) intArrayOf(1, -1) else intArrayOf(-1, 1)) {
+                        val tx = sim.xUnits - hy / hd * 40 * side; val ty = sim.yUnits + hx / hd * 40 * side
+                        val tc = cell(snap(tx), snap(ty)); val te = tc?.let { eval(it, true) }
+                        if (te == null || te.lo - (sim.zRaw shr 16) > 24 || te.ce - max(sim.zRaw shr 16, te.lo) < 56) continue
+                        var g = 0; while (g++ < 25 && hypot(tx - sim.xUnits, ty - sim.yUnits) > 2) drive(tx, ty, 3.0)
+                        stepped = hypot(sim.xUnits - bx, sim.yUnits - by) >= 4; if (stepped) break }
+                    if (!stepped && verbose) log("    no sidestep at ${sim.xUnits.toInt()},${sim.yUnits.toInt()} heading ${p[i]}") }
+                if (stuck == 4) { for (b in listOf(max(0, i - stuck), max(0, i - 1), i)) { var g = 0; while (g++ < 25 && hypot(p[b].first - sim.xUnits, p[b].second - sim.yUnits) > 1.2) drive(p[b].first.toDouble(), p[b].second.toDouble(), 3.0) } }
+                } else stuck = 0; bx = sim.xUnits; by = sim.yUnits; if (stuck > 4) { log("    stuck at $bx,$by z ${sim.zRaw shr 16} heading ${p[i]}: ${why(bx + (p[i].first - bx).coerceIn(-8.0, 8.0), by + (p[i].second - by).coerceIn(-8.0, 8.0))}"); return false } }
             if (sim.levelComplete) return true
         }
     }
@@ -448,7 +476,9 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 for (t in doubleArrayOf(.5, .3, .7, .15, .85)) for (r in intArrayOf(24, 32, 40, 48)) { val x = a.x + (b.x - a.x) * t + nx * r; val y = a.y + (b.y - a.y) * t + ny * r; val c = reach(x, y) ?: continue
                     val g = Goal("use", i, snap(x), snap(y), c + (if (exit) -1000000 else 0) + n * 3000 + r); if (best == null || g.rank < best.rank) best = g }
                 best?.let { out.add(it) }
-            } else if (d.trigger == SpecialTrigger.WALK && !d.monstersOnly && d.kind != SpecialKind.LIGHT_SET) {
+            // crossing a scroll/static/light line changes nothing the walk can use: never a goal (E4M1's 24 scroll
+            // lines otherwise outrank the way on for thousands of tics, R83 eyes wedge)
+            } else if (d.trigger == SpecialTrigger.WALK && !d.monstersOnly && d.kind !in setOf(SpecialKind.LIGHT_SET, SpecialKind.SCROLL, SpecialKind.NONE, SpecialKind.STATIC_SCROLL, SpecialKind.STATIC_TRANSFER, SpecialKind.SCROLL_BOTH_SIDES)) {
                 if (d.kind == SpecialKind.EXIT_SECRET) continue
                 for (t in doubleArrayOf(.5, .25, .75)) { val x = a.x + (b.x - a.x) * t; val y = a.y + (b.y - a.y) * t
                     val p = reach(x + nx * 12, y + ny * 12); val q = reach(x - nx * 12, y - ny * 12)

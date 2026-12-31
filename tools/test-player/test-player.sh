@@ -3,6 +3,7 @@
 #
 #   test-player.sh build
 #   test-player.sh walk     MAP [WAD ...] [monsters] [classic] [keepkeys] [verbose] [maxtics=N]
+#   test-player.sh play     MAP [WAD ...] [maxtics=N]   (monsters in, real FIRE, frames; eyes proof)
 #   test-player.sh back     MAP WAD [WAD ...] [classic] [keepkeys] [verbose] [maxtics=N]
 #   test-player.sh switches MAP WAD [WAD ...] [classic]
 #   test-player.sh saves    MAP [WAD ...] [every=N]
@@ -158,7 +159,7 @@ view() {
 
 case "${1:-}" in
   build) build; echo "test-player: ready ($CLASSES)";;
-  walk|back|switches|saves|shots) check "$@";;
+  walk|play|back|switches|saves|shots) check "$@";;
   view) shift; view "$@";;
   *) sed -n '2,21p' "$HERE/test-player.sh" | sed 's/^# \{0,1\}//'; exit 2;;
 esac

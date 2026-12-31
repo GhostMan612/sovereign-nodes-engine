@@ -216,7 +216,9 @@ class AudioTest {
         assertEquals("D_RUNNIN", MusicCatalog.lumpForMap("MAP01"))
         assertEquals("D_ULTIMA", MusicCatalog.lumpForMap("MAP32"))
         assertEquals("D_CUSTOM", MusicCatalog.lumpForMap("MAP01", mapOf("MAP01" to "D_CUSTOM")))
-        assertNull(MusicCatalog.lumpForMap("MAP33"))
+        // MAP33 is assigned (Op20b, R84) and lives on a per-lump override;
+        // MAP99 is reserved/never assigned, so it is the unknown-map example.
+        assertNull(MusicCatalog.lumpForMap("MAP99"))
         assertNull(MusicCatalog.lumpForMap("TITLE"))
     }
 

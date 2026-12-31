@@ -48,7 +48,7 @@ class RendererSpriteSkyTest {
         assertEquals("SKY3", Renderer.skyTextureForMap("MAP21"))
         assertEquals("SKY3", Renderer.skyTextureForMap("MAP32"))
         assertEquals(null, Renderer.skyTextureForMap("UD01"))
-        assertEquals(null, Renderer.skyTextureForMap("MAP33"))
+        assertEquals(null, Renderer.skyTextureForMap("MAP99")) // reserved, never assigned (R84); MAP33 is Op20b
     }
 
     @Test

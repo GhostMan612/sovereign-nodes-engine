@@ -12,6 +12,7 @@ Nothing from any WAD is in this folder. You bring your own DOOM.WAD.
 | `back` | In a joined map, the player can go back through every join, wait until every door that shuts has shut, and come forward again, twice, and still reach the exit | That the whole of the old map is open again. A map may shut a door of its own behind the player, or ask for a key that was cleared on entering the next map. It says so and how far back it got |
 | `switches` | In a joined map, every switch, door, lift and teleporter line does exactly what it did in its original map, and moves nothing in another map. A wall that a join put across a map's own corridor counts as that map's, and has to open with it | Anything about a single map. It has nothing to compare one with, so it stops and says so |
 | `saves` | A save made in each room of each join, or every so many tics, loads and then runs exactly like the game it was saved from, for 30 seconds of the same input | The app's own save files and menus. It uses the engine's save code only |
+| `play` | The map can be played, monsters in, with real FIRE ticcmds aimed at awake monsters in sight (no `damageThing` clears), and the frames show what a player sees: sky, view weapon, status bar | How hard the map is for a human. The player still can't be hurt, ammo is topped up (disclosed in `Play.kt`), and NOT FINISHED may only mean the bot wedged, not that the map is broken |
 | `shots` | Nothing by itself. It takes pictures from the running game for you to look at | |
 | `view` | Which walls of a join have pictures that break at a corner (`check`). It also lets you stand in a plan, look around and change a join | Anything about play. It has its own small renderer |
 
@@ -115,6 +116,7 @@ Tics change when the engine's movement changes. FINISHED and the zeros should no
 ## Options
 
 - `walk`: `monsters` leaves them in. `classic` uses Classic mode. `keepkeys` keeps keys from map to map; without it they are cleared on entering each map of a joined map, as the app does. `verbose` writes more into the log. `maxtics=N` gives up after N tics.
+- `play`: `maxtics=N` gives up after N bot tics (default 160000). Monsters are always in.
 - `back`: `classic`, `keepkeys`, `verbose` and `maxtics=N`, as for `walk`.
 - `switches`: `classic`.
 - `saves`: `every=N` also saves every N tics along the way. A single map gets `every=350` by itself.
@@ -125,7 +127,7 @@ Only a plain `walk`, without `monsters`, `classic` or `keepkeys`, records the ro
 
 ## Results
 
-Everything lands in `$TEST_PLAYER_OUT/MAP/`: `walk.txt` (every step it took, and why it stopped), `route.txt`, `back.txt`, `switches.txt`, `saves.txt` and `shots/`. The compiled engine is in `$TEST_PLAYER_OUT/classes/`, one folder for each version of the sources. Delete it whenever you like.
+Everything lands in `$TEST_PLAYER_OUT/MAP/`: `walk.txt` (every step it took, and why it stopped), `route.txt`, `play.txt` and `frames/`, `back.txt`, `switches.txt`, `saves.txt` and `shots/`. The compiled engine is in `$TEST_PLAYER_OUT/classes/`, one folder for each version of the sources. Delete it whenever you like.
 
 A tool ends with 0 when its check passed, 1 when it did not, and 2 when something was missing.
 
