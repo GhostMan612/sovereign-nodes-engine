@@ -1,0 +1,49 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "untested-no-sdk-vm",
+  "base": "16baaf9",
+  "byo_branch": "removed-grep-verified",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Glenn Next Round13 renderer+MegaDooM fresh defaults",
+    "Skip flagged reports, implement fresh from repo specs"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance",
+    "Renderer triage next: sky either-vs-both, SEALED yOffset"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop Freedoom bake -> assemblePersonalDebug -> BLU B160V + Moto G owed; lane05 package refreshed, recorder not run on real adb device; CI android-compile is compile evidence only",
+  "eyes": "audit-only MISSING_CLOSED_FACE; no renderer/golden change",
+  "flag_note": "no flag tripped R13; flagged reports never read",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "b76eb38e4cc7fb66e325ce357d1fa21db6fff68f",
+  "lanes_integrated": [
+    "lane01-renderer",
+    "lane02-megadoom"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added (grep-verified added lines)",
+  "pr": 11,
+  "production_sources": 62,
+  "replay": "match",
+  "rollback": "revert b76eb38e4cc7fb66e325ce357d1fa21db6fff68f",
+  "run": "swarm-r13-integration",
+  "status": "pass",
+  "suite": "632/632",
+  "suite_base": "629/629",
+  "suite_first_run": "632/632 0 skipped (core+vanilla+ext 605 + tools-wad 27), manual kotlinc 2.2.10; anchor unchanged no playsim diff"
+}

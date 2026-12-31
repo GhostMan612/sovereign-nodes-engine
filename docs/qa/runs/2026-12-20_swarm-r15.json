@@ -1,0 +1,53 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "untested-no-sdk-vm",
+  "base": "859277da1e091879c316748167d67342ff8ccf8c",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unicode-escaped duplicate envelope keys reject in any spelling; single escaped key parses; python verifier last-wins follow-up flagged (fail-closed direction)",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Integrate ONLY lane01 catalog on base 859277d",
+    "Lane02 seam flag-stopped + lane03 docs flag call_01a29282f16171aba49c3f63a4695051 excluded untouched, not processed"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance",
+    "Python catalog verifier duplicate hardening (object_pairs_hook) follow-up",
+    "Seam corridor host wiring + real-pack bake/graft acceptance (carried R14)"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "flag_note": "lane02 seam flag-stopped + lane03 docs flag-excluded untouched; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "8d6a9856ebdd9828938f4804f7012fbf444e4266",
+  "lanes_integrated": [
+    "lane01-catalog"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane02-seam",
+    "lane03-docs"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added (grep-verified added lines)",
+  "pr": 11,
+  "production_sources": 63,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert 8d6a9856ebdd9828938f4804f7012fbf444e4266",
+  "run": "swarm-r15-integration",
+  "status": "pass",
+  "suite": "643/643",
+  "suite_base": "642/642",
+  "suite_first_run": "643/643 0 skipped (core+vanilla+ext 613 + tools-wad 30), manual kotlinc 2.2.10; anchor unchanged no playsim diff"
+}

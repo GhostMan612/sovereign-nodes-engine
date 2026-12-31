@@ -1,0 +1,56 @@
+{
+ "date": "2026-12-17",
+ "round": "D5 round32 crosses round1",
+ "baseline": "cc7c979",
+ "corpus": "0/8",
+ "ladderFULL": 6977,
+ "player": "199/932/77",
+ "wake": "40/165/1475/96",
+ "crosses": {
+  "dist3dm+jhcleargate": {
+   "FULL": 9590,
+   "deaths": "739/253/2091/604/922/3998/473/510",
+   "reg": [
+    "E1M6.kills",
+    "E1M6.sectors",
+    "E1M6.items",
+    "E3M9.stuck",
+    "MAP10.stuck",
+    "MAP22.items"
+   ],
+   "playerWake": "identical"
+  },
+  "dist3dm+halfmz+jhcleargate": {
+   "FULL": 8362,
+   "deaths": "739/253/2091/604/922/2770/473/510",
+   "playerWake": "identical"
+  },
+  "dist3dm+halfmz": {
+   "FULL": 7930,
+   "deaths": "739/253/1659/604/922/2770/473/510",
+   "playerWake": "identical"
+  },
+  "distceilslow+jhcleargate": {
+   "FULL": 8981,
+   "deaths": "739/253/2091/597/922/3396/473/510",
+   "playerWake": "identical"
+  }
+ },
+ "variants": {
+  "d3far256": 9413,
+  "d3slope32": 9158,
+  "d3far256+jhnonproj": {
+   "FULL": 9845,
+   "reg": [
+    "E3M9.stuck",
+    "MAP10.stuck"
+   ]
+  }
+ },
+ "decomposition": "jhnonproj carries E3M9 gain and repairs item cells; jhsees identical base; jhnosees equals full jhcleargate cross",
+ "survivors": 0,
+ "keepCandidate": "d3far256+jhnonproj (not integrated)",
+ "eyes": "verified read MAP10/E3M9 contact sheets, death 4253/2091",
+ "drive": "sovereign-nodes-engine/ultradoom-workspace/2026-12-17-round1 (77 files, shared=false, spot hash verified)",
+ "status": "pass"
+}

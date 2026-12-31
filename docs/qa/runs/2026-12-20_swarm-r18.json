@@ -1,0 +1,56 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "b0b872b81eb78d844027138171d9cf612181bd3f",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R15; python verifier last-wins follow-up still open (fail-closed direction)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Glenn go-ahead verbatim: Go ahead despite flag: proceed swarm-r18 clones b0b872b (flag call_01a292e5af107145852e69755b2758ac) inventory/read/implement/test/docs/integrate/reviewer/Drive/git/CI/prune \u2014 Round 18",
+    "Lane01 seam-caller patch integrated: SeamCaller.kt fail-closed routing + GameShell cluster binding/once-only AlreadyAdvanced + EngineHost startCampaignEntry menu/touch routing + cluster-save load routing + 7 tests; SNSV v15 untouched",
+    "Seam menu/campaign caller now WIRED; only Op1 opening cluster E1M1-E1M3 routes; real-pack/device UNTESTED",
+    "Lane02 docs FLAG-EXCLUDED untouched (flags call_01a292e7f85372d0a5249f54f258a5c4, call_01a292e808a87723881a322da1687079; clone wrong base main fef4d04; REPORT not read, clone not touched/pruned); docs/QA done by integrator",
+    "R16 rollback wording corrected: full rollback = both R16 commits d03e8fd + e6bba6b"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance + laptop real-pack bake menu-route GRAFTED vs fallback report",
+    "Prepare E1M4+E1M5 cluster at next boundary so routing continues past Op1 opening",
+    "Python catalog verifier duplicate hardening (object_pairs_hook) follow-up"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "flag_note": "lane02 flag-excluded untouched call_01a292e7f85372d0a5249f54f258a5c4 + call_01a292e808a87723881a322da1687079; swarm-r18 resumed only on Glenn go-ahead naming flagged step call_01a292e5af107145852e69755b2758ac; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "8b21bd4cc48b333cfcf5271c1f37a7852c050ea1",
+  "lanes_integrated": [
+    "lane01-seam-caller"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane02-docs flag-excluded untouched"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added",
+  "pr": 11,
+  "production_sources": 65,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert 8b21bd4cc48b333cfcf5271c1f37a7852c050ea1 plus R18 docs/QA commit",
+  "run": "swarm-r18-integration",
+  "status": "pass",
+  "suite": "656/656",
+  "suite_base": "649/649",
+  "suite_first_run": "656/656 integrator manual kotlinc/JUnit run (626 core/vanilla/ext + 30 tools-wad); counts derived review_packet.py counts base b0b872b -> head 8b21bd4 @Test 649->656 production_sources 64->65; anchor unchanged no playsim/sim/renderer/save diff"
+}

@@ -1,0 +1,54 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "untested-no-sdk-vm",
+  "base": "189f21f69da85a8d3b2f9a2f0e74e1949f7ca381",
+  "byo_branch": "removed-grep-verified",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Integrate ONLY lane01 renderer + lane03 seam on base 189f21f",
+    "Lane02 catalog + lane04 docs flag-excluded untouched, not processed"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance",
+    "Seam corridor host wiring + real-pack bake/graft acceptance"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "eyes": "audit-only sky both-sides + yOffset/pegging coverage + TRANSLUCENT_OPENING 260; no renderer/golden change",
+  "flag_note": "lane02 catalog + lane04 docs flag-excluded untouched; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "115f7f4913ca7cd08683f1142db4fc78f65ad2cd",
+  "lanes_integrated": [
+    "lane01-renderer",
+    "lane03-seam"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane02-catalog",
+    "lane04-docs"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added (grep-verified added lines)",
+  "pr": 11,
+  "production_sources": 63,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert 115f7f4913ca7cd08683f1142db4fc78f65ad2cd",
+  "run": "swarm-r14-integration",
+  "seam_corridor": "fail-closed all-or-nothing graft; host wiring + real-pack acceptance untested; host-driven crossing remains fallback",
+  "status": "pass",
+  "suite": "642/642",
+  "suite_base": "632/632",
+  "suite_first_run": "642/642 0 skipped (core+vanilla+ext 612 + tools-wad 30), manual kotlinc 2.2.10; anchor unchanged no playsim diff"
+}

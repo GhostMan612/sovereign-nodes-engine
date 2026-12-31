@@ -1,0 +1,523 @@
+{
+ "output_map": "E8M2",
+ "info_lump": "OPSEAM11",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "own_pictures": {"BIGDOOR1": "S2DOOR1", "BIGDOOR6": "S2DOOR6", "GRAYPOIS": "S2POIS"},
+ "own_pictures_why": "SIGIL II makes these three taller for every map in the pack: the doors and signs of the older maps would sit 16 to 32 units too high. Here its look has a name of its own, and the old names mean what they did",
+ "maps": [
+  {
+   "name": "E6M1",
+   "turn": 0,
+   "at": [0, 0],
+   "tag_base": 0,
+   "fixes": [
+    {
+     "line": 1997,
+     "special": 106,
+     "tag": 31,
+     "why": "the step up to the exit opens the cave at the foot of the yard, as shooting the eye on the wall does: the way on leads through it"
+    }
+   ],
+   "scenery_why": "two cupboards where monsters wait to be sent into the level stood where the join goes: they are elsewhere now, unchanged",
+   "scenery": {
+    "sectors": [85, 142, 217, 219],
+    "move": [
+     [[-1024, -384], [-3520, 640]],
+     [[-1024, -64], [-3520, 960]],
+     [[-1032, -128], [-3528, 896]],
+     [[-1032, -144], [-3528, 880]],
+     [[-1032, -152], [-3528, 872]],
+     [[-1112, -128], [-3608, 896]],
+     [[-1112, -144], [-3608, 880]],
+     [[-1112, -152], [-3608, 872]],
+     [[-1120, -376], [-3616, 648]],
+     [[-1120, -80], [-3616, 944]],
+     [[-1128, -144], [-3624, 880]],
+     [[-1128, -152], [-3624, 872]],
+     [[-1136, -128], [-3632, 896]],
+     [[-1200, -128], [-3696, 896]],
+     [[-1208, -144], [-3704, 880]],
+     [[-1208, -152], [-3704, 872]],
+     [[-1216, -376], [-3712, 648]],
+     [[-1216, -80], [-3712, 944]],
+     [[-1224, -144], [-3720, 880]],
+     [[-1224, -152], [-3720, 872]],
+     [[-1232, -128], [-3728, 896]],
+     [[-1296, -128], [-3792, 896]],
+     [[-1304, -144], [-3800, 880]],
+     [[-1304, -152], [-3800, 872]],
+     [[-1312, -376], [-3808, 648]],
+     [[-1312, -80], [-3808, 944]],
+     [[-1320, -144], [-3816, 880]],
+     [[-1320, -152], [-3816, 872]],
+     [[-1328, -128], [-3824, 896]],
+     [[-1400, -128], [-3896, 896]],
+     [[-1400, -144], [-3896, 880]],
+     [[-1400, -152], [-3896, 872]],
+     [[-1408, -384], [-3904, 640]],
+     [[-1408, -64], [-3904, 960]],
+     [[-1472, -192], [-3264, 640]],
+     [[-1472, 64], [-3264, 896]],
+     [[-1480, -16], [-3272, 816]],
+     [[-1480, -24], [-3272, 808]],
+     [[-1488, 0], [-3280, 832]],
+     [[-1584, 0], [-3376, 832]],
+     [[-1592, -16], [-3384, 816]],
+     [[-1592, -24], [-3384, 808]],
+     [[-1600, -192], [-3392, 640]],
+     [[-1600, 64], [-3392, 896]]
+    ],
+    "things": {
+     "105": [-3568, 816],
+     "106": [-3760, 816],
+     "110": [-3664, 824],
+     "111": [-3856, 816],
+     "112": [-3856, 768],
+     "113": [-3856, 720],
+     "114": [-3760, 752],
+     "115": [-3664, 744],
+     "116": [-3568, 760],
+     "120": [-3328, 720]
+    }
+   }
+  },
+  {
+   "name": "E6M2",
+   "turn": 180,
+   "at": [-1856, -768],
+   "tag_base": 1000,
+   "raise": 80,
+   "islands": [
+    {
+     "sectors": [140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221],
+     "by": [-3136, 3648]
+    },
+    {"sectors": [63, 85, 86, 120, 121], "by": [-3008, 704]}
+   ],
+   "rocks_why": "the sea of lava behind its start is cut closer, with a cliff round it: E6M1's end and the way in stand there",
+   "rocks": [
+    {
+     "poly": [
+      [-120, -384],
+      [-120, -728],
+      [-592, -728],
+      [-836, -560],
+      [-880, -480],
+      [-904, 512],
+      [-2400, 512],
+      [-2400, -1800],
+      [2240, -1800],
+      [2240, -744],
+      [72, -744],
+      [72, -384]
+     ],
+     "wall": "ROCKRED1",
+     "snap": true,
+     "bury": [-1400, 2008],
+     "clear": [16, 18]
+    }
+   ]
+  },
+  {
+   "name": "E6M3",
+   "turn": 270,
+   "at": [2432, -2816],
+   "tag_base": 2000,
+   "raise": -144,
+   "islands": [
+    {
+     "sectors": [118, 119, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217],
+     "by": [-2560, -3648]
+    }
+   ],
+   "rocks_why": "a cliff behind its start for the end of E6M2, and one across the empty field in the north for the way on to E6M4",
+   "rocks": [
+    {
+     "poly": [
+      [-560, -1440],
+      [-68, -1440],
+      [-68, -1060],
+      [-20, -960],
+      [160, -940],
+      [160, -764],
+      [-60, -764],
+      [-140, -790],
+      [-252, -848],
+      [-252, -980],
+      [-560, -980]
+     ],
+     "wall": "ROCKRED1",
+     "snap": true,
+     "bury": [700, 1336]
+    },
+    {"poly": [[-2200, 1712], [400, 1712], [540, 1632], [2900, 1632], [2900, 2500], [-2200, 2500]], "wall": "ROCKRED1", "snap": true, "bury": [700, 1304]}
+   ]
+  },
+  {
+   "name": "E6M4",
+   "turn": 270,
+   "at": [5312, -3136],
+   "tag_base": 3000,
+   "raise": -224,
+   "islands": [{"sectors": [455, 456, 457, 458, 460, 461, 462, 463, 465, 466, 467, 468, 470, 471, 472, 473], "by": [-6464, 448]}],
+   "fixes": [
+    {
+     "line": 1136,
+     "special": 33,
+     "why": "the red door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E6M4 after a walk back"
+    },
+    {
+     "line": 1138,
+     "special": 33,
+     "why": "the red door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E6M4 after a walk back"
+    }
+   ]
+  }
+ ],
+ "styles": {
+  "default": {
+   "light": 112,
+   "wall": "ROCKRED1",
+   "floor_flat": "FLAT5_8",
+   "ceiling_flat": "FLAT5_8",
+   "riser": "ROCKRED1",
+   "track": "METAL",
+   "door_face": "ROCKRED1",
+   "door_floor": "FLAT5_8",
+   "door_ceiling": "FLAT5_8"
+  }
+ },
+ "joins": [
+  {
+   "name": "E6M1-E6M2",
+   "line_up": true,
+   "about": "the step up to the exit opens the cave at the foot of the yard, and the exit opens the cave's back wall: a red cave along the cliff, a wooden hall, and the doors behind E6M2's start",
+   "from": {"map": "E6M1", "line": 1994, "door": 2154, "with": [2153, 2155], "special": 106},
+   "to": {"map": "E6M2", "at": [[-1904, -416], [-1776, -416]], "part": true, "face": "BIGDOOR7"},
+   "rooms": [
+    {
+     "id": "outer",
+     "door": "outer",
+     "poly": [[-1256, 0], [-1304, 16], [-1304, 72], [-1272, 104], [-1284, 116], [-1320, 80], [-1320, 8], [-1264, -12]],
+     "floor": 80
+    },
+    {
+     "id": "cave",
+     "poly": [
+      [-1284, 116],
+      [-1320, 80],
+      [-1320, 8],
+      [-1264, -12],
+      [-1292, -24],
+      [-1400, -12],
+      [-1520, -24],
+      [-1632, -14],
+      [-1716, -20],
+      [-1752, -36],
+      [-1760, -64],
+      [-1920, -64],
+      [-1912, 20],
+      [-1864, 92],
+      [-1760, 116],
+      [-1640, 106],
+      [-1540, 122],
+      [-1420, 112],
+      [-1340, 126]
+     ],
+     "floor": 80,
+     "ceiling": 208,
+     "base": 80
+    },
+    {
+     "id": "pool",
+     "inside": "cave",
+     "poly": [[-1600, 20], [-1560, 64], [-1480, 72], [-1424, 40], [-1448, 8], [-1540, 0]],
+     "floor": 72,
+     "ceiling": 208,
+     "floor_flat": "LAVA1",
+     "light": 144
+    },
+    {
+     "id": "hall",
+     "rect": [-1920, -400, -1760, -64],
+     "floor": 80,
+     "ceiling": 208,
+     "base": 80,
+     "wall": "WOOD5",
+     "riser": "WOOD5",
+     "floor_flat": "FLAT5_2",
+     "ceiling_flat": "CEIL1_1"
+    },
+    {
+     "id": "entry",
+     "door": "entry",
+     "rect": [-1904, -416, -1776, -400],
+     "floor": 80,
+     "door_face": "BIGDOOR7",
+     "door_floor": "FLAT5_2",
+     "door_ceiling": "CEIL1_1"
+    }
+   ],
+   "trips": [
+    {"from": [-1760, -64], "to": [-1920, -64], "special": 106, "tag": "entry", "does": "open the great door into the room behind E6M2's start"},
+    {"from": [-1920, -240], "to": [-1760, -240], "special": 106, "in": "E6M2", "tag": 7, "does": "open the wide door between that room and E6M2's start"}
+   ],
+   "things": [
+    {"type": 3001, "at": [-1660, 60], "angle": 0, "flags": 15},
+    {"type": 3001, "at": [-1840, 24], "angle": 0, "flags": 14},
+    {"type": 3002, "at": [-1888, -20], "angle": 45, "flags": 14},
+    {"type": 3005, "at": [-1840, -344], "angle": 90, "flags": 12},
+    {"type": 3004, "at": [-1888, -200], "angle": 90, "flags": 15},
+    {"type": 3004, "at": [-1792, -200], "angle": 90, "flags": 15},
+    {"type": 2012, "at": [-1348, 96]},
+    {"type": 2008, "at": [-1348, 8]},
+    {"type": 2048, "at": [-1896, -96]},
+    {"type": 2046, "at": [-1784, -96]}
+   ],
+   "route": [[-1304, 44], [-1420, 90], [-1620, 84], [-1800, 20], [-1840, -64], [-1840, -416]]
+  },
+  {
+   "name": "E6M2-E6M3",
+   "line_up": true,
+   "about": "the wall with the sigil lifts at the end of the cave: a bend in the rock, then a stone room inside the little building behind E6M3's start, and out of its door",
+   "from": {"map": "E6M2", "line": 74, "door": 794, "special": 106},
+   "to": {"map": "E6M3", "line": 142, "face": "BIGDOOR6"},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [1408, -2720, 1424, -2592], "floor": -144, "track": "METAL"},
+    {
+     "id": "bend",
+     "poly": [
+      [1424, -2592],
+      [1424, -2720],
+      [1484, -2752],
+      [1532, -2832],
+      [1560, -2944],
+      [1656, -2944],
+      [1652, -2836],
+      [1628, -2720],
+      [1588, -2620],
+      [1532, -2580],
+      [1456, -2576]
+     ],
+     "floor": -144,
+     "ceiling": -8,
+     "base": -144,
+     "wall": "GSTONE1",
+     "riser": "GSTONE1"
+    },
+    {
+     "id": "house",
+     "rect": [1560, -3088, 1712, -2944],
+     "floor": -144,
+     "ceiling": -16,
+     "base": -144,
+     "wall": "SKINMET1",
+     "riser": "SKINMET1",
+     "floor_flat": "CEIL5_2",
+     "ceiling_flat": "CEIL5_2",
+     "light": 96
+    },
+    {
+     "id": "entry",
+     "door": "entry",
+     "rect": [1712, -3080, 1728, -2952],
+     "floor": -144,
+     "door_face": "BIGDOOR6",
+     "door_floor": "CEIL5_2",
+     "door_ceiling": "CEIL5_2"
+    }
+   ],
+   "trips": [
+    {"from": [1424, -2592], "to": [1424, -2720], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [1560, -2944], "to": [1656, -2944], "special": 106, "tag": "entry", "does": "open the door of the little building behind E6M3's start"}
+   ],
+   "things": [
+    {"type": 3001, "at": [1572, -2776], "angle": 135, "flags": 15},
+    {"type": 3001, "at": [1602, -2856], "angle": 90, "flags": 14},
+    {"type": 3002, "at": [1552, -2626], "angle": 225, "flags": 14},
+    {"type": 3005, "at": [1672, -3056], "angle": 90, "flags": 12},
+    {"type": 3003, "at": [1596, -3052], "angle": 90, "flags": 12},
+    {"type": 2012, "at": [1472, -2600]},
+    {"type": 2008, "at": [1462, -2706]},
+    {"type": 2048, "at": [1688, -2968]},
+    {"type": 2046, "at": [1580, -2968]}
+   ],
+   "route": [[1408, -2656], [1512, -2656], [1572, -2756], [1608, -2916], [1632, -3016], [1728, -3016]]
+  },
+  {
+   "name": "E6M3-E6M4",
+   "line_up": true,
+   "about": "the rock beside the gate with the sigil lifts: a red cave, a tunnel right through the wall that parts two of E6M4's caves later on, steps up, and the door behind E6M4's start",
+   "from": {"map": "E6M3", "line": 1845, "also": [1846, 1847, 1848], "at": [[4144, -2960], [4144, -3056]], "part": true, "special": 106},
+   "to": {"map": "E6M4", "line": 170, "face": "BIGDOOR6"},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [4144, -3056, 4160, -2960], "floor": -288},
+    {
+     "id": "cave",
+     "poly": [[4160, -2960], [4160, -3056], [4200, -3104], [4300, -3100], [4368, -3072], [4408, -3056], [4408, -2960], [4336, -2904], [4232, -2912]],
+     "floor": -288,
+     "ceiling": -152,
+     "base": -288
+    },
+    {
+     "id": "neck",
+     "poly": [[4408, -2960], [4408, -3056], [4584, -3048], [4634, -3056], [4648, -3000], [4646, -2986], [4608, -2960]],
+     "floor": -288,
+     "ceiling": -168,
+     "base": -288
+    },
+    {
+     "id": "tunnel",
+     "through": {"map": "E6M4", "sector": 387, "shut": true},
+     "poly": [[4646, -2986], [4648, -3000], [4634, -3056], [4770, -3058], [4784, -3016], [4766, -2992]],
+     "floor": -288,
+     "ceiling": -184,
+     "base": -288,
+     "ceiling_flat": "CEIL5_1",
+     "light": 128
+    },
+    {
+     "id": "den",
+     "poly": [
+      [4766, -2992],
+      [4784, -3016],
+      [4770, -3058],
+      [4798, -3066],
+      [4816, -3124],
+      [4816, -3252],
+      [5012, -3252],
+      [5012, -3164],
+      [4972, -3088],
+      [4968, -3024],
+      [4852, -3024],
+      [4812, -2976]
+     ],
+     "floor": -288,
+     "ceiling": -144,
+     "base": -288
+    },
+    {"id": "up", "steps": 3, "climbs": "e", "floor": [-288, -224], "rise": 16, "rect": [5012, -3252, 5108, -3164], "ceiling": -112, "base": -288},
+    {"id": "porch", "rect": [5108, -3252, 5144, -3100], "floor": -224, "ceiling": -112, "base": -288, "light": 96},
+    {"id": "entry", "door": "entry", "rect": [5144, -3232, 5160, -3104], "floor": -224, "door_face": "BIGDOOR6"}
+   ],
+   "trips": [
+    {"from": [4160, -2960], "to": [4160, -3056], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [5012, -3164], "to": [5012, -3252], "special": 106, "tag": "entry", "does": "open the door behind E6M4's start"}
+   ],
+   "things": [
+    {"type": 3001, "at": [4312, -2936], "angle": 180, "flags": 15},
+    {"type": 3002, "at": [4332, -3066], "angle": 180, "flags": 14},
+    {"type": 3005, "at": [4372, -3008], "angle": 180, "flags": 12},
+    {"type": 3001, "at": [4932, -3056], "angle": 225, "flags": 15},
+    {"type": 3001, "at": [4852, -3216], "angle": 135, "flags": 14},
+    {"type": 3003, "at": [4912, -3156], "angle": 135, "flags": 12},
+    {"type": 3002, "at": [4972, -3216], "angle": 135, "flags": 14},
+    {"type": 2012, "at": [4242, -2928]},
+    {"type": 2008, "at": [4202, -3080]},
+    {"type": 2046, "at": [4852, -3048]},
+    {"type": 2048, "at": [4836, -3232]},
+    {"type": 2018, "at": [4952, -3116]}
+   ],
+   "route": [[4144, -3008], [4408, -3008], [4640, -3024], [4772, -3024], [4912, -3116], [5012, -3208], [5122, -3208], [5160, -3168]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E6M3", "line": 1943, "why": "the secret exit: ends the map and goes to E6M9"},
+  {"map": "E6M4", "line": 3320, "why": "one side of the exit: ends the map"},
+  {"map": "E6M4", "line": 3321, "why": "one side of the exit: ends the map"},
+  {"map": "E6M4", "line": 3322, "why": "one side of the exit: ends the map"},
+  {"map": "E6M4", "line": 3323, "why": "one side of the exit: ends the map"},
+  {"map": "E6M4", "line": 3324, "why": "one side of the exit: ends the map"}
+ ],
+ "crossings": [
+  {"name": "E6M3-E6M9", "from": {"map": "E6M3", "line": 1943}, "to": {"map": "E6M9", "land": [96, -216, 90]}},
+  {"name": "E6M9-E6M4", "from": {"map": "E6M9", "line": 1719}, "to": {"map": "E6M4"}}
+ ],
+ "umapinfo": [
+  "MAP E9M1",
+  "{",
+  "  levelname = \"Operation 1\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M1\"",
+  "  next = \"E9M2\"",
+  "  nextsecret = \"E1M9\"",
+  "}",
+  "MAP E9M2",
+  "{",
+  "  levelname = \"Operation 2\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M6\"",
+  "  next = \"E1M8\"",
+  "}",
+  "MAP E9M3",
+  "{",
+  "  levelname = \"Operation 2, part 2\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M1\"",
+  "  next = \"E9M4\"",
+  "}",
+  "MAP E9M4",
+  "{",
+  "  levelname = \"Operation 3\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M5\"",
+  "  next = \"E2M8\"",
+  "  nextsecret = \"E2M9\"",
+  "}",
+  "MAP E9M5",
+  "{",
+  "  levelname = \"Operation 3, part 2\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M1\"",
+  "  next = \"E9M6\"",
+  "}",
+  "MAP E9M6",
+  "{",
+  "  levelname = \"Operation 4\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M3\"",
+  "  next = \"E3M8\"",
+  "  nextsecret = \"E3M9\"",
+  "}",
+  "MAP E9M7",
+  "{",
+  "  levelname = \"Operation 5\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E3M4\"",
+  "  next = \"E9M8\"",
+  "  nextsecret = \"E4M9\"",
+  "}",
+  "MAP E9M8",
+  "{",
+  "  levelname = \"Operation 6\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E2M6\"",
+  "  next = \"E9M9\"",
+  "}",
+  "MAP E9M9",
+  "{",
+  "  levelname = \"Operation 7\"",
+  "  skytexture = \"SKY5\"",
+  "  music = \"D_E5M1\"",
+  "  next = \"E8M1\"",
+  "}",
+  "MAP E8M1",
+  "{",
+  "  levelname = \"Operation 8\"",
+  "  skytexture = \"SKY5\"",
+  "  music = \"D_E5M6\"",
+  "  nextsecret = \"E5M9\"",
+  "  next = \"E8M2\"",
+  "}",
+  "MAP E8M2",
+  "{",
+  "  levelname = \"Operation 9\"",
+  "  skytexture = \"SKY6\"",
+  "  music = \"D_E6M1\"",
+  "  nextsecret = \"E6M9\"",
+  "  next = \"E6M5\"",
+  "}"
+ ],
+ "umapinfo_keep": ["E5M9", "E6M5", "E6M6", "E6M7", "E6M8", "E6M9"]
+}

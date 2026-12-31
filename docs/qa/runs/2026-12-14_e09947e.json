@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-14",
+  "sha": "e09947e",
+  "status": "pass",
+  "milestone": "M3 combat + monster AI",
+  "environment": "VM, Temurin JDK 21.0.13.1+2, Kotlin 2.2.10",
+  "commands": [
+    "manual kotlinc (seeded compiler embeddable) all 5 modules main+test — Gradle daemon/test-worker IPC broken in VM sandbox",
+    "junit-platform-console per module",
+    "tools-wad walk Freedoom 0.13.0 E1M1 docs/phase01/scripts/e1m1-complete.txt skill 2 (1255 tics, levelComplete, health 79, kills 5/17, replay hash match, run twice identical)"
+  ],
+  "tests": { "engine-core": 52, "engine-vanilla": 2, "engine-ext": 1, "tools-wad": 5, "total": 60, "failed": 0 },
+  "notes": "Freedoom data workspace-only, not committed. Combat constants documented approximations, D5 owed. UV scripted completion NOT achieved (dies at north door). Desktop viewer fire/weapon keys compile, visually UNVERIFIED. app-android placeholder, no APK. Laptop/CI gradlew test UNVERIFIED."
+}

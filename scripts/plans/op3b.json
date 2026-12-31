@@ -1,0 +1,82 @@
+{
+ "output_map": "E9M5",
+ "info_lump": "OPSEAM5",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "maps": [
+  {"name": "E3M1", "turn": 0, "at": [0, 0], "tag_base": 0,
+   "fixes": [{"line": 131, "special": 1, "why": "the last door opens from its far side too, so the way back from E3M2 does not end behind it"}]},
+  {"name": "E3M2", "turn": 270, "at": [-512, 4672], "raise": -64, "tag_base": 1000,
+   "scenery": {"sectors": [62, 63, 64, 65],
+    "move": [[[2264, -320], [2224, -320]], [[2248, -232], [2248, -256]], [[2304, -248], [2248, -320]], [[2248, -208], [2272, -256]], [[2304, -208], [2272, -320]], [[2200, -152], [2296, -256]], [[2240, -120], [2296, -320]]],
+    "floors": {"62": 16, "63": 32, "64": 48, "65": 64}, "unblock": [37, 41, 45, 46, 48], "run_on": [[38, 39, 40, 47], [49, 42, 43, 44]],
+    "why": "the ledges behind the start, where nobody could stand: they become four steps, so the player walks in by the wrist"}}
+ ],
+ "styles": {
+  "default": {"light": 144, "wall": "SP_HOT1", "floor_flat": "FLAT3", "ceiling_flat": "FLOOR6_2", "riser": "SP_HOT1", "track": "SP_HOT1", "door_face": "SP_HOT1", "door_floor": "FLAT3", "door_ceiling": "FLOOR6_2"}
+ },
+ "joins": [
+  {
+   "name": "E3M1-E3M2",
+   "about": "door to door: step on the exit pad and the wall behind it lifts, E3M2 is right there",
+   "from": {"map": "E3M1", "line": 150, "also": [151, 152, 157], "door": 140, "part": true, "special": 106},
+   "to": {"map": "E3M2", "line": 48, "opens": "outer"},
+   "pictures_ride": true,
+   "rooms": [
+    {"id": "door", "door": "outer", "rect": [-832, 2368, -768, 2376], "floor": 0}
+   ],
+   "things": [
+    {"type": 3001, "at": [-742, 2622], "angle": 270, "flags": 15},
+    {"type": 3001, "at": [-862, 2622], "angle": 270, "flags": 14},
+    {"type": 2008, "at": [-800, 2572]}
+   ],
+   "route": [[-800, 2368], [-800, 2376]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E3M2", "line": 433, "why": "the real end of the Operation: one side of the exit pad"},
+  {"map": "E3M2", "line": 434, "why": "the same pad"},
+  {"map": "E3M2", "line": 435, "why": "the same pad"},
+  {"map": "E3M2", "line": 436, "why": "the same pad"}
+ ],
+ "crossings": [],
+ "umapinfo": [
+   "MAP E9M1",
+   "{",
+   "  levelname = \"Operation 1\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M1\"",
+   "  next = \"E9M2\"",
+   "  nextsecret = \"E1M9\"",
+   "}",
+   "MAP E9M2",
+   "{",
+   "  levelname = \"Operation 2\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M6\"",
+   "  next = \"E1M8\"",
+   "}",
+   "MAP E9M3",
+   "{",
+   "  levelname = \"Operation 2, part 2\"",
+   "  skytexture = \"SKY2\"",
+   "  music = \"D_E2M1\"",
+   "  next = \"E9M4\"",
+   "}",
+   "MAP E9M4",
+   "{",
+   "  levelname = \"Operation 3\"",
+   "  skytexture = \"SKY2\"",
+   "  music = \"D_E2M5\"",
+   "  next = \"E2M8\"",
+   "  nextsecret = \"E2M9\"",
+   "}",
+   "MAP E9M5",
+   "{",
+   "  levelname = \"Operation 3, part 2\"",
+   "  skytexture = \"SKY3\"",
+   "  music = \"D_E3M1\"",
+   "  next = \"E3M3\"",
+   "}"
+ ]
+}

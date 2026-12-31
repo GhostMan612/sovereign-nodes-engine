@@ -1,0 +1,448 @@
+{
+ "output_map": "E9M6",
+ "info_lump": "OPSEAM6",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "maps": [
+  {
+   "name": "E3M3",
+   "turn": 0,
+   "at": [0, 0],
+   "tag_base": 0,
+   "fixes": [
+    {
+     "line": 808,
+     "special": 32,
+     "why": "the blue door before the exit stays open once the key has opened it: keys are taken away at the next map, so a door that shuts again would end the way back from E3M4, or lock the player in behind it"
+    },
+    {
+     "line": 809,
+     "special": 32,
+     "why": "the blue door before the exit stays open once the key has opened it: keys are taken away at the next map, so a door that shuts again would end the way back from E3M4, or lock the player in behind it"
+    }
+   ]
+  },
+  {
+   "name": "E3M4",
+   "turn": 180,
+   "at": [384, 2944],
+   "raise": 72,
+   "tag_base": 1000,
+   "fixes": [
+    {
+     "line": 1069,
+     "special": 31,
+     "why": "a switch opens this door for good, but whoever pressed its west face after that made it shut again, monsters too, and from the east nothing opens it: now it stays open"
+    }
+   ]
+  },
+  {
+   "name": "E3M5",
+   "turn": 90,
+   "at": [-3776, 2240],
+   "raise": 56,
+   "tag_base": 2000,
+   "fixes": [
+    {"line": 242, "special": 0, "why": "works a door that is not there"},
+    {"line": 245, "special": 0, "why": "works a door that is not there"},
+    {"line": 609, "special": 0, "why": "works a door that is not there"},
+    {"line": 611, "special": 0, "why": "works a door that is not there"},
+    {"line": 1283, "special": 0, "why": "has no number, so an engine that takes that for every room without one would move them all"},
+    {"line": 1284, "special": 0, "why": "has no number, so an engine that takes that for every room without one would move them all"},
+    {"line": 1285, "special": 0, "why": "has no number, so an engine that takes that for every room without one would move them all"},
+    {"line": 1291, "special": 0, "why": "has no number, so an engine that takes that for every room without one would move them all"},
+    {"line": 1295, "special": 0, "why": "has no number, so an engine that takes that for every room without one would move them all"},
+    {"line": 1299, "special": 0, "why": "has no number, so an engine that takes that for every room without one would move them all"}
+   ],
+   "scenery": {
+    "sectors": [155, 174],
+    "move": [
+     [[896, 736], [1208, 736]],
+     [[896, 872], [1208, 1000]],
+     [[1296, 872], [1296, 1000]],
+     [[1472, 1096], [1536, 1240]],
+     [[1472, 1504], [1984, 1240]],
+     [[1600, 1504], [1984, 1096]]
+    ],
+    "things": {
+     "150": [1230, 758],
+     "151": [1274, 758],
+     "152": [1230, 802],
+     "153": [1274, 802],
+     "154": [1230, 846],
+     "155": [1274, 846],
+     "156": [1230, 890],
+     "157": [1274, 890],
+     "158": [1230, 934],
+     "159": [1274, 934],
+     "160": [1230, 978],
+     "161": [1274, 978],
+     "162": [1568, 1128],
+     "163": [1632, 1128],
+     "164": [1696, 1128],
+     "165": [1760, 1128],
+     "166": [1824, 1128],
+     "167": [1888, 1128],
+     "168": [1952, 1128],
+     "169": [1568, 1192],
+     "170": [1632, 1192],
+     "171": [1696, 1192],
+     "172": [1760, 1192],
+     "217": [1824, 1192]
+    },
+    "why": "the two closed rooms the ambush teleports out of, where no player can go: they lay across the way out, so they get another shape of about the same size, with all 24 monsters still in them"
+   }
+  },
+  {
+   "name": "E3M6",
+   "turn": 0,
+   "at": [-7296, 5824],
+   "raise": -64,
+   "tag_base": 3000,
+   "rocks": [
+    {
+     "why": "the far lava in the south-east comes closer, so E3M5 fits there and its way out ends at the start",
+     "wall": "SP_HOT1",
+     "clear": [136],
+     "poly": [
+      [800, -3600],
+      [800, -3368],
+      [1016, -3344],
+      [1040, -3120],
+      [1072, -3056],
+      [1424, -3056],
+      [1456, -3096],
+      [1744, -3096],
+      [1808, -2832],
+      [1808, -2600],
+      [1900, -2300],
+      [1936, -2112],
+      [1852, -1867],
+      [1852, -1856],
+      [1852, -1728],
+      [1852, -1704],
+      [1956, -1601],
+      [2120, -1540],
+      [2600, -1420],
+      [2900, -1424],
+      [3475, -1535],
+      [4600, -1535],
+      [4600, -3600]
+     ]
+    },
+    {
+     "why": "the far lava in the west comes closer, so E3M7 fits there and the exit opens right into it",
+     "wall": "SP_HOT1",
+     "clear": [214],
+     "poly": [
+      [-1344, 256],
+      [-1344, 448],
+      [-1444, 576],
+      [-1456, 1000],
+      [-1440, 1450],
+      [-1533, 1684],
+      [-4000, 1684],
+      [-4000, -1956],
+      [-1616, -1956],
+      [-1470, -1700],
+      [-1456, -900],
+      [-1440, -300],
+      [-1460, -92],
+      [-1456, 200]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "E3M7",
+   "turn": 90,
+   "at": [-10496, 5760],
+   "raise": -64,
+   "tag_base": 4000,
+   "fixes": [{"line": 834, "special": 31, "why": "the door behind the start opens from its far side too, because that is where the player comes in now"}]
+  }
+ ],
+ "styles": {
+  "default": {
+   "light": 128,
+   "wall": "SP_HOT1",
+   "floor_flat": "MFLR8_2",
+   "ceiling_flat": "FLOOR6_2",
+   "riser": "SP_HOT1",
+   "track": "SUPPORT3",
+   "door_face": "SP_HOT1",
+   "door_floor": "MFLR8_2",
+   "door_ceiling": "FLOOR6_2"
+  },
+  "stone": {
+   "light": 128,
+   "wall": "GSTONE1",
+   "floor_flat": "FLOOR0_7",
+   "ceiling_flat": "CEIL3_6",
+   "riser": "STEP4",
+   "door_face": "GSTONE1",
+   "door_floor": "FLOOR0_7",
+   "door_ceiling": "FLOOR0_7"
+  }
+ },
+ "joins": [
+  {
+   "name": "E3M3-E3M4",
+   "about": "door to door: step on the exit pad and the wall behind it lifts, E3M4 is right there",
+   "from": {"map": "E3M3", "line": 1063, "also": [1064, 1065], "door": 1062, "special": 106},
+   "to": {"map": "E3M4", "line": 13, "opens": "outer"},
+   "pictures_ride": true,
+   "style": "stone",
+   "rooms": [{"id": "door", "door": "outer", "rect": [320, 1728, 384, 1768], "floor": 80}],
+   "things": [
+    {"type": 3001, "at": [272, 1960], "angle": 270, "flags": 15},
+    {"type": 3001, "at": [432, 1960], "angle": 270, "flags": 14},
+    {"type": 2008, "at": [352, 1844]}
+   ],
+   "route": [[352, 1728], [352, 1768]]
+  },
+  {
+   "name": "E3M4-E3M5",
+   "line_up": true,
+   "style": "stone",
+   "about": "step into the exit niche and the wall on the right lifts: one small stone room, E3M5's front door across it",
+   "from": {"map": "E3M4", "line": 1039, "door": 1029, "part": true, "special": 106},
+   "to": {"map": "E3M5", "line": 0},
+   "pictures_ride": true,
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [-1744, 1984, -1728, 2040], "floor": 96},
+    {
+     "id": "room",
+     "poly": [[-1824, 1888], [-1744, 1888], [-1744, 2040], [-1800, 2040], [-1808, 2048], [-1824, 2048]],
+     "floor": 96,
+     "ceiling": 184,
+     "base": 96
+    },
+    {
+     "id": "lamp",
+     "inside": "room",
+     "rect": [-1808, 1912, -1760, 1960],
+     "floor": 96,
+     "ceiling": 192,
+     "wall": "SUPPORT3",
+     "ceiling_flat": "TLITE6_5",
+     "light": 160
+    },
+    {"id": "entry", "door": "entry", "rect": [-1840, 1984, -1824, 2048], "floor": 96, "track": "SUPPORT3", "door_face": "DOOR3"}
+   ],
+   "trips": [
+    {"from": [-1744, 1984], "to": [-1744, 2040], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [-1784, 1888], "to": [-1784, 2040], "special": 106, "tag": "entry", "does": "open the door into E3M5"}
+   ],
+   "things": [{"type": 3001, "at": [-1784, 1912], "angle": 90, "flags": 14}, {"type": 2011, "at": [-1768, 1900]}, {"type": 2008, "at": [-1808, 1972]}],
+   "route": [[-1728, 2012], [-1840, 2016]]
+  },
+  {
+   "name": "E3M5-E3M6",
+   "line_up": true,
+   "about": "the wall beside the exit pad lifts: a metal room, stairs down, and a cave that comes out at E3M6's shore",
+   "from": {"map": "E3M5", "line": 1308, "also": [1309, 1310], "door": 1262, "special": 106},
+   "to": {"map": "E3M6", "line": 694},
+   "rooms": [
+    {
+     "id": "outer",
+     "door": "outer",
+     "rect": [-4480, 3416, -4408, 3432],
+     "floor": 56,
+     "door_face": "METAL",
+     "track": "METAL",
+     "door_floor": "FLAT5_4",
+     "door_ceiling": "FLAT5_4"
+    },
+    {
+     "id": "metal",
+     "rect": [-4512, 3320, -4376, 3416],
+     "floor": 56,
+     "ceiling": 144,
+     "base": 56,
+     "wall": "METAL",
+     "floor_flat": "FLAT5_4",
+     "ceiling_flat": "FLAT5_5"
+    },
+    {
+     "id": "metal-lamp",
+     "inside": "metal",
+     "rect": [-4464, 3344, -4416, 3392],
+     "floor": 56,
+     "ceiling": 152,
+     "wall": "METAL",
+     "floor_flat": "FLAT5_4",
+     "ceiling_flat": "TLITE6_5",
+     "light": 160
+    },
+    {
+     "id": "stairs",
+     "steps": 5,
+     "climbs": "w",
+     "rect": [-4672, 3328, -4512, 3424],
+     "floor": [56, -40],
+     "ceiling": 144,
+     "base": -40,
+     "wall": "METAL",
+     "riser": "METAL",
+     "floor_flat": "FLAT5_4",
+     "ceiling_flat": "FLAT5_5"
+    },
+    {
+     "id": "cave",
+     "poly": [
+      [-5428, 3968],
+      [-5428, 4096],
+      [-5360, 4104],
+      [-5280, 4128],
+      [-5152, 4096],
+      [-5072, 3960],
+      [-5056, 3800],
+      [-5032, 3744],
+      [-4904, 3640],
+      [-4832, 3520],
+      [-4792, 3424],
+      [-4672, 3424],
+      [-4672, 3328],
+      [-4832, 3304],
+      [-4960, 3392],
+      [-5104, 3520],
+      [-5216, 3648],
+      [-5280, 3760],
+      [-5296, 3888],
+      [-5360, 3952]
+     ],
+     "floor": -40,
+     "ceiling": 96,
+     "base": -40
+    },
+    {
+     "id": "pool",
+     "inside": "cave",
+     "poly": [[-5096, 3592], [-5152, 3664], [-5128, 3728], [-5056, 3704], [-5008, 3624]],
+     "floor": -56,
+     "ceiling": 96,
+     "base": -40,
+     "floor_flat": "LAVA4",
+     "light": 176
+    },
+    {
+     "id": "skylight",
+     "inside": "cave",
+     "poly": [[-5200, 3936], [-5248, 4000], [-5200, 4064], [-5136, 4032], [-5112, 3960]],
+     "floor": -40,
+     "ceiling": 136,
+     "base": -40,
+     "ceiling_flat": "F_SKY1",
+     "light": 176
+    },
+    {"id": "entry", "door": "entry", "rect": [-5444, 3968, -5428, 4096], "floor": -40}
+   ],
+   "trips": [
+    {"from": [-4480, 3416], "to": [-4408, 3416], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [-5280, 3760], "to": [-5280, 4128], "special": 106, "tag": "entry", "does": "open the rock at E3M6's shore"}
+   ],
+   "things": [
+    {"type": 3001, "at": [-4736, 3376], "angle": 0, "flags": 14},
+    {"type": 3002, "at": [-5136, 3840], "angle": 315, "flags": 15},
+    {"type": 3002, "at": [-5200, 3792], "angle": 315, "flags": 12},
+    {"type": 3001, "at": [-5168, 4000], "angle": 315, "flags": 14},
+    {"type": 2012, "at": [-4944, 3448]},
+    {"type": 2048, "at": [-4968, 3664]},
+    {"type": 2008, "at": [-5312, 4080]}
+   ],
+   "route": [[-4444, 3432], [-4460, 3376], [-4700, 3376], [-5260, 3860], [-5400, 4032], [-5444, 4032]]
+  },
+  {
+   "name": "E3M6-E3M7",
+   "line_up": true,
+   "style": "stone",
+   "about": "step on the exit pad and the wall behind it lifts: one stone room with a pool of blood, and the room behind E3M7's start",
+   "from": {"map": "E3M6", "line": 596, "door": 675, "special": 106},
+   "to": {"map": "E3M7", "line": 832},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [-8592, 6144, -8576, 6208], "floor": -56, "door_face": "GRAY5"},
+    {"id": "room", "rect": [-8752, 6096, -8592, 6256], "floor": -56, "ceiling": 56, "base": -56, "floor_flat": "FLAT10", "ceiling_flat": "FLOOR6_2"},
+    {
+     "id": "blood",
+     "inside": "room",
+     "rect": [-8704, 6144, -8640, 6208],
+     "floor": -64,
+     "ceiling": 56,
+     "base": -56,
+     "floor_flat": "BLOOD3",
+     "ceiling_flat": "FLOOR6_2",
+     "light": 144
+    },
+    {"id": "hall", "rect": [-8816, 6112, -8752, 6240], "floor": -56, "ceiling": 48, "base": -56, "floor_flat": "FLAT10", "ceiling_flat": "FLOOR6_2"},
+    {"id": "entry", "door": "entry", "rect": [-8832, 6112, -8816, 6240], "floor": -56, "door_floor": "FLAT10"}
+   ],
+   "trips": [
+    {"from": [-8592, 6144], "to": [-8592, 6208], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [-8752, 6112], "to": [-8752, 6240], "special": 106, "tag": "entry", "does": "open the wall into E3M7"}
+   ],
+   "things": [
+    {"type": 3002, "at": [-8720, 6224], "angle": 0, "flags": 14},
+    {"type": 3001, "at": [-8720, 6128], "angle": 0, "flags": 15},
+    {"type": 2012, "at": [-8608, 6240]},
+    {"type": 2008, "at": [-8608, 6112]}
+   ],
+   "route": [[-8576, 6176], [-8832, 6176]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E3M6", "line": 662, "why": "secret exit to E3M9, which stays its own map"},
+  {"map": "E3M7", "line": 965, "why": "leads to E3M8, which stays its own map"}
+ ],
+ "crossings": [
+  {"name": "E3M6-E3M9", "from": {"map": "E3M6", "line": 662}, "to": {"map": "E3M9", "land": [416, -1568, 90]}},
+  {"name": "E3M9-E3M7", "from": {"map": "E3M9", "line": 289}, "to": {"map": "E3M7"}}
+ ],
+ "umapinfo": [
+  "MAP E9M1",
+  "{",
+  "  levelname = \"Operation 1\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M1\"",
+  "  next = \"E9M2\"",
+  "  nextsecret = \"E1M9\"",
+  "}",
+  "MAP E9M2",
+  "{",
+  "  levelname = \"Operation 2\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M6\"",
+  "  next = \"E1M8\"",
+  "}",
+  "MAP E9M3",
+  "{",
+  "  levelname = \"Operation 2, part 2\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M1\"",
+  "  next = \"E9M4\"",
+  "}",
+  "MAP E9M4",
+  "{",
+  "  levelname = \"Operation 3\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M5\"",
+  "  next = \"E2M8\"",
+  "  nextsecret = \"E2M9\"",
+  "}",
+  "MAP E9M5",
+  "{",
+  "  levelname = \"Operation 3, part 2\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M1\"",
+  "  next = \"E9M6\"",
+  "}",
+  "MAP E9M6",
+  "{",
+  "  levelname = \"Operation 4\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M3\"",
+  "  next = \"E3M8\"",
+  "  nextsecret = \"E3M9\"",
+  "}"
+ ]
+}

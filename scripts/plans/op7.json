@@ -1,0 +1,517 @@
+{
+ "output_map": "E9M9",
+ "info_lump": "OPSEAM9",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "maps": [
+  {
+   "name": "E5M1",
+   "turn": 0,
+   "at": [0, 0],
+   "tag_base": 0,
+   "islands": [
+    {
+     "sectors": [235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 283, 284, 285, 286, 287, 288],
+     "by": [2944, -2560]
+    }
+   ]
+  },
+  {
+   "name": "E5M2",
+   "turn": 270,
+   "at": [3776, -704],
+   "tag_base": 1000,
+   "raise": 384,
+   "islands": [
+    {
+     "sectors": [166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287],
+     "by": [-1536, 4224]
+    }
+   ],
+   "scenery": {
+    "sectors": [149, 156, 158, 159, 160],
+    "move": [
+     [[840, -720], [496, 528]],
+     [[840, -624], [496, 624]],
+     [[888, -672], [544, 576]],
+     [[792, -672], [448, 576]],
+     [[1048, -280], [-64, 784]],
+     [[1048, -184], [-64, 880]],
+     [[1096, -232], [-16, 832]],
+     [[1000, -232], [-112, 832]],
+     [[840, 352], [-1216, 720]],
+     [[840, 448], [-1216, 816]],
+     [[888, 400], [-1168, 768]],
+     [[792, 400], [-1264, 768]],
+     [[-120, -1824], [-120, -1760]],
+     [[-120, -1728], [-120, -1664]],
+     [[-72, -1776], [-72, -1712]],
+     [[-168, -1776], [-168, -1712]]
+    ],
+    "things": {"105": [496, 576], "106": [-64, 832], "107": [-1216, 768], "111": [-120, -1712]}
+   },
+   "rocks_why": "the two cacodemons in `clear` are only there with several players",
+   "rocks": [
+    {
+     "poly": [
+      [-720, -1480],
+      [-640, -1488],
+      [-520, -1480],
+      [-520, -1488],
+      [-496, -1568],
+      [-496, -1640],
+      [-360, -1640],
+      [-360, -1840],
+      [-224, -1848],
+      [-24, -1832],
+      [-40, -2276],
+      [-24, -2876],
+      [-2804, -2876],
+      [-2804, -1952],
+      [-1904, -1936],
+      [-1404, -1960],
+      [-924, -1952],
+      [-852, -1832],
+      [-792, -1832],
+      [-792, -1640],
+      [-720, -1640],
+      [-720, -1488]
+     ],
+     "wall": "ROCKRED1",
+     "snap": true,
+     "bury": [-2000, -300],
+     "clear": [177]
+    },
+    {
+     "poly": [
+      [576, -1032],
+      [568, -1024],
+      [560, -648],
+      [568, -640],
+      [744, -600],
+      [760, -376],
+      [744, -176],
+      [688, -120],
+      [680, 264],
+      [696, 424],
+      [672, 704],
+      [688, 1024],
+      [672, 1564],
+      [2396, 1564],
+      [2396, -2876],
+      [680, -2876],
+      [648, -2376],
+      [696, -2136],
+      [664, -1876],
+      [688, -1576],
+      [648, -1296],
+      [672, -1076]
+     ],
+     "wall": "ROCKRED1",
+     "snap": true,
+     "bury": [-2000, -400],
+     "clear": [179]
+    }
+   ]
+  },
+  {
+   "name": "E5M3",
+   "turn": 0,
+   "at": [2944, -1856],
+   "tag_base": 2000,
+   "raise": 380,
+   "islands": [
+    {
+     "sectors": [187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 214, 215, 216, 217, 218, 219, 220, 222, 223, 224, 225, 226, 227, 228, 233, 234, 244, 245],
+     "by": [-448, -2048]
+    }
+   ],
+   "scenery": {
+    "sectors": [20, 21],
+    "unblock": [118],
+    "why": "the strip of blood in front of the gate behind the start, where nobody could stand: the player comes out of that gate now"
+   }
+  },
+  {"name": "E5M4", "turn": 0, "at": [2304, -4608], "tag_base": 3000, "raise": 172},
+  {
+   "name": "E5M5",
+   "turn": 180,
+   "at": [3392, -10688],
+   "tag_base": 4000,
+   "raise": 92,
+   "fixes": [
+    {
+     "line": 590,
+     "special": 32,
+     "why": "the door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E5M5 after a walk back"
+    },
+    {
+     "line": 592,
+     "special": 32,
+     "why": "the door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E5M5 after a walk back"
+    },
+    {
+     "line": 1019,
+     "special": 34,
+     "why": "the door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E5M5 after a walk back"
+    },
+    {
+     "line": 1026,
+     "special": 34,
+     "why": "the door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E5M5 after a walk back"
+    },
+    {
+     "line": 1042,
+     "special": 34,
+     "why": "the door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E5M5 after a walk back"
+    },
+    {
+     "line": 1043,
+     "special": 34,
+     "why": "the door stays open once the key has opened it: keys are taken away on the way from map to map, so a door that shuts again could lock the player out of the end of E5M5 after a walk back"
+    }
+   ],
+   "islands": [
+    {
+     "sectors": [187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258],
+     "by": [5184, -11328]
+    }
+   ],
+   "rocks": [
+    {
+     "poly": [
+      [192, -988],
+      [156, -796],
+      [-164, -796],
+      [-198, -984],
+      [-608, -992],
+      [-748, -1048],
+      [-728, -1488],
+      [-748, -2208],
+      [-1168, -2232],
+      [-2008, -2208],
+      [-2608, -2232],
+      [-3468, -2248],
+      [-3468, -3188],
+      [4092, -3188],
+      [4092, -1648],
+      [2792, -1688],
+      [1892, -1648],
+      [1302, -1658],
+      [1332, -1288],
+      [1292, -968]
+     ],
+     "wall": "ASHWALL",
+     "snap": true,
+     "bury": [-3200, -1500],
+     "clear": [339]
+    }
+   ]
+  }
+ ],
+ "styles": {
+  "default": {
+   "light": 112,
+   "wall": "MARBLE2",
+   "floor_flat": "FLOOR7_2",
+   "ceiling_flat": "FLOOR7_2",
+   "riser": "MARBLE2",
+   "track": "METAL",
+   "door_face": "MARBLE2",
+   "door_floor": "FLOOR7_2",
+   "door_ceiling": "CEIL5_2"
+  },
+  "stone": {
+   "light": 112,
+   "wall": "GSTONE1",
+   "floor_flat": "FLOOR7_2",
+   "ceiling_flat": "CEIL5_2",
+   "riser": "GSTONE1",
+   "track": "METAL",
+   "door_face": "GSTONE1",
+   "door_floor": "BLOOD1",
+   "door_ceiling": "CEIL5_2"
+  },
+  "wood": {
+   "light": 104,
+   "wall": "WOOD5",
+   "floor_flat": "FLAT5_2",
+   "ceiling_flat": "CEIL1_1",
+   "riser": "WOOD5",
+   "track": "METAL",
+   "door_face": "WOOD5",
+   "door_floor": "BLOOD1",
+   "door_ceiling": "CEIL5_2"
+  },
+  "cave": {
+   "light": 112,
+   "wall": "ASHWALL",
+   "floor_flat": "MFLR8_2",
+   "ceiling_flat": "MFLR8_2",
+   "riser": "ASHWALL",
+   "track": "METAL",
+   "door_face": "ASHWALL",
+   "door_floor": "BLOOD1",
+   "door_ceiling": "CEIL5_2"
+  }
+ },
+ "joins": [
+  {
+   "name": "E5M1-E5M2",
+   "line_up": true,
+   "about": "step into the exit and the wall with the sigil lifts: one marble room, out onto the ledge over E5M2's lava, and through the front door of the house E5M2 starts in",
+   "from": {"map": "E5M1", "line": 2130, "door": 1505, "special": 106},
+   "to": {"map": "E5M2", "line": 324},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [2112, -192, 2128, -64], "floor": 376},
+    {"id": "room", "rect": [2128, -200, 2208, -8], "floor": 376, "ceiling": 504, "base": 376},
+    {
+     "id": "mouth",
+     "poly": [[2208, -164], [2208, -72], [2268, -72], [2288, -64], [2296, -184], [2272, -164]],
+     "floor": 376,
+     "ceiling": 496,
+     "base": 376,
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "ceiling_flat": "CEIL5_2"
+    },
+    {
+     "id": "porch",
+     "poly": [[2344, -64], [2376, -32], [2376, -160], [2349, -164]],
+     "floor": 356,
+     "ceiling": 484,
+     "base": 356,
+     "wall": "GSTONE1",
+     "riser": "GSTONE1",
+     "ceiling_flat": "CEIL5_2",
+     "light": 128
+    },
+    {"id": "entry", "door": "entry", "rect": [2376, -160, 2392, -32], "floor": 336, "door_face": "BIGDOOR7", "riser": "GSTONE1", "door_floor": "BLOOD1"}
+   ],
+   "opens": [{"map": "E5M2", "at": [[2288, -64], [2296, -184]]}, {"map": "E5M2", "at": [[2344, -64], [2349, -164]]}],
+   "trips": [
+    {"from": [2128, -192], "to": [2128, -64], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [2208, -164], "to": [2208, -72], "special": 106, "tag": "entry", "does": "open the front door of the house"}
+   ],
+   "things": [
+    {"type": 3001, "at": [2184, -32], "angle": 225, "flags": 15},
+    {"type": 3001, "at": [2184, -180], "angle": 135, "flags": 14},
+    {"type": 2012, "at": [2148, -28]},
+    {"type": 2008, "at": [2148, -52]}
+   ],
+   "route": [[2112, -128], [2168, -128], [2292, -124], [2346, -114], [2392, -96]]
+  },
+  {
+   "name": "E5M2-E5M3",
+   "line_up": true,
+   "style": "wood",
+   "about": "the wall with the sigil lifts: a crypt, a narrow way down between the walls of E5M3, and a hall with a pillar in front of E5M3's start",
+   "from": {"map": "E5M2", "line": 867, "also": [864, 865, 866, 868, 869, 870, 871], "door": 872, "special": 106},
+   "to": {"map": "E5M3", "line": 114},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [2848, -1272, 2976, -1256], "floor": 376},
+    {
+     "id": "crypt",
+     "poly": [[2776, -1304], [2808, -1272], [3016, -1272], [3048, -1304], [3048, -1368], [3016, -1400], [2808, -1400], [2776, -1368]],
+     "floor": 376,
+     "ceiling": 504,
+     "base": 376
+    },
+    {"id": "way", "steps": 3, "climbs": "n", "floor": [336, 376], "rise": 16, "rect": [2892, -1448, 3028, -1400], "ceiling": 488, "base": 376},
+    {"id": "low", "rect": [2892, -1536, 3028, -1448], "floor": 336, "ceiling": 464, "base": 376, "light": 96},
+    {"id": "back", "steps": 3, "climbs": "s", "floor": [336, 376], "rise": 16, "rect": [2892, -1584, 3028, -1536], "ceiling": 488, "base": 376},
+    {"id": "hall", "rect": [2768, -1840, 3024, -1584], "floor": 376, "ceiling": 520, "base": 376, "wall": "WOOD1", "riser": "WOOD1"},
+    {
+     "id": "altar",
+     "inside": "hall",
+     "rect": [2864, -1760, 2928, -1696],
+     "floor": 400,
+     "ceiling": 528,
+     "wall": "SUPPORT3",
+     "riser": "SUPPORT3",
+     "floor_flat": "DEM1_6",
+     "light": 144
+    },
+    {"id": "entry", "door": "entry", "rect": [2864, -1856, 2960, -1840], "floor": 376}
+   ],
+   "trips": [
+    {"from": [2848, -1272], "to": [2976, -1272], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [2768, -1632], "to": [3024, -1632], "special": 106, "tag": "entry", "does": "open the wall behind E5M3's start"}
+   ],
+   "things": [
+    {"type": 3001, "at": [2808, -1336], "angle": 0, "flags": 14},
+    {"type": 3001, "at": [3016, -1336], "angle": 180, "flags": 15},
+    {"type": 3002, "at": [2800, -1616], "angle": 315, "flags": 14},
+    {"type": 3002, "at": [2992, -1800], "angle": 135, "flags": 15},
+    {"type": 2018, "at": [2896, -1728]},
+    {"type": 2012, "at": [2792, -1816]},
+    {"type": 2008, "at": [3000, -1608]},
+    {"type": 2048, "at": [2824, -1296]}
+   ],
+   "route": [[2912, -1256], [2940, -1400], [2960, -1450], [2960, -1584], [2976, -1728], [2912, -1856]]
+  },
+  {
+   "name": "E5M3-E5M4",
+   "line_up": true,
+   "style": "stone",
+   "about": "the wall with the sigil lifts: one stone room, and the wall behind E5M4's start",
+   "from": {"map": "E5M3", "line": 832, "also": [796, 831, 833], "door": 791, "special": 106},
+   "to": {"map": "E5M4", "line": 2},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [2272, -4432, 2400, -4416], "floor": 172},
+    {
+     "id": "room",
+     "poly": [[2216, -4560], [2216, -4464], [2248, -4432], [2424, -4432], [2456, -4464], [2456, -4560], [2424, -4592], [2248, -4592]],
+     "floor": 172,
+     "ceiling": 300,
+     "base": 172
+    },
+    {
+     "id": "well",
+     "inside": "room",
+     "rect": [2304, -4544, 2368, -4480],
+     "floor": 164,
+     "ceiling": 316,
+     "wall": "SUPPORT3",
+     "riser": "SUPPORT3",
+     "floor_flat": "BLOOD1",
+     "light": 160
+    },
+    {"id": "entry", "door": "entry", "rect": [2272, -4608, 2400, -4592], "floor": 172}
+   ],
+   "trips": [
+    {"from": [2272, -4432], "to": [2400, -4432], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [2216, -4464], "to": [2456, -4464], "special": 106, "tag": "entry", "does": "open the wall behind E5M4's start"}
+   ],
+   "things": [
+    {"type": 3005, "at": [2240, -4512], "angle": 45, "flags": 14},
+    {"type": 3001, "at": [2432, -4512], "angle": 135, "flags": 15},
+    {"type": 2012, "at": [2240, -4552]},
+    {"type": 2008, "at": [2432, -4552]},
+    {"type": 2046, "at": [2432, -4472]}
+   ],
+   "route": [[2336, -4416], [2336, -4608]]
+  },
+  {
+   "name": "E5M4-E5M5",
+   "line_up": true,
+   "style": "cave",
+   "about": "the wall with the sigil lifts: one cave, and a great gate in the cliff behind the rock E5M5 starts on",
+   "from": {"map": "E5M4", "line": 4270, "also": [4268, 4269, 4271], "door": 4252, "special": 106},
+   "to": {"map": "E5M5", "at": [[3312, -9892], [3440, -9892]], "part": true, "face": "BIGDOOR7"},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [3312, -9680, 3440, -9664], "floor": 92},
+    {
+     "id": "cave",
+     "poly": [[3264, -9680], [3488, -9680], [3516, -9736], [3508, -9820], [3472, -9876], [3280, -9876], [3248, -9824], [3244, -9736]],
+     "floor": 92,
+     "ceiling": 220,
+     "base": 92
+    },
+    {
+     "id": "pool",
+     "inside": "cave",
+     "poly": [[3344, -9768], [3400, -9760], [3416, -9800], [3376, -9828], [3336, -9804]],
+     "floor": 84,
+     "ceiling": 220,
+     "wall": "ASHWALL",
+     "riser": "ASHWALL",
+     "floor_flat": "BLOOD1",
+     "light": 128
+    },
+    {"id": "entry", "door": "entry", "rect": [3312, -9892, 3440, -9876], "floor": 92}
+   ],
+   "trips": [
+    {"from": [3312, -9680], "to": [3440, -9680], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [3244, -9736], "to": [3516, -9736], "special": 106, "tag": "entry", "does": "open the gate behind E5M5's start"}
+   ],
+   "things": [
+    {"type": 3005, "at": [3476, -9812], "angle": 135, "flags": 14},
+    {"type": 3006, "at": [3280, -9780], "angle": 45, "flags": 15},
+    {"type": 3006, "at": [3472, -9740], "angle": 180, "flags": 14},
+    {"type": 2012, "at": [3280, -9700]},
+    {"type": 2046, "at": [3472, -9700]},
+    {"type": 2008, "at": [3464, -9852]}
+   ],
+   "route": [[3376, -9664], [3376, -9740], [3444, -9800], [3376, -9892]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E5M5", "line": 2381, "why": "one side of the exit: ends the map"},
+  {"map": "E5M5", "line": 2384, "why": "one side of the exit: ends the map"},
+  {"map": "E5M5", "line": 2385, "why": "one side of the exit: ends the map"},
+  {"map": "E5M5", "line": 2386, "why": "one side of the exit: ends the map"},
+  {"map": "E5M5", "line": 2387, "why": "one side of the exit: ends the map"},
+  {"map": "E5M5", "line": 2388, "why": "one side of the exit: ends the map"}
+ ],
+ "umapinfo": [
+  "MAP E9M1",
+  "{",
+  "  levelname = \"Operation 1\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M1\"",
+  "  next = \"E9M2\"",
+  "  nextsecret = \"E1M9\"",
+  "}",
+  "MAP E9M2",
+  "{",
+  "  levelname = \"Operation 2\"",
+  "  skytexture = \"SKY1\"",
+  "  music = \"D_E1M6\"",
+  "  next = \"E1M8\"",
+  "}",
+  "MAP E9M3",
+  "{",
+  "  levelname = \"Operation 2, part 2\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M1\"",
+  "  next = \"E9M4\"",
+  "}",
+  "MAP E9M4",
+  "{",
+  "  levelname = \"Operation 3\"",
+  "  skytexture = \"SKY2\"",
+  "  music = \"D_E2M5\"",
+  "  next = \"E2M8\"",
+  "  nextsecret = \"E2M9\"",
+  "}",
+  "MAP E9M5",
+  "{",
+  "  levelname = \"Operation 3, part 2\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M1\"",
+  "  next = \"E9M6\"",
+  "}",
+  "MAP E9M6",
+  "{",
+  "  levelname = \"Operation 4\"",
+  "  skytexture = \"SKY3\"",
+  "  music = \"D_E3M3\"",
+  "  next = \"E3M8\"",
+  "  nextsecret = \"E3M9\"",
+  "}",
+  "MAP E9M7",
+  "{",
+  "  levelname = \"Operation 5\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E3M4\"",
+  "  next = \"E9M8\"",
+  "  nextsecret = \"E4M9\"",
+  "}",
+  "MAP E9M8",
+  "{",
+  "  levelname = \"Operation 6\"",
+  "  skytexture = \"SKY4\"",
+  "  music = \"D_E2M6\"",
+  "  next = \"E9M9\"",
+  "}",
+  "MAP E9M9",
+  "{",
+  "  levelname = \"Operation 7\"",
+  "  skytexture = \"SKY5\"",
+  "  music = \"D_E5M1\"",
+  "  next = \"E5M6\"",
+  "}"
+ ],
+ "umapinfo_keep": ["E5M6", "E5M7", "E5M8", "E5M9"]
+}

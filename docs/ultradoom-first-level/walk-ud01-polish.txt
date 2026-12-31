@@ -1,0 +1,52 @@
+frame start
+goto 256 192
+goto 256 352
+face 90
+use
+wait 70
+goto 256 512
+frame secret
+goto 256 448
+face 270
+use
+wait 70
+goto 256 320
+goto 384 192
+shoot 400
+goto 704 192
+shoot 400
+goto 960 256
+frame hub
+shoot 600
+goto 1152 -320
+shoot 400
+goto 1152 -704
+frame armory
+weapon 3
+shoot 900
+goto 1152 -320
+goto 960 256
+shoot 600
+goto 1152 576
+goto 1152 768
+shoot 400
+goto 1152 1088
+frame key
+shoot 900
+goto 1152 768
+goto 1152 576
+goto 960 256
+goto 1504 256
+face 0
+use
+wait 70
+goto 1920 256
+frame finale
+shoot 1200
+goto 2128 256
+face 0
+use
+wait 10
+use
+wait 35
+frame end

@@ -1,0 +1,163 @@
+{
+ "output_map": "E9M1",
+ "seam_tag_base": 30000,
+ "maps": [
+  {"name": "E1M1", "turn": 180, "at": [3840, -5760], "tag_base": 0},
+  {"name": "E1M2", "turn": 0, "at": [0, 0], "tag_base": 1000, "scenery": {"sectors": [42, 47], "move": [[[-256, 2752], [-224, 2560]], [[-64, 2688], [-96, 2560]], [[-96, 2624], [-200, 2520]]], "why": "the yard outside the exit windows, where nobody could walk: its far corner is pulled in so the stairs can start from it"}},
+  {"name": "E1M3", "turn": 0, "at": [1344, 6336], "raise": -152, "tag_base": 2000},
+  {"name": "E1M4", "turn": 180, "at": [4288, 5632], "raise": -8, "tag_base": 3000},
+  {"name": "E1M5", "turn": 270, "at": [6656, 3520], "raise": 184, "tag_base": 4000}
+ ],
+ "styles": {
+  "default": {"light": 128, "wall": "STARTAN2", "floor_flat": "FLOOR4_8", "ceiling_flat": "CEIL3_5", "riser": "STEP6", "track": "DOORTRAK", "door_face": "DOOR3", "door_floor": "FLAT20", "door_ceiling": "FLAT20"},
+  "rock": {"wall": "BROWNHUG", "floor_flat": "FLOOR7_1", "ceiling_flat": "F_SKY1", "riser": "STEP6", "light": 144},
+  "small": {"wall": "TEKWALL4", "floor_flat": "FLOOR7_1", "ceiling_flat": "CEIL5_1", "light": 144},
+  "base": {"wall": "STARTAN2", "floor_flat": "FLOOR4_8", "ceiling_flat": "CEIL3_5", "riser": "STEP2", "light": 144, "base": 32}
+ },
+ "joins": [
+  {
+   "name": "E1M1-E1M2",
+   "about": "airlock, a few steps up and a computer room",
+   "from": {"map": "E1M1", "line": 326, "door": 328},
+   "to": {"map": "E1M2", "line": 321},
+   "rooms": [
+    {"id": "outer", "rect": [736, -896, 928, -880], "door": "outer", "floor": -24, "light": 208, "door_face": "SHAWN3"},
+    {"id": "airlock", "poly": [[736, -880], [736, -752], [800, -752], [800, -784], [928, -784], [928, -880]], "floor": -24, "ceiling": 48, "wall": "STARTAN1", "base": -24, "floor_flat": "FLOOR5_2", "ceiling_flat": "CEIL3_5", "light": 160},
+    {"id": "airlock_lamp", "rect": [768, -864, 896, -800], "inside": "airlock", "floor": -24, "ceiling": 56, "wall": "SHAWN2", "floor_flat": "FLOOR5_2", "ceiling_flat": "TLITE6_5", "light": 208},
+    {"id": "inner", "rect": [720, -816, 736, -752], "door": "inner", "floor": -24},
+    {"id": "inner_frame", "rect": [704, -816, 720, -752], "floor": -24, "ceiling": 48, "wall": "DOORSTOP", "floor_flat": "FLAT20", "ceiling_flat": "FLAT20"},
+    {"id": "landing", "rect": [544, -816, 704, -720], "floor": -24, "ceiling": 104, "wall": "STARTAN1", "head": "SHAWN2"},
+    {"id": "steps", "rect": [544, -720, 672, -624], "steps": 6, "climbs": "n", "floor": [-24, 32], "headroom": 128, "wall": "STARTAN1", "head": "SHAWN2"},
+    {"id": "passage", "rect": [544, -624, 672, -432], "floor": 32, "ceiling": 160},
+    {"id": "passage_lamp", "rect": [576, -576, 640, -512], "inside": "passage", "floor": 32, "ceiling": 168, "wall": "SHAWN2", "ceiling_flat": "TLITE6_5", "light": 176},
+    {"id": "computers", "rect": [224, -432, 672, -176], "floor": 32, "ceiling": 160},
+    {"id": "racks_south", "rect": [256, -440, 512, -432], "floor": 32, "ceiling": 160, "wall": "DOORSTOP"},
+    {"id": "racks_east", "rect": [672, -400, 680, -208], "floor": 32, "ceiling": 160, "wall": "DOORSTOP"},
+    {"id": "desk", "rect": [320, -176, 576, -128], "floor": 88, "ceiling": 160, "wall": "SHAWN2", "floor_flat": "CONS1_5", "riser": "COMPUTE2", "light": 160},
+    {"id": "skylight", "rect": [384, -368, 512, -240], "inside": "computers", "floor": 32, "ceiling": 216, "wall": "SHAWN2", "ceiling_flat": "F_SKY1", "light": 176},
+    {"id": "arch", "rect": [208, -432, 224, -368], "floor": 32, "ceiling": 104, "wall": "DOORSTOP", "floor_flat": "FLAT20", "ceiling_flat": "FLAT20"},
+    {"id": "hall", "rect": [-48, -432, 208, -368], "floor": 32, "ceiling": 104, "light": 160},
+    {"id": "entry", "rect": [-32, -368, 32, -352], "door": "entry", "floor": 32}
+   ],
+   "faces": [
+    {"room": "racks_south", "from": [512, -440], "to": [256, -440], "texture": "COMPTALL", "x": 0},
+    {"room": "racks_east", "from": [680, -208], "to": [680, -400], "texture": "COMPTALL", "x": 0},
+    {"room": "desk", "from": [320, -128], "to": [448, -128], "texture": "COMPSTA1", "x": 0},
+    {"room": "desk", "from": [448, -128], "to": [576, -128], "texture": "COMPSTA2", "x": 0},
+    {"room": "landing", "from": [704, -816], "to": [704, -752], "texture": "COMPUTE2", "x": 0},
+    {"room": "computers", "from": [224, -432], "to": [224, -368], "texture": "COMPUTE2", "x": 0},
+    {"room": "hall", "from": [-48, -368], "to": [-32, -368], "texture": "LITE5", "x": 0},
+    {"room": "hall", "from": [32, -368], "to": [48, -368], "texture": "LITE5", "x": 0}
+   ],
+   "trips": [
+    {"from": [736, -840], "to": [928, -840], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [736, -832], "to": [928, -832], "special": 106, "tag": "inner", "does": "open the inner door"},
+    {"from": [160, -432], "to": [160, -368], "special": 106, "tag": "entry", "does": "open the door into E1M2"}
+   ],
+   "things": [
+    {"type": 2028, "at": [248, -200]},
+    {"type": 2028, "at": [648, -200]},
+    {"type": 2011, "at": [336, -200]},
+    {"type": 2007, "at": [536, -200]},
+    {"type": 2007, "at": [560, -200]},
+    {"type": 3004, "at": [448, -400], "angle": 0, "flags": 15},
+    {"type": 3001, "at": [600, -260], "angle": 270, "flags": 14},
+    {"type": 9, "at": [288, -260], "angle": 315, "flags": 12},
+    {"type": 2008, "at": [256, -400]},
+    {"type": 2015, "at": [640, -400]}
+   ],
+   "route": [[832, -896], [832, -784], [608, -784], [608, -400], [0, -400], [0, -352]],
+   "style": "base"
+  },
+  {
+   "name": "E1M2-E1M3",
+   "about": "out into the yard, up open-air stairs, through an airlock",
+   "style": "rock",
+   "from": {"map": "E1M2", "line": 873},
+   "to": {"map": "E1M3", "line": 3},
+   "opens": [
+    {"map": "E1M2", "line": 829},
+    {"map": "E1M2", "line": 836}
+   ],
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [-256, 2304, -240, 2368], "floor": -232, "light": 208, "door_face": "SHAWN2"},
+    {"id": "doorway", "rect": [-240, 2304, -232, 2368], "floor": -232, "ceiling": -104, "wall": "SUPPORT2", "ceiling_flat": "FLAT20"},
+    {"id": "steps", "steps": 7, "climbs": "n", "rect": [-224, 2560, -96, 2728], "floor": [-216, -88], "headroom": 144},
+    {"id": "ledge", "rect": [-224, 2728, -96, 2760], "floor": -88, "ceiling": 56},
+    {"id": "inner_frame", "rect": [-192, 2760, -128, 2768], "floor": -88, "ceiling": -16, "wall": "DOORSTOP", "head": "SHAWN3", "ceiling_flat": "FLAT20"},
+    {"id": "inner", "door": "inner", "rect": [-192, 2768, -128, 2784], "floor": -88, "door_face": "DOOR1"},
+    {"id": "airlock", "rect": [-224, 2784, -96, 2912], "floor": -88, "ceiling": -16, "wall": "STARTAN3", "floor_flat": "FLOOR7_1", "ceiling_flat": "CEIL5_1", "light": 144, "base": -88},
+    {"id": "airlock_lamp", "inside": "airlock", "rect": [-192, 2816, -128, 2880], "floor": -88, "ceiling": -8, "wall": "SHAWN2", "floor_flat": "FLOOR7_1", "ceiling_flat": "TLITE6_5", "light": 176},
+    {"id": "entry", "door": "entry", "rect": [-192, 2912, -128, 2928], "floor": -88}
+   ],
+   "faces": [
+    {"room": "ledge", "from": [-192, 2760], "to": [-128, 2760], "upper": "SHAWN3", "x": 32},
+    {"room": "ledge", "from": [-224, 2760], "to": [-96, 2760], "texture": "STARTAN3", "base": -88, "x": 0}
+   ],
+   "trips": [
+    {"from": [-224, 2632], "to": [-96, 2632], "special": 106, "tag": "inner", "does": "open the airlock at the top of the stairs"},
+    {"from": [-224, 2832], "to": [-96, 2832], "special": 106, "tag": "inner", "does": "keep the airlock open behind the player (two-way join)"},
+    {"from": [-224, 2848], "to": [-96, 2848], "special": 106, "tag": "entry", "does": "open the door into E1M3"}
+   ],
+   "things": [
+    {"type": 3004, "at": [-200, 2864], "angle": 270, "flags": 15},
+    {"type": 3001, "at": [-120, 2864], "angle": 270, "flags": 12},
+    {"type": 2011, "at": [-200, 2744]},
+    {"type": 2008, "at": [-120, 2744]}
+   ],
+   "route": [[-256, 2336], [-160, 2336], [-160, 2928]]
+  },
+  {
+   "name": "E1M3-E1M4",
+   "about": "one small square room, door into E1M4 on the left",
+   "style": "small",
+   "from": {"map": "E1M3", "line": 982},
+   "to": {"map": "E1M4", "line": 745},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [2016, 4560, 2080, 4576], "floor": -8, "light": 208},
+    {"id": "room", "rect": [1968, 4400, 2128, 4560], "floor": -8, "ceiling": 64},
+    {"id": "lamp", "inside": "room", "rect": [2016, 4448, 2080, 4512], "floor": -8, "ceiling": 72, "ceiling_flat": "TLITE6_6", "light": 176, "wall": "SHAWN2"},
+    {"id": "recess", "rect": [2128, 4448, 2152, 4512], "floor": -8, "ceiling": 64, "wall": "DOORSTOP", "floor_flat": "FLAT20", "ceiling_flat": "FLAT20"},
+    {"id": "entry", "door": "entry", "rect": [2152, 4448, 2168, 4512], "floor": -8}
+   ],
+   "trips": [
+    {"from": [1968, 4512], "to": [2128, 4512], "special": 106, "tag": "outer", "does": "keep the door open behind the player (two-way join)"},
+    {"from": [1968, 4504], "to": [2128, 4504], "special": 106, "tag": "entry", "does": "open the door on the left, into E1M4"}
+   ],
+   "things": [
+    {"type": 3001, "at": [2008, 4440], "angle": 90, "flags": 14},
+    {"type": 9, "at": [2088, 4440], "angle": 90, "flags": 12},
+    {"type": 2012, "at": [2140, 4480]},
+    {"type": 2008, "at": [2000, 4528]}
+   ],
+   "route": [[2048, 4576], [2048, 4480], [2168, 4480]]
+  },
+  {
+   "name": "E1M4-E1M5",
+   "about": "door to door: E1M4's exit wall lifts and E1M5 is right behind it",
+   "from": {"map": "E1M4", "line": 554},
+   "to": {"map": "E1M5", "line": 656, "opens": "outer"},
+   "rooms": [
+    {"id": "door", "door": "outer", "rect": [5888, 3712, 5920, 3776], "floor": 184, "light": 128}
+   ],
+   "things": [
+    {"type": 3001, "at": [6000, 3680], "angle": 180, "flags": 14},
+    {"type": 9, "at": [6000, 3808], "angle": 180, "flags": 12},
+    {"type": 2008, "at": [6080, 3680]}
+   ],
+   "route": [[5888, 3744], [5920, 3744]]
+  }
+ ],
+ "exits_kept": [{"map": "E1M3", "line": 785, "why": "secret exit to E1M9, which stays its own map"}, {"map": "E1M5", "line": 409, "why": "the real end of the Operation"}],
+ "crossings": [{"name": "E1M3-E1M9", "from": {"map": "E1M3", "line": 785}, "to": {"map": "E1M9", "land": [96, -272, 0]}}, {"name": "E1M9-E1M4", "from": {"map": "E1M9", "line": 551}, "to": {"map": "E1M4"}}],
+ "umapinfo": [
+   "MAP E9M1",
+   "{",
+   "  levelname = \"Operation 1\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M1\"",
+   "  next = \"E1M6\"",
+   "  nextsecret = \"E1M9\"",
+   "}"
+ ]
+}

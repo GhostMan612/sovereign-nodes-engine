@@ -1,0 +1,152 @@
+name: Sovereign Nodes Engine CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene-and-cleanroom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Require provenance log and reject tracked payloads
+        run: |
+          set -euo pipefail
+          test -s docs/clean-room/SOURCE-LOG.md
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import PurePosixPath
+
+          assets = PurePosixPath("app-android/src/personal/assets")
+          allowed = {assets / "README.md", assets / "pack-manifest.template.json"}
+          blocked = {".wad", ".ogg", ".mp3", ".sntc", ".apk", ".aab", ".pk3", ".pk7", ".ipk3"}
+          names = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          bad = []
+          for name in filter(None, names):
+              p = PurePosixPath(name)
+              if (p.name.lower().endswith(tuple(blocked))
+                      or p.name.lower() in {"pack-manifest.json", "megadoom-catalog.json"}
+                      or (assets in p.parents and p not in allowed)):
+                  bad.append(name)
+          if bad:
+              raise SystemExit(f"Tracked payloads: {bad!r}")
+          PY
+
+  jvm-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test --no-daemon --stacktrace
+      - name: Check executed tests against the R6 baseline
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          total = 0
+          for module in ("engine-core", "engine-vanilla", "engine-ext", "tools-wad"):
+              suites = [ET.parse(p).getroot() for p in
+                        Path(module, "build/test-results/test").glob("TEST-*.xml")]
+              count = sum(int(s.attrib["tests"]) for s in suites)
+              if not count or any(int(s.attrib[k]) for s in suites for k in ("skipped", "errors", "failures")):
+                  raise SystemExit(f"{module}: missing, skipped or failing tests")
+              print(f"{module}: {count}")
+              total += count
+          if total < 537:
+              raise SystemExit(f"Only {total} tests executed; expected at least 537")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jvm-test-results
+          path: "**/build/test-results/test/TEST-*.xml"
+          if-no-files-found: error
+          retention-days: 3
+
+  python-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test tools, validate QA history and parse shell scripts
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/corpus-oracle -v
+          python3 -m unittest discover -s tools/qa -v
+          python3 -m unittest discover -s scripts -v
+          python3 tools/qa/qa_validate.py --runs-dir docs/qa/runs --git-dir .
+          git ls-files -z 'scripts/*.sh' | xargs -0 -r -n1 bash -n
+
+  android-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;34.0.0 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile the Android shell without a personal pack
+        run: |
+          set -euo pipefail
+          assets=$(git status --porcelain --ignored -uall -- app-android/src/personal/assets)
+          test -z "$assets"
+          cp app-android/android/build.gradle.kts.template app-android/build.gradle.kts
+          ./gradlew :app-android:compilePersonalDebugKotlin --no-daemon --stacktrace
+          test -s app-android/build/tmp/kotlin-classes/personalDebug/dev/sovereign/nodesengine/app/MainActivity.class
+      - name: Confirm packaging still requires a verified pack
+        run: |
+          set -euo pipefail
+          for variant in Debug Release; do
+            ./gradlew ":app-android:assemblePersonal$variant" --dry-run --console=plain > "$RUNNER_TEMP/graph"
+            awk -v pack=":app-android:packagePersonal$variant" '
+              $1 == ":app-android:verifyPersonalPack" { verified = NR }
+              $1 == pack { packaged = NR }
+              END { exit !(verified && verified < packaged) }
+            ' "$RUNNER_TEMP/graph"
+          done
+          if ./gradlew :app-android:verifyPersonalPack --console=plain > "$RUNNER_TEMP/gate" 2>&1; then
+            echo "::error::Missing personal pack accepted"
+            exit 1
+          fi
+          grep -F 'Baked pack missing' "$RUNNER_TEMP/gate"
+      - name: Restore the JVM placeholder and verify clean checkout
+        if: always()
+        run: |
+          set -euo pipefail
+          git restore --worktree -- app-android/build.gradle.kts
+          changes=$(git status --porcelain -uall)
+          assets=$(git status --porcelain --ignored -uall -- app-android/src/personal/assets)
+          test -z "$changes$assets"

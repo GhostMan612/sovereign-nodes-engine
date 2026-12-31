@@ -1,0 +1,22 @@
+{
+ "commands": [
+  "baseline reproduced before edits: ladder identical to round 15 final, FULL deaths 739/253/1659/604/922/1817/473/510, eight-death 6977, PLAYER_ONLY sectors 198 stuck 1004, WAKE contact 138/100/66/111/369/259/457/365 kills 45, E1M1 5eefbb22 tic1244 HP100",
+  "entity destination footprint floor/ceiling (opening form) in tryMoveEntity: FULL deaths/kills identical all 8, PLAYER_ONLY identical, WAKE contact identical, MAP10 WAKE kills 10->5 sectors 31->28 items 6->12, kept",
+  "chase settle on footprint floor (unconditional, moved-only, and opening-form variants identical): WAKE kills 45->57 contact earlier MAP10/MAP22 but WAKE sectors 166->159 stuck 1481->2468 items 86->80, FULL eight-death 6977->4334, reverted on mixed WAKE",
+  "momentum support footprint floor: ladder identical to entity-destination run all 32 rungs, kept",
+  "flying bounds footprint floor/ceiling: FULL deaths/kills identical, WAKE contact identical kills total unchanged, kept",
+  "charge bounce footprint bounds: ladder identical to flying run, kept",
+  "E1M1 hash unchanged 5eefbb22 tic1244 HP100 kills5/17 levelComplete replay match",
+  "manual kotlinc + JUnit Platform Console, TMPDIR=workspace: 187/187 (1 new D5r16 momentum-footprint test); final ladder FULL eight-death 6977 identical to baseline"
+ ],
+ "date": "2026-12-14",
+ "environment": "VM, Temurin JDK 21.0.13.1+2, Kotlin 2.2.10, no Android SDK",
+ "milestone": "D5 round 16: entity bbox footprint bounds kept (WAKE judged), chase-settle footprint reverted",
+ "notes": "Glenn authorized 14 Dec 2026 22:45 CST. Corpus 0/8 NOT passing; D5 strict still gates v1.0. Rollback: revert this commit on feat/phase01-m0-kotlin-doom-scaffold (draft PR #11, no merge, no CI).",
+ "sha": "d5round16",
+ "status": "pass",
+ "tests": {
+  "failed": 0,
+  "total": 187
+ }
+}

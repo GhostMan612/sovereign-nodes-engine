@@ -1,0 +1,36 @@
+{
+ "date": "2026-12-18",
+ "round": "D5 round38 round1-of-3 bracket-retest+execlos-neighbourhood",
+ "baseline": "21ae094 (el-gt256-player integrated)",
+ "corpus": "0/8",
+ "ladderFULL": 10091,
+ "deaths": "798/253/2091/626/922/4409/482/510",
+ "player": "199/932/77",
+ "wake": "40/165/1475/96",
+ "anchor": "5eefbb22",
+ "suite": "209/209 unchanged, nothing integrated",
+ "baselineRepro": "FULL md5 dfb80475, PLAYER 33ece826, WAKE c4f7db50 byte-identical r37 el-gt256-player; el-none=c0b6057e old 9845",
+ "formsRun": 35,
+ "rungRuns": 4,
+ "censusRuns": 8,
+ "eyes": 6,
+ "survivors": 0,
+ "keepCandidatesJustified": 0,
+ "integrated": false,
+ "candidate": {
+  "form": "lkstephitscan",
+  "FULL": 10760,
+  "deaths": "798/253/2730/626/952/4409/482/510",
+  "regCells": 11,
+  "regs": "E1M6.kills12->11; E1M6.sectors11->8; E1M6.items14->12; E3M9.kills9->6; E3M9.sectors30->18; E3M9.stuck131->152; E3M9.items17->16; MAP03.kills5->3; MAP03.sectors14->13; MAP22.kills8->7; MAP22.items8->7",
+  "rungs": "PLAYER_ONLY byte-identical; WAKE k48/s187/st1357/i86 vs 40/165/1475/96 mixed items-10",
+  "census": "LKDEFER volume 1341/2340/1365 (E1M6/E3M9/MAP03) robust; first divergence MAP03 t573, E3M9 t1990 rng, t1999 pellet lateral1->123; E1M6 identical to death, regs post-death; regs not only gained-window stuck; not census-justified"
+ },
+ "decomposition": {
+  "lkstep": "hitscan 10760 zero death reg; proj 10356 E1M6-88; all 9840; charge deaths-identical; p=candidate byte-identical; m=base byte-identical; hs+proj 11025 E1M6-88",
+  "bracket": "halfmz scored-identical; hsstrict9939 react9=9783 thrpertic=9797 nostep7875 lk-meleekind9259 falsified",
+  "execlos": "gt128/192/224=9809 gt288/384=9313 gt512=9857 peak one-wide confirmed; all9809 alltgt deaths-identical; melee=none9845 hs9297 missile9873; top/all-top10141 E1M6death-62; volley inert byte-identical; windup8662/9036 falsified"
+ },
+ "next": "round39 decompose lkstephitscan cadence/subtype/distance; el-top MAP03 check; else Glenn keep-call",
+ "status": "pass"
+}

@@ -1,0 +1,22 @@
+{
+ "commands": [
+  "baseline reproduced before edits: ladder identical to round 14 final, FULL deaths 1006/253/1027/519/868/377/645/566, eight-death 5261, PLAYER_ONLY sectors 166 stuck 3913, E1M1 aa1b6949 tic1448 HP106",
+  "bbox footprint floor/ceiling (highest floor/lowest ceiling under square bbox via two-sided lines intersecting it; tryMove + updateVertical): PLAYER_ONLY sectors 166->198 stuck 3913->1004, FULL eight-death 5261->6977, kept",
+  "corner-sampled bbox variant: PLAYER_ONLY sectors 198->177 stuck 1004->1523 despite FULL 6977->7734, rejected as oracle-only on PLAYER_ONLY judging",
+  "approach-then-slide: PLAYER_ONLY sectors 166->159, FULL 5261->4439, reverted",
+  "z-move before gravity: PLAYER_ONLY sectors 166->164 stuck +237, reverted",
+  "separate forward/side thrust truncation: alone PLAYER_ONLY sectors +1 stuck +20 FULL deaths identical; on bbox PLAYER_ONLY sectors 198->188, reverted",
+  "E1M1 hash changed loudly aa1b6949 tic1448 HP106 -> 5eefbb22 tic1244 HP100 kills5/17 levelComplete replay match",
+  "manual kotlinc + JUnit Platform Console, TMPDIR=workspace: 186/186 (1 new D5r15 ledge-edge test); final ladder identical to bbox run, eight-death 6977"
+ ],
+ "date": "2026-12-14",
+ "environment": "VM, Temurin JDK 21.0.13.1+2, Kotlin 2.2.10, no Android SDK",
+ "milestone": "D5 round 15: bbox footprint floor/ceiling kept (PLAYER_ONLY judged), corner/slide/gravity/thrust variants falsified",
+ "notes": "Glenn authorized 14 Dec 2026 22:04 CST. Corpus 0/8 NOT passing; D5 strict still gates v1.0. Rollback: revert this commit on feat/phase01-m0-kotlin-doom-scaffold (draft PR #11, no merge, no CI).",
+ "sha": "d5round15",
+ "status": "pass",
+ "tests": {
+  "failed": 0,
+  "total": 186
+ }
+}

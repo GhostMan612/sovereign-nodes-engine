@@ -1,0 +1,137 @@
+{
+ "output_map": "E9M4",
+ "info_lump": "OPSEAM4",
+ "seam_tag_base": 30000,
+ "leave_out_unplaced": true,
+ "maps": [
+  {"name": "E2M5", "turn": 90, "at": [2624, -832], "tag_base": 0,
+   "islands": [{"sectors": [118, 119, 120, 121, 122], "by": [-512, 768], "why": "the secret exit's rooms are only reached by teleporter, and E2M6 lies where they were"}]},
+  {"name": "E2M6", "turn": 0, "at": [0, 0], "tag_base": 1000},
+  {"name": "E2M7", "turn": 90, "at": [4160, -256], "raise": -80, "tag_base": 2000}
+ ],
+ "styles": {
+  "default": {"light": 128, "wall": "STONE2", "floor_flat": "FLOOR0_5", "ceiling_flat": "FLOOR4_8", "riser": "STEP4", "track": "DOORTRAK", "door_face": "DOOR3", "door_floor": "FLAT20", "door_ceiling": "FLAT20"},
+  "blue": {"light": 160, "wall": "COMPBLUE", "floor_flat": "FLOOR1_1", "ceiling_flat": "CEIL4_3"}
+ },
+ "joins": [
+  {
+   "name": "E2M5-E2M6", "line_up": true,
+   "about": "the wall beside the exit switch lifts: a hot chamber, stairs down, and a tunnel through two of E2M6's own corridors to its front door",
+   "from": {"map": "E2M5", "line": 907, "door": 1169},
+   "to": {"map": "E2M6", "line": 18},
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [888, -928, 952, -912], "floor": 80, "door_face": "SP_HOT1", "track": "SP_HOT1", "door_floor": "FLOOR4_8"},
+    {"id": "hot", "poly": [[840, -912], [792, -848], [792, -736], [840, -672], [952, -672], [1000, -736], [1000, -848], [952, -912]], "floor": 80, "ceiling": 208, "base": 80, "wall": "SP_HOT1", "floor_flat": "FLOOR4_8", "ceiling_flat": "CEIL3_5"},
+    {"id": "hot-lamp", "inside": "hot", "rect": [864, -824, 928, -760], "floor": 80, "ceiling": 216, "wall": "SUPPORT3", "floor_flat": "FLOOR4_8", "ceiling_flat": "TLITE6_5", "light": 176},
+    {"id": "stairs", "steps": 4, "climbs": "n", "rect": [848, -672, 944, -480], "floor": [80, 0], "ceiling": 176, "base": 0},
+    {"id": "hall", "rect": [848, -480, 944, -176], "floor": 0, "ceiling": 96, "base": 0},
+    {"id": "hall-lamp", "inside": "hall", "rect": [872, -352, 920, -304], "floor": 0, "ceiling": 104, "wall": "SUPPORT3", "ceiling_flat": "TLITE6_5", "light": 160},
+    {"id": "vault", "rect": [672, -176, 944, -32], "floor": 0, "ceiling": 104, "wall": "ICKWALL1", "floor_flat": "FLOOR0_3", "ceiling_flat": "FLAT18", "light": 144, "base": 72},
+    {"id": "altar", "inside": "vault", "rect": [776, -128, 824, -80], "floor": 24, "ceiling": 104, "wall": "ICKWALL1", "riser": "ICKWALL1", "floor_flat": "FLAT23", "ceiling_flat": "TLITE6_5", "light": 176, "base": 72},
+    {"id": "mouth", "rect": [672, -32, 736, -16], "floor": 0, "ceiling": 72, "wall": "ICKWALL1", "floor_flat": "FLOOR0_3", "ceiling_flat": "FLAT18", "light": 160, "base": 72},
+    {"id": "tunnel-1", "through": {"map": "E2M6", "sector": 83}, "rect": [672, -16, 736, 88]},
+    {"id": "gate-1w", "through": {"map": "E2M6", "sector": 83}, "gate": {"tag": 2, "face": "ICKWALL1"}, "rect": [656, -16, 672, 88], "base": 72},
+    {"id": "gate-1e", "through": {"map": "E2M6", "sector": 83}, "gate": {"tag": 2, "face": "ICKWALL1"}, "rect": [736, -16, 752, 88], "base": 72},
+    {"id": "sill-1", "rect": [672, 88, 736, 96], "floor": 0, "ceiling": 72, "wall": "ICKWALL1", "floor_flat": "FLOOR7_1", "ceiling_flat": "FLAT18", "base": 72},
+    {"id": "cell", "rect": [592, 96, 760, 184], "floor": 0, "ceiling": 88, "wall": "BROWN144", "floor_flat": "FLOOR7_1", "ceiling_flat": "FLOOR4_8", "base": 72},
+    {"id": "sill-2", "rect": [608, 184, 672, 192], "floor": 0, "ceiling": 72, "wall": "BROWN144", "floor_flat": "FLOOR7_1", "ceiling_flat": "FLOOR4_8", "base": 72},
+    {"id": "tunnel-2", "through": {"map": "E2M6", "sector": 142}, "rect": [608, 192, 672, 288]},
+    {"id": "gate-2w", "through": {"map": "E2M6", "sector": 142}, "gate": {"tag": 10, "face": "BROWN144"}, "rect": [592, 192, 608, 288], "base": 72},
+    {"id": "gate-2e", "through": {"map": "E2M6", "sector": 142}, "gate": {"tag": 10, "face": "BROWN144"}, "rect": [672, 192, 688, 288], "base": 72},
+    {"id": "entry", "door": "entry", "rect": [608, 288, 672, 304], "floor": 8, "track": "SUPPORT2", "door_floor": "FLOOR0_7"}
+   ],
+   "trips": [
+    {"from": [888, -912], "to": [952, -912], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [672, 96], "to": [736, 96], "special": 106, "tag": "entry", "does": "open the door into E2M6"}
+   ],
+   "things": [
+    {"type": 3001, "at": [840, -736], "angle": 270, "flags": 14},
+    {"type": 3001, "at": [952, -736], "angle": 270, "flags": 15},
+    {"type": 2012, "at": [824, -844]},
+    {"type": 3001, "at": [896, -216], "angle": 270, "flags": 12},
+    {"type": 3002, "at": [712, -136], "angle": 0, "flags": 14},
+    {"type": 2049, "at": [800, -104]},
+    {"type": 2014, "at": [632, 124]},
+    {"type": 2014, "at": [632, 156]},
+    {"type": 2015, "at": [712, 156]}
+   ],
+   "route": [[920, -928], [896, -672], [896, -120], [704, -60], [704, 130], [640, 150], [640, 304]]
+  },
+  {
+   "name": "E2M6-E2M7", "line_up": true,
+   "about": "the wall beside the exit switch lifts: one small computer room, E2M7's front door on the left",
+   "style": "blue",
+   "from": {"map": "E2M6", "line": 513, "door": 516, "part": true},
+   "to": {"map": "E2M7", "line": 1327},
+   "pictures_ride": true,
+   "rooms": [
+    {"id": "outer", "door": "outer", "rect": [1856, 960, 1872, 1024], "floor": -8, "door_face": "COMPBLUE", "door_floor": "FLOOR1_1", "base": -8},
+    {"id": "room", "poly": [[1872, 952], [1872, 1136], [1936, 1136], [1936, 1168], [2032, 1168], [2032, 952]], "floor": -8, "ceiling": 88, "base": -8},
+    {"id": "lamp", "inside": "room", "rect": [1920, 1008, 1984, 1072], "floor": -8, "ceiling": 96, "wall": "SHAWN2", "ceiling_flat": "TLITE6_6", "light": 176},
+    {"id": "console", "rect": [1888, 928, 2016, 952], "floor": 32, "ceiling": 88, "wall": "SHAWN2", "riser": "COMPUTE2", "floor_flat": "CONS1_5"},
+    {"id": "entry", "door": "entry", "rect": [2032, 1088, 2048, 1152], "floor": -8, "door_face": "DOOR3"}
+   ],
+   "faces": [
+    {"room": "console", "from": [1888, 928], "to": [2016, 928], "texture": "COMPSTA1", "x": 0, "y": 0}
+   ],
+   "trips": [
+    {"from": [1872, 960], "to": [1872, 1024], "special": 106, "tag": "outer", "does": "keep the wall open behind the player (two-way join)"},
+    {"from": [1904, 952], "to": [1904, 1136], "special": 106, "tag": "entry", "does": "open the door into E2M7"}
+   ],
+   "things": [
+    {"type": 9, "at": [2000, 1000], "angle": 180, "flags": 14},
+    {"type": 3004, "at": [1968, 1128], "angle": 225, "flags": 15},
+    {"type": 2011, "at": [1896, 1112]},
+    {"type": 2008, "at": [2008, 1144]}
+   ],
+   "route": [[1856, 992], [1952, 992], [1976, 1120], [2048, 1120]]
+  }
+ ],
+ "exits_kept": [
+  {"map": "E2M5", "line": 1166, "why": "secret exit to E2M9, which stays its own map"},
+  {"map": "E2M7", "line": 1400, "why": "leads to E2M8, which stays its own map"}
+ ],
+ "crossings": [
+  {"name": "E2M5-E2M9", "from": {"map": "E2M5", "line": 1166}, "to": {"map": "E2M9", "land": [64, -320, 90]}},
+  {"name": "E2M9-E2M6", "from": {"map": "E2M9", "line": 144}, "to": {"map": "E2M6"}}
+ ],
+ "umapinfo": [
+   "MAP E9M1",
+   "{",
+   "  levelname = \"Operation 1\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M1\"",
+   "  next = \"E9M2\"",
+   "  nextsecret = \"E1M9\"",
+   "}",
+   "MAP E9M2",
+   "{",
+   "  levelname = \"Operation 2\"",
+   "  skytexture = \"SKY1\"",
+   "  music = \"D_E1M6\"",
+   "  next = \"E1M8\"",
+   "}",
+   "MAP E9M3",
+   "{",
+   "  levelname = \"Operation 2, part 2\"",
+   "  skytexture = \"SKY2\"",
+   "  music = \"D_E2M1\"",
+   "  next = \"E9M4\"",
+   "}",
+   "MAP E9M4",
+   "{",
+   "  levelname = \"Operation 3\"",
+   "  skytexture = \"SKY2\"",
+   "  music = \"D_E2M5\"",
+   "  next = \"E2M8\"",
+   "  nextsecret = \"E2M9\"",
+   "}",
+   "MAP E9M5",
+   "{",
+   "  levelname = \"Operation 3, part 2\"",
+   "  skytexture = \"SKY3\"",
+   "  music = \"D_E3M1\"",
+   "  next = \"E3M3\"",
+   "}"
+ ]
+}

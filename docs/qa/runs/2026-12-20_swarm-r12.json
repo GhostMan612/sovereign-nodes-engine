@@ -1,0 +1,66 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "untested-no-sdk-vm",
+  "base": "068b202297032ac9f0de041142567840fd9df7a7",
+  "byo_branch": "removed-grep-verified",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Glenn go-ahead despite flag call_01a2922cb5ee7736bd77de6f0a802e2f integrate lane01",
+    "StitchBake physical lump bake Op1 units, no seam corridor geometry (host-driven crossing)"
+  ],
+  "decisions_new": [
+    "Lane02/04 resume go-aheads",
+    "PR #11 merge Glenn call",
+    "Corridor graft + real-bake census laptop legs"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop Freedoom bake -> assemblePersonalDebug -> BLU B160V + Moto G owed; lane05 package refreshed, recorder not run on real adb device; CI android-compile is compile evidence only",
+  "eyes": "anchor walk frames regenerated at integration (complete.png frameSha256 9efce2e7), state hash unchanged; lane03 proof images in lane report, payload git-ignored not in diff",
+  "flag_note": "Integrator resumed under Glenn named go-ahead; lane04 flag-excluded untouched",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "2cb5457fc16a6414cc03ff2e8838bad34ca637b1",
+  "lanes_integrated": [
+    "lane01-stitch"
+  ],
+  "lanes_separate_track": [
+    "lane02-renderer-errored",
+    "lane04-megadoom-flagged-excluded"
+  ],
+  "lanes_skipped": [
+    "lane02-renderer",
+    "lane04-megadoom"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added (grep-verified added lines)",
+  "pr": 11,
+  "production_sources": 62,
+  "replay": "match",
+  "review_packet": {
+    "lanes_discovered": [
+      "lane01-stitch"
+    ],
+    "lanes_expected": [
+      "lane01-stitch"
+    ],
+    "missing_lanes": [],
+    "path": "Drive swarm-r12-2026-12-20/integrator/REVIEW-PACKET.json",
+    "schema_version": 2,
+    "validate_strict": "recorded in Drive log"
+  },
+  "rollback": "revert 2cb5457fc16a6414cc03ff2e8838bad34ca637b1",
+  "run": "swarm-r12-integration",
+  "status": "pass",
+  "suite": "629/629",
+  "suite_base": "618/618",
+  "suite_first_run": "629/629 0 skipped (engine-core 561 + engine-vanilla 34 + engine-ext 8 + tools-wad 26), manual kotlinc 2.2.10; anchor unchanged no playsim diff"
+}

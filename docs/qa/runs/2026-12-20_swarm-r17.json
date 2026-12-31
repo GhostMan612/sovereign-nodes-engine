@@ -1,0 +1,52 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "e6bba6b5e162835342d12eec86cda2c4b1d4780d",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R15; python verifier last-wins follow-up still open (fail-closed direction)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Glenn go-ahead naming flagged seam-host step: proceed seam-host e6bba6b Round 17",
+    "Lane01 seam-host patch integrated: SeamHost.kt graft fail-closed/host-driven fallback + EngineHost prepareStitchCluster/startStitchCluster wiring + 6 tests",
+    "Seam host WIRED; real-pack graft acceptance + device UNTESTED; startStitchCluster no menu/campaign caller yet"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Device BLU/Moto acceptance + laptop real-pack bake GRAFTED vs fallback report",
+    "Menu/campaign caller for startStitchCluster + cluster-exit campaign advance design",
+    "Python catalog verifier duplicate hardening (object_pairs_hook) follow-up"
+  ],
+  "demo_sync_claimed": false,
+  "device": "untested",
+  "device_note": "laptop bake -> BLU B160V + Moto G owed; CI android-compile is compile evidence only",
+  "flag_note": "seam-host resumed only on Glenn go-ahead naming flagged step; no flag tripped at integration",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "db020b781d0bd1666ae3e7a58a93f6e44d53c581",
+  "lanes_integrated": [
+    "lane01-seam-host"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added",
+  "pr": 11,
+  "production_sources": 64,
+  "python_suite": "111/111 (corpus-oracle 58 + qa 43 + scripts 10)",
+  "replay": "match",
+  "rollback": "revert db020b781d0bd1666ae3e7a58a93f6e44d53c581",
+  "run": "swarm-r17-integration",
+  "status": "pass",
+  "suite": "649/649",
+  "suite_base": "643/643",
+  "suite_first_run": "649/649 integrator manual kotlinc/JUnit run; counts derived review_packet.py counts base e6bba6b -> head db020b7 @Test 643->649 production_sources 63->64; anchor unchanged no playsim/sim/renderer/save diff"
+}

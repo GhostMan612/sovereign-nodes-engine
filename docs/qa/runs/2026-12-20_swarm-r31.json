@@ -1,0 +1,56 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-r31-head-device-untested",
+  "base": "451460eb1bcc6ff1e725d506c757831fba83fa40",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R31; Python 144/144",
+  "ci": "jvm-suite+hygiene+python pass on feat head d523405 (both runs); android-compile pending at docs time, final head verified after push (see PR #11 checks)",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; demo-sync parked not closed, NOT claimed; no DNA headers",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "R31 partial: lane03 RED classifier only; patch 48942 B sha256 a59506ddbeb22e7e963cdd15e7a3669dea512ec30556bd982f0320f56401216f 8 files +545/-121 apply-clean 451460e; CONTIGUOUS_CHAIN + common-front perimeter/collinear, fail-closed, multi-segment airlock never graft, GREEN true-graft-only; auto-stitch/4 contiguous-chain + S-SCORE no longer pre-empts census-proven airlock + red_groups check-verified",
+    "RED decomposition: official 228 seams GREEN0 YELLOW0 YELLOW-AIRLOCK48 RED180 807 denials = 113 structural (never convert) + 67 mainline; Glenn-A forecast RED132 leaving 19 mainline (5 count-denied); R31 extra conversion official-pack UNVERIFIED until re-census",
+    "Python 144/144 integrator-run (scripts43+qa43+corpus-oracle58); auto-stitch default GREEN0 YELLOW115 YELLOW-AIRLOCK0 RED113 696 denials check PASS; JVM 762/762 CI artifact (689+35+8+30)"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Lane01/02 fresh named go-ahead despite flags call_01a29612a67e7170819a070a5137891f call_01a296127d3a746599866049cbc56cf2",
+    "Official re-census schema/4 red_groups + smoke to measure RED conversion",
+    "R31 device airlock walk/HUD screenshot",
+    "True graft bent-corridor/BSP path"
+  ],
+  "demo_sync_claimed": false,
+  "device": "glenn-screenshot-20dec-graft-denied-fallback-r31-head-untested-earlier-apk-tested",
+  "device_note": "R31 head device-UNTESTED; airlock walk/HUD screenshot owed; earlier APK tested by Glenn",
+  "flag_note": "lane01/02 execution-risk flags call_01a29612a67e7170819a070a5137891f and call_01a296127d3a746599866049cbc56cf2: flag-excluded, untouched, no retry/route-around; integrator lane03 path tripped no flag",
+  "flag_tripped": true,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "d5234057a72ca0ae39ba486f71b74c98d1c52f55",
+  "lanes_integrated": [
+    "lane03-red"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane01-flag-excluded-untouched",
+    "lane02-flag-excluded-untouched"
+  ],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits; no DNA headers",
+  "pr": 11,
+  "production_sources": 66,
+  "python_suite": "144/144 (scripts 43 + qa 43 + corpus-oracle 58; integrator-run)",
+  "replay": "match",
+  "rollback": "revert d5234057a72ca0ae39ba486f71b74c98d1c52f55 plus R31 docs/QA commit",
+  "run": "swarm-r31-partial-integration",
+  "status": "pass",
+  "suite": "762/762",
+  "suite_base": "761/761",
+  "suite_first_run": "762 CI-verified feat head d523405 test-results artifact engine-core689 engine-vanilla35 engine-ext8 tools-wad30 0 skipped/failures/errors; no local JDK on VM; anchor unchanged not re-run no playsim diff"
+}

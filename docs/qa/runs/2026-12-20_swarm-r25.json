@@ -1,0 +1,52 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-device-untested",
+  "base": "da30d8ace25285dd878decdbc741b94bf8c061d7",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R25 (Python verifier strict duplicate keys stands 117/117)",
+  "ci": "pending at QA filing; verified on final head after push",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; no oracle installed/executed this round; demo-sync NOT claimed",
+  "d5_full": 10823,
+  "date": "2026-12-20",
+  "decisions_applied": [
+    "Lane01 E2M6+E2M7 fifth cluster plan-shape + lane02 device-truth docs integrated under Glenn go-ahead despite flag call_01a294c343e772679398e90a5115c7fe (lanes call_01a294ae9879736bb962cf5b66091fa7 + call_01a294ae9783766396f32a96af0aab06): E2M5 singleton secret host, E2M9 virtual-only, E2M8 boss singleton, OP3-E2M6-E2M7 spec, 5 clusters route order; literal E2M5 lump would inert secret exit = Glenn plan change not taken; +14 tests 684->698; README/START-HERE device truth scoped to current head"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Literal E2M5-inclusive lump = plan change with secret-exit redesign, Glenn call if wanted",
+    "CampaignMaps.secretExitTarget all-episode table fix Glenn call (E2M5 secret no target, E2M9 return E2M4 live)",
+    "Current-head device acceptance laptop bake -> BLU B160V -> Moto G, five-cluster GRAFTED vs fallback report",
+    "Menu status strip 3-line cap: 4th/5th cluster log/HUD only"
+  ],
+  "demo_sync_claimed": false,
+  "device": "current-head-untested-earlier-apk-tested-by-glenn",
+  "device_note": "earlier APK installed/tested by Glenn (joystick/buttons, Doomguy-photo start/escape menu configured from testing, BLU slow/choppy 16 Dec 2026); current head device-UNTESTED; laptop bake -> BLU B160V -> Moto G owed",
+  "flag_note": "integrated under Glenn go-ahead despite flag call_01a294c343e772679398e90a5115c7fe; lanes call_01a294ae9879736bb962cf5b66091fa7 + call_01a294ae9783766396f32a96af0aab06",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "95be049fcccccdcc61df5003320ffa92144d975e",
+  "lanes_integrated": [
+    "lane01-e2",
+    "lane02-docs"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [],
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits",
+  "pr": 11,
+  "production_sources": 65,
+  "python_suite": "117/117 (scripts 16 + qa 43 + corpus-oracle 58; integrator run)",
+  "replay": "match",
+  "rollback": "revert 95be049fcccccdcc61df5003320ffa92144d975e plus R25 docs/QA commit",
+  "run": "swarm-r25-integration",
+  "status": "pass",
+  "suite": "698/698",
+  "suite_base": "684/684",
+  "suite_first_run": "698/698 integrator run manual kotlinc 2.2.10 + JUnit Console (117+22 sources, 78 containers 0 failed); counts review_packet.py da30d8a->95be049 @Test 684->698 production_sources 65->65; anchor unchanged no playsim/sim/save diff, replay not re-run"
+}

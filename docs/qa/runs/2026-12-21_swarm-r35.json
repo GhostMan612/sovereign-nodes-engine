@@ -1,0 +1,59 @@
+{
+  "anchor": "5eefbb22e32b6a45faf138e8ea0a5f2311e8ac2e7e1290fd719e350d15ea57a8",
+  "anchor_hp": 100,
+  "anchor_kills": "5/17",
+  "anchor_note": "unchanged",
+  "anchor_tic": 1244,
+  "android_compile": "ci-compile-evidence-only-r35-head-device-untested",
+  "base": "9f99c513094873514e5ba429751344fdbab59450",
+  "byo_branch": "removed-grep-verified",
+  "catalog": "unchanged R35; Python 146/146",
+  "ci": "final head verified after push (see PR #11 checks); base 9f99c51 CI 8/8",
+  "corpus": "0/8",
+  "corpus_gated": 0,
+  "corpus_note": "0/8 unchanged; demo-sync parked not closed, NOT claimed; no DNA headers",
+  "d5_full": 10823,
+  "date": "2026-12-21",
+  "decisions_applied": [
+    "Lane01 headroom gate 64->56 exactly PLAYER_HEIGHT, sub-56 options deny structurally, stricter caller honoured; +2 JVM +1 Python tests",
+    "Lane02 sector-special-11 trigger: playsim drain/floor-1/exit health<11, bake seamSectorExitTriggers, airlock-at-best never graft, host health-gated 1..10, EngineHost suppression wiring; +12 JVM tests",
+    "Lane03 cap flag-stopped call_01a2974202097563ab7e7191f0a28852 excluded untouched, not retried",
+    "Census NOT re-measured R35: R34 GREEN0 YA97 RED131 denials773 clusters99 stands; headroom forecast 0-6 seams, RUST MAP07 sector-11 conversion needs producer+schema"
+  ],
+  "decisions_new": [
+    "PR #11 merge Glenn call",
+    "Census producer mirror headroom 56 + sector-trigger facts and auto-stitch schema",
+    "Assumed 10000 linedef cap vs measured bake limit (lane03 excluded)",
+    "R35 device airlock walk/HUD incl 56-63 headroom and sector-11 exit"
+  ],
+  "demo_sync_claimed": false,
+  "device": "r35-head-device-untested-earlier-apk-tested",
+  "device_note": "R35 head device-UNTESTED; airlock walk/HUD owed; earlier APK tested by Glenn",
+  "flag_note": "Lane03 cap flag call_01a2974202097563ab7e7191f0a28852 excluded untouched; no flag tripped integrator",
+  "flag_tripped": false,
+  "gothicdm_gate": "denied-txt-unhashed-as-shipped (unchanged)",
+  "gothicdm_host": "MAP24",
+  "head": "dd80bd20afacf4f29636cce09bce7eb6fd5b72df",
+  "lanes_integrated": [
+    "lane01-headroom",
+    "lane02-sector11"
+  ],
+  "lanes_separate_track": [],
+  "lanes_skipped": [
+    "lane03-cap-flag-excluded"
+  ],
+  "official_census": "228 seams GREEN0 YELLOW0 YELLOW-AIRLOCK97 RED131 denials773 clusters99 (R34 measured, not re-measured R35)",
+  "official_clusters": "6/6 VOID_AIRLOCK (Freedoom smoke R34)",
+  "official_smoke": "175/0/21 (R32, not re-run R35); Freedoom smoke 68/0/128 R34",
+  "payload_hygiene": "no wad/music/pack/binary in diff; no BYO/import/SAF added; no workflow edits; no DNA headers",
+  "pr": 11,
+  "production_sources": 66,
+  "python_suite": "146/146 (scripts 45 + qa 43 + corpus-oracle 58; integrator-run)",
+  "replay": "match",
+  "rollback": "revert dd80bd20afacf4f29636cce09bce7eb6fd5b72df plus R35 docs/QA commit",
+  "run": "swarm-r35-integration",
+  "status": "pass",
+  "suite": "792/792",
+  "suite_base": "778/778",
+  "suite_first_run": "792/792 integrator-run full JVM (core 719 + vanilla 35 + ext/tools 38)"
+}
