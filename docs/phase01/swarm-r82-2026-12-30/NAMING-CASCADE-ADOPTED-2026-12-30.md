@@ -55,7 +55,10 @@ bake order, OPSEAM continuing decoupled** (MAP33=OPSEAM28,
 MAP34=OPSEAM29, … Op21 measured R85 as MAP34 +
 PL29/PL30 singletons, Op22 as MAP35 + TN04 singleton +
 MAP36, Op23 MAP37 + TN12 singleton, Op24 MAP38 +
-TN31/TN32 singletons (R86), then rest of TNT,
+TN31/TN32 singletons (R86), Op25 MAP39/MAP40/MAP41 +
+Op26 MAP42/MAP43 (R87; TN26 altitude-virtual inside
+MAP42, Trapped on Titan branch singleton off TN27),
+then rest of TNT,
 Legacy, Master Trials ending ~MAP53–MAP63). Splits consume
 one extra MAPnn+OPSEAM pair; secret/branch singletons keep
 origin spelling (PL31, TN31, LR15, …) and consume neither.

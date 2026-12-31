@@ -166,10 +166,11 @@ fun play(ask: Ask): Boolean {
             // |dz|>56 targets are not engageable with horizontal fire: skip them
             // when choosing, so a ledge monster neither monopolises the engage
             // nor blocks a reachable one behind it (R84 dz-break pairs).
+            val bossIds = Rules.bosses(sim, facts).map { it.id }.toSet()  // hoisted: was recomputed per candidate per tic (R86 review L-1)
             val target = sim.things.filter {
                 it.isMonster && it.alive && dist(it) < 800 && kotlin.math.abs(dz(it)) <= 56 && los(it) &&
                     originOf(it.xRaw, it.yRaw).let { o -> o == null || o == current || current.isEmpty() }
-            }.minByOrNull { if (it.id in Rules.bosses(sim, facts).map { b -> b.id }.toSet()) dist(it) - 10000 else dist(it) } ?: break  // boss outranks adds inside engage too (R86 M2)
+            }.minByOrNull { if (it.id in bossIds) dist(it) - 10000 else dist(it) } ?: break  // boss outranks adds inside engage too (R86 M2)
             if (target.id != guardId || target.health < guardHp) {
                 if (target.id == guardId && target.health < guardHp) damaged = true
                 guardId = target.id; guardHp = target.health; guardSince = cap

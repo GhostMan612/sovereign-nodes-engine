@@ -23,6 +23,8 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     val grid = HashMap<Long, MutableList<Int>>()
     val secOf = IntArray(map.sidedefs.size) { map.sidedefs[it].sector }
     val tried = HashMap<Int, Int>()
+    /** visits where a use press never activated its line, per line; see doGoal */
+    private val pressFails = HashMap<Int, Int>()
     val cmds = ArrayList<TicCmd>()
     val adj = HashMap<Int, MutableSet<Int>>()
     var onTic: () -> Unit = {}
@@ -482,9 +484,14 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 if (d.kind == SpecialKind.EXIT_SECRET) continue
                 for (t in doubleArrayOf(.5, .25, .75)) { val x = a.x + (b.x - a.x) * t; val y = a.y + (b.y - a.y) * t
                     val p = reach(x + nx * 12, y + ny * 12); val q = reach(x - nx * 12, y - ny * 12)
-                    if (isJump(i)) { if (p != null) { out.add(Goal("walk", i, snap(x + nx * 12), snap(y + ny * 12), p + n * 3000 + 2000)); break }
+                    // a walk-over exit is the goal, like a use exit above (-1000000): ranked as a mere
+                    // teleporter (+2000, plus fell/older penalties in the sort) it loses every cycle to
+                    // nearby teleport pads, whose four lines each count as a fresh goal -- the E9M9
+                    // E5M4<->E5M5 pad-exhaustion loop (R86: pads 12544-12564 retried, exit never chosen)
+                    if (isJump(i)) { val bonus = if (d.kind == SpecialKind.EXIT_NORMAL) -1000000 else 2000
+                        if (p != null) { out.add(Goal("walk", i, snap(x + nx * 12), snap(y + ny * 12), p + n * 3000 + bonus)); break }
                         // a teleporter works from its front only, an exit from both sides
-                        if (q != null && d.kind == SpecialKind.EXIT_NORMAL) { out.add(Goal("walk", i, snap(x - nx * 12), snap(y - ny * 12), q + n * 3000 + 2000)); break }; continue }
+                        if (q != null && d.kind == SpecialKind.EXIT_NORMAL) { out.add(Goal("walk", i, snap(x - nx * 12), snap(y - ny * 12), q + n * 3000 + bonus)); break }; continue }
                     // the line of an old exit can lie so close to the wall that there is nowhere to stand behind it
                     if (i in progress && p == null != (q == null)) { val s = if (p != null) 1 else -1; out.add(Goal("walk", i, snap(x + nx * 12 * s), snap(y + ny * 12 * s), (p ?: q)!! + n * 3000)); break }
                     if (p != null && q != null) { val s = if (p <= q) 1 else -1; out.add(Goal("walk", i, snap(x + nx * 12 * s), snap(y + ny * 12 * s), min(p, q) + n * 3000 + (if (d.kind == SpecialKind.TELEPORT) 2000 else 0))); break } }
@@ -516,7 +523,7 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     /** Out of ideas: forget what did not work, turn the order of teleporters and jumps round, and try everything again. */
     private fun afresh(): Boolean {
         if (turns++ >= 3) return false
-        steady = !steady; fails = 0; idle = 0; lost = 0; tried.clear(); sidetracked.clear(); missed.clear(); noLift.clear(); called.clear(); leapt.clear(); stood.clear(); ever.fill(false); restless.fill(0)
+        steady = !steady; fails = 0; idle = 0; lost = 0; tried.clear(); pressFails.clear(); sidetracked.clear(); missed.clear(); noLift.clear(); called.clear(); leapt.clear(); stood.clear(); ever.fill(false); restless.fill(0)
         log("  ${cmds.size} starts afresh, ${if (steady) "teleporters" else "jumps"} first")
         return true
     }
@@ -532,7 +539,12 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 // had in an older map comes after everything in this one was tried three times
                 gs = if (f.isEmpty()) gs else if (gs.isEmpty() || older(gs[0].x, gs[0].y) && !older(f[0].x, f[0].y)) f + gs
                     else if (older(f[0].x, f[0].y) && !older(gs[0].x, gs[0].y)) { if (n > 2) f + gs else gs + f }
-                    else if (far && f[0].worth > 0 || n > (tried[f[0].id] ?: 0) || f[0].worth == 3 || f[0].worth > 1 && n == 0 && isJump(gs[0].id) && !steady) f + gs else gs + f }
+                    // a worthwhile leap also goes before a teleporter that has already been tried once:
+                    // pads have four lines apiece and a tried limit of 14, so without this the bot spends
+                    // whole cycles re-trying every pad line before the leap that is the only way on
+                    // (E5M5/E9M9: keys and exit are flood-unreachable until the leap chain east, and
+                    // each pad cycle costs minutes of planning on a map this size)
+                    else if (far && f[0].worth > 0 || n > (tried[f[0].id] ?: 0) || f[0].worth == 3 || f[0].worth > 1 && n == 0 && isJump(gs[0].id) && !steady || f[0].worth > 0 && n > 0 && isJump(gs[0].id)) f + gs else gs + f }
             // nothing new to do, but a floor somewhere is still on its way: a slow one can take half a minute to open the next room
             if ((gs.isEmpty() || gs[0].kind == "leap" && gs[0].worth == 0 || gs[0].kind != "leap" && (tried[gs[0].mark] ?: 0) > 0) && stirring()) { settle(35); continue }
             if (gs.isEmpty() && idle++ < 18) { settle(70); continue }
@@ -578,9 +590,17 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                     hit = sim.events.drop(ev0).any { it is Simulator.Event.SpecialActivated && it.line == g.id }
                     if (!hit) log("    press line ${g.id} special ${live[g.id]} did not activate (attempt $attempt) at ${sim.xUnits.toInt()},${sim.yUnits.toInt()}") }
                 val far = if (def(live[g.id])?.kind == SpecialKind.LIFT && l.tag != 0) noLift.filter { map.sectors[it].tag == l.tag } else emptyList()
+                // rollback/bound first (R86 review M-2): the far-lift return must not
+                // escape it, or a press that never landed on a lift line keeps its penalty
+                if (hit) { pressFails.remove(g.id); progress.forEach { tried.remove(it) } } /* the way on may be open now */
+                else if ((pressFails.merge(g.id, 1, Int::plus) ?: 0) < 2) { tried[g.id] = ((tried[g.id] ?: 1) - 1).coerceAtLeast(0); fired.remove(g.id) }
+                /* R86 M3: a press that never landed is not tried, no +3000 penalty -- but only the first
+                   failed visit: a switch that can never be pressed from its goal cell (E4M3 line 1186,
+                   special 135, pressed from 343,699 forever) otherwise keeps its rank and is retried
+                   without limit, wedging E9M7 at head 139cbdf (R87 replay: STUCK x3, kills 249/569).
+                   From the second failed visit the tried penalty stands, as before M3. */
                 if (far.isNotEmpty()) { for (r in far) called[r] = cmds.size; return }   // it waits three seconds: go now
-                if (hit) progress.forEach { tried.remove(it) } /* the way on may be open now */
-                else { tried[g.id] = ((tried[g.id] ?: 1) - 1).coerceAtLeast(0); fired.remove(g.id) } /* R86 M3: a press that never landed is not tried, no +3000 penalty */ } else {
+                } else {
                 // aimed for a lift that is up: from below, the shot ends at the first step
                 if (verbose) log("    aims from ${sim.xUnits},${sim.yUnits}, meant ${g.x},${g.y}")
                 val on = sim.playerSector; var n = 0; while (on in lifts && fl(on) < map.sectors[on].floorHeight && n++ < 300) tick(TicCmd())
