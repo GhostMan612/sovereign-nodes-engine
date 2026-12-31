@@ -1006,6 +1006,17 @@ class EngineHost(
                         .definitionForMap(map.name)
                         ?.let { mergedSpec(it) }?.bossRegions
                         ?: emptyList(),
+                    // Boss-death advance gate (MAP30 shape): from
+                    // the definition alone, NOT gated on mergedSpec
+                    // registration -- a bare lump whose facts are
+                    // absent/malformed plays as a plain single map
+                    // but must still complete on the boss's death
+                    // (generic advance; the registered lump rebases
+                    // from the boss origin). Singleton MAP30 needs
+                    // no gate here; the simulator arms it by name.
+                    bossDeathGate = MergedOperationHost
+                        .definitionForMap(map.name)
+                        ?.bossDeathGate(),
                 )
                 simulator.applyCarryover(
                     carryover.health, carryover.armor, carryover.armorType,

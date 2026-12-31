@@ -43,6 +43,23 @@ import dev.sovereign.nodesengine.wad.MapData
  * E9M9's is all six sides of E5M5's exit pad;
  * E8M1's is all 27 sides of E5M8's exit pad, and its
  * secret exit all 12 sides of E5M6's secret pad.
+ *
+ * Boss-death advance (Op15 host prep, generic): a lump whose
+ * final origin has no exit line at all (MAP30) declares
+ * [Definition.bossDeathOrigin] instead of live normal-exit
+ * lines. The marker carries the origin, so the gate never
+ * depends on the facts lump's tag_base blocks: parseFacts
+ * synthesizes the origin's boss region when tag_base is
+ * absent, and the host hands [Definition.bossDeathGate] to
+ * the simulator from the definition alone, so even a bare
+ * lump without registered facts completes on the boss's
+ * death (generic advance; the registered lump rebases from
+ * the boss origin, e.g. MAP27 entry -> MAP30 finale -> the
+ * next chapter). Fail-closed both ways: empty normal exits
+ * without the marker, or any live normal exit with it, is
+ * not a registered build. No boss-death definition is
+ * registered yet -- Op15a's builder numbers land with its
+ * bake; the mechanism and its tests are here first.
  */
 object MergedOperationHost {
 
@@ -86,9 +103,43 @@ object MergedOperationHost {
          *  rebuilt lump with a different count is a different
          *  build and fails closed until this is updated. */
         val totalLines: Int,
+        /** Boss-death advance marker: the origin whose boss's
+         *  death is the lump's normal exit, when that origin
+         *  has no exit line (MAP30). Must equal
+         *  [normalExitOrigin], be one of [origins], and come
+         *  with [normalExitLines] empty; any other shape fails
+         *  closed in [parseFacts] and yields no gate. Null =
+         *  ordinary live-exit lump, [normalExitLines] non-empty. */
+        val bossDeathOrigin: String? = null,
+        /** Editor number of the boss whose last death inside
+         *  [bossDeathOrigin] completes the lump (88 = Boss
+         *  Brain). Meaningful only with the marker. */
+        val bossDeathThingType: Int = 88,
     ) {
-        /** First (usually only) live normal-exit linedef. */
-        val normalExitLine: Int get() = normalExitLines.first()
+        /** First (usually only) live normal-exit linedef, or
+         *  null on a boss-death lump (it has none). */
+        val normalExitLine: Int? get() = normalExitLines.firstOrNull()
+
+        /** The simulator gate this definition declares, or
+         *  null when it declares none -- including a malformed
+         *  marker, which must never arm a gate. The sector
+         *  scope is the boss origin's merged range, taken from
+         *  the definition, never from facts tag_base. */
+        fun bossDeathGate(): Simulator.BossDeathGate? {
+            val origin = bossDeathOrigin ?: return null
+            if (normalExitLines.isNotEmpty()) return null
+            if (origin != normalExitOrigin) return null
+            if (origin !in origins) return null
+            if (bossDeathThingType <= 0) return null
+            val sectors = sectorRanges.firstOrNull {
+                it.first == origin
+            }?.second ?: return null
+            return Simulator.BossDeathGate(
+                originMap = origin,
+                thingType = bossDeathThingType,
+                sectors = sectors,
+            )
+        }
 
         val firstConnectiveSector: Int
             get() = sectorRanges.last().second.last + 1
@@ -411,16 +462,26 @@ object MergedOperationHost {
      * merged lump at its entry (or secret-return) position --
      * caller keeps the generic cluster advance. Secret exit
      * rebases to the secret origin (E2M5 -> E2M9); normal exit
-     * to the final origin. A secret exit in a lump with none
+     * to the final origin -- a boss-death completion is a
+     * normal exit, so it rebases to the boss origin (MAP30,
+     * the finale) and the campaign advance crosses the chapter
+     * boundary from there. A secret exit in a lump with none
      * registered returns null (legacy behaviour untouched).
      */
     fun exitAdvancePosition(
         position: CampaignPosition,
         clusterOrigins: List<String>?,
         secretExit: Boolean,
+    ): CampaignPosition? = definitionForOrigins(clusterOrigins)
+        ?.let { exitAdvancePosition(position, it, secretExit) }
+
+    /** [exitAdvancePosition] for a known [definition] (the
+     *  registered-lump path above resolves it from origins). */
+    fun exitAdvancePosition(
+        position: CampaignPosition,
+        definition: Definition,
+        secretExit: Boolean,
     ): CampaignPosition? {
-        val definition = definitionForOrigins(clusterOrigins)
-            ?: return null
         if (position.chapterIndex != definition.entryChapterIndex) {
             return null
         }
@@ -464,7 +525,10 @@ object MergedOperationHost {
         val pieceOrigins: Map<Int, String> = emptyMap(),
         /** The original maps' rooms and number blocks, for the
          *  boss levels ([Simulator.bossRegions]). Empty when the
-         *  facts name no number blocks. */
+         *  facts name no number blocks -- except a boss-death
+         *  lump, whose boss origin's region is synthesized from
+         *  the definition when its tag_base is absent, so the
+         *  gate can never silently softlock on omitted facts. */
         val bossRegions: List<Simulator.BossRegion> = emptyList(),
     ) {
         val mapName: String get() = definition.mapName
@@ -484,8 +548,13 @@ object MergedOperationHost {
      * line ranges, joins not covering the connective sectors in
      * order, live exits differing from the definition's exact
      * set (normal pad lines, plus the secret exit when the
-     * definition registers one), crossings differing from the
-     * registered secret/return pair (any crossing at all in a
+     * definition registers one; a boss-death lump's set has no
+     * normal exit at all, so any normal exit entry -- a
+     * surviving pad the player could leave through without
+     * killing the boss -- fails closed, as does empty normal
+     * exits on a lump with no boss-death marker), crossings
+     * differing from the registered secret/return pair (any
+     * crossing at all in a
      * lump with no secret exit), or cut-wall pieces whose
      * parent line belongs to no origin. An opened/cuts field
      * that is present but not an array is malformed, not
@@ -496,6 +565,38 @@ object MergedOperationHost {
      * nor be claimed twice.
      */
     fun parseFacts(bytes: ByteArray, definition: Definition): Spec? {
+        // Definition shape first: a malformed definition (above
+        // all a boss-death marker that does not line up with
+        // the exit lines) never registers, whatever the facts
+        // say -- and never throws on the way to null.
+        if (definition.origins.isEmpty() ||
+            definition.origins.distinct().size !=
+                definition.origins.size ||
+            definition.sectorRanges.size != definition.origins.size ||
+            definition.starts.size != definition.origins.size ||
+            definition.sectorRanges.indices.any {
+                definition.sectorRanges[it].first !=
+                    definition.origins[it]
+            } ||
+            definition.totalLines <= 0 ||
+            definition.normalExitOrigin !in definition.origins
+        ) return null
+        if (definition.bossDeathOrigin != null) {
+            if (definition.bossDeathGate() == null) return null
+        } else if (definition.normalExitLines.isEmpty()) {
+            return null
+        }
+        val liveExitLines = definition.normalExitLines +
+            definition.secretExitLines
+        if (liveExitLines.distinct().size != liveExitLines.size ||
+            liveExitLines.any { it !in 0 until definition.totalLines }
+        ) return null
+        if (definition.secretExitOrigin == null) {
+            if (definition.secretExitLines.isNotEmpty()) return null
+        } else if (definition.secretExitOrigin !in definition.origins ||
+            definition.secretExitLines.isEmpty() ||
+            definition.secretExitLine !in definition.secretExitLines
+        ) return null
         val root = (JsonParser.parse(bytes) as? Id24Result.Ok)?.value
             as? JsonValue.Obj ?: return null
         fun obj(v: JsonValue?) = v as? JsonValue.Obj
@@ -543,6 +644,22 @@ object MergedOperationHost {
             }
         }
         if (nextLine > definition.totalLines) return null
+        // Boss-death region synthesis (marker-carried origin,
+        // option (b) in the Op15 prep): the gate must not
+        // depend on the facts carrying tag_base for the boss
+        // origin. Tag base 0 is safe -- the gate ends the
+        // level, it never fires a tagged special. A tag_base
+        // the facts do carry for that origin wins.
+        definition.bossDeathOrigin?.let { bossOrigin ->
+            if (bossRegions.none { it.map == bossOrigin }) {
+                val sectors = definition.sectorRanges.first {
+                    it.first == bossOrigin
+                }.second
+                bossRegions += Simulator.BossRegion(
+                    bossOrigin, sectors, tagBase = 0)
+                bossRegions.sortBy { it.sectors.first }
+            }
+        }
         val joinEntries = arr(root.fields["joins"]) ?: return null
         if (joinEntries.size != definition.origins.size - 1) return null
         // Lines a cut-wall piece may never claim: the live exits
@@ -613,6 +730,9 @@ object MergedOperationHost {
         // Live exits must be exactly the registered set: every
         // normal-exit line (a walk-over pad lists all its
         // sides) plus the secret exit when one is registered.
+        // A boss-death lump registers no normal lines, so its
+        // facts must carry exits: [] (plus the secret set when
+        // it has one) -- any normal entry fails closed here.
         val exits = arr(root.fields["exits"]) ?: return null
         val expectedExits = definition.normalExitLines.map {
             Triple(definition.normalExitOrigin, it, "normal")

@@ -144,9 +144,33 @@ class Simulator(
      *  raised by. Empty (the default) = one map, its own name and
      *  numbers. Host-supplied config, never saved state. */
     val bossRegions: List<BossRegion> = emptyList(),
+    /** Generic boss-death advance gate (Op15 host prep): the
+     *  lump has no live normal-exit line, so the last thing of
+     *  [BossDeathGate.thingType] spawning in the gate's origin
+     *  sectors dying -- completing the level -- IS the exit. Host-
+     *  supplied from the merged-lump definition's marker, so it
+     *  works whether or not the facts lump registered (a bare
+     *  lump still completes; only the campaign rebase needs the
+     *  registration). Null (the default) = no host gate; the
+     *  singleton MAP30 rule in checkBossTriggers still applies.
+     *  Host-supplied config, never saved state. */
+    val bossDeathGate: BossDeathGate? = null,
 ) {
     /** One original map inside a joined lump (see [bossRegions]). */
     data class BossRegion(val map: String, val sectors: IntRange, val tagBase: Int)
+
+    /** Boss-death advance gate: [thingType]'s last death inside
+     *  [originMap]'s [sectors] ends the level (normal exit,
+     *  never secret). [sectors] null = the whole lump is the
+     *  origin (singleton shape); a merged lump passes the
+     *  origin's merged sector range so a same-type thing
+     *  spawning in another origin or in connective geometry
+     *  can never fire it. */
+    data class BossDeathGate(
+        val originMap: String,
+        val thingType: Int = 88,
+        val sectors: IntRange? = null,
+    )
 
     /** Boom active only in SOVEREIGN_EXTENDED at BOOM compat or above;
      *  VANILLA_STRICT is inert regardless of map content. */
@@ -7201,16 +7225,80 @@ class Simulator(
      *  (documented): E1M8 and E4M8 lower the floors tagged 666 to
      *  the lowest one beside them, E4M6 opens the rooms tagged 666
      *  like a fast door, E2M8 and E3M8 end the level, MAP07 lowers
-     *  666 and raises 667. The levels need it to be finished, so it
-     *  works in every profile. In a joined lump each map keeps its
-     *  own bosses and its own numbers (see [bossRegions]). */
+     *  666 and raises 667. MAP30 has no exit line at all: the
+     *  Boss Brain's (type 88) death ends the level -- as a
+     *  singleton, inside a joined lump whose [bossRegions] name
+     *  a MAP30 origin, or through a host-supplied [bossDeathGate]
+     *  (the generic form a merged lump's definition declares;
+     *  shooter/target/spawned-monster deaths never fire it, and
+     *  neither does a brain spawning outside the gate origin).
+     *  The levels need it to be finished, so it works in every
+     *  profile -- never ID24- or director-gated. In a joined
+     *  lump each map keeps its own bosses and its own numbers
+     *  (see [bossRegions]). Completion is immediate, so a
+     *  Nightmare respawn of the brain can never resurrect past
+     *  the advance (tick stops at levelComplete), and the
+     *  endLevel guard makes the event exactly-once. */
     private fun checkBossTriggers(dead: ThingState) {
-        val bits = mbf21BitsOf(dead)
-        if (bits and BOSS_LEVEL_BITS == 0) return
         fun home(thing: ThingState): BossRegion? {
             val sector = sectorIndexAt(thing.spawnXRaw, thing.spawnYRaw)
             return bossRegions.firstOrNull { sector in it.sectors }
         }
+        fun endLevel() {
+            if (levelComplete) return
+            levelComplete = true; events += Event.LevelComplete(false)
+        }
+        // Boss-death advance gate, before the boss-bits early
+        // return: the Boss Brain carries none of those bits.
+        // Scope is the gate's sector range when the host gave
+        // one, else the origin's boss region when regions are
+        // known, else the whole lump (singleton). A dead thing
+        // outside the scope, of the wrong type, or with a
+        // same-type survivor inside the scope never fires it.
+        // MAP30 is a property of the origin, not the lump: the
+        // singleton map name, or a MAP30 boss region inside a
+        // joined lump, both arm the same gate even when the
+        // host passed none.
+        val gate = bossDeathGate ?: if (
+            map.name.equals("MAP30", ignoreCase = true) ||
+            bossRegions.any {
+                it.map.equals("MAP30", ignoreCase = true)
+            }
+        ) {
+            BossDeathGate(originMap = "MAP30")
+        } else {
+            null
+        }
+        if (gate != null && dead.type == gate.thingType) {
+            val scope: IntRange? = gate.sectors
+                ?: bossRegions.firstOrNull {
+                    it.map.equals(gate.originMap, ignoreCase = true)
+                }?.sectors
+            fun inScope(thing: ThingState): Boolean {
+                if (scope != null) {
+                    return sectorIndexAt(
+                        thing.spawnXRaw, thing.spawnYRaw) in scope
+                }
+                // No range and no origin region: whole lump only
+                // when no regions claim the thing for another
+                // origin (fail closed inside a joined lump whose
+                // facts omitted the gate origin -- the host
+                // definition's marker is the fix, see
+                // MergedOperationHost.parseFacts synthesis).
+                return bossRegions.isEmpty() || home(thing)?.map
+                    ?.equals(gate.originMap, ignoreCase = true) == true
+            }
+            if (inScope(dead) && things.none {
+                    it !== dead && it.alive &&
+                        it.type == gate.thingType && inScope(it)
+                }
+            ) {
+                endLevel()
+                return
+            }
+        }
+        val bits = mbf21BitsOf(dead)
+        if (bits and BOSS_LEVEL_BITS == 0) return
         val region = if (bossRegions.isEmpty()) null else home(dead) ?: return
         fun lastOf(bit: Int): Boolean = bits and bit != 0 && things.none {
             it !== dead && it.alive && it.isMonster && mbf21BitsOf(it) and bit != 0 &&
@@ -7232,9 +7320,6 @@ class Simulator(
                     .maxOfOrNull { sectors[it].floorRaw } ?: sectors[index].floorRaw
                 addMover(Mover(index, false, target, 1 shl 16, -1, null))
             }
-        }
-        fun endLevel() {
-            levelComplete = true; events += Event.LevelComplete(false)
         }
         when ((region?.map ?: map.name).uppercase()) {
             "MAP07" -> {
