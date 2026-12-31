@@ -73,11 +73,11 @@ def room_map(floor, exit_special=11, start=True, inner_special=0, inner_tag=0, r
     ]
 
 
-def wad_bytes(maps):
+def wad_bytes(maps, lists=None):
     texture = lambda n: p8(n) + struct.pack("<ihhih", 0, 64, 128, 0, 0)
     head = 4 + 4 * len(TEXTURES)
     tex = struct.pack("<i", len(TEXTURES)) + b"".join(struct.pack("<i", head + 22 * i) for i in range(len(TEXTURES))) + b"".join(map(texture, TEXTURES))
-    lumps = [("TEXTURE1", tex), ("F_START", b"")] + [(f, bytes(4096)) for f in FLATS] + [("F_END", b"")]
+    lumps = (lists or [("TEXTURE1", tex)]) + [("F_START", b"")] + [(f, bytes(4096)) for f in FLATS] + [("F_END", b"")]
     for name, m in maps:
         lumps += [(name, b"")] + m
     body, entries = b"", b""
@@ -182,6 +182,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual((info["switch_line"], info["exit_line"]), (6, 7))
         self.assertEqual(lines[6][3:7], (115, 30000, 6, 0xFFFF))
         self.assertEqual(lines[7][3:5], (0, 0)); self.assertNotEqual(lines[7][6], 0xFFFF)
+
+    def test_the_wall_that_opens_can_be_named_by_where_it_is(self):
+        def build(**opens):
+            p = plan((0, 0)); j = p["joins"][0]; j["from"].update(opens)
+            for r in j["rooms"]:
+                if r["id"] == "outer": r["rect"] = [512, 0, 528, 96]
+                if r["id"] == "airlock": r["rect"] = [528, 0, 656, 192]
+            for t in j["trips"][:2]: t["from"][1] = 0
+            return bo.build(p, bo.Wad(self.source((0, 0))))[0]
+        self.assertEqual(build(at=[[512, 0], [512, 96]]), build(door=7))
 
     def test_door_to_door(self):
         """two maps with nothing but one door between them"""
@@ -350,6 +360,12 @@ class BuildTest(unittest.TestCase):
         _, _, l = self.run_build(p, self.source((0, 40), inner_special=8, inner_tag=7, room_tag=7))
         self.assertEqual([lines_of(l)[i][3] for i in (10, 21)], [8, 12608])
 
+    def test_line_fix_with_another_number_of_its_own_map(self):
+        p = plan(); p["maps"][1]["fixes"] = [{"line": 10, "special": 106, "tag": 5}]
+        _, _, l = self.run_build(p, self.source((0, 40), inner_special=8, inner_tag=7, room_tag=5))
+        self.assertEqual([lines_of(l)[i][3:5] for i in (10, 21)], [(8, 7), (106, 1005)])
+        self.assertEqual([m.get("fixed_tags") for m in json.loads(l["OPSEAMS"])["maps"]], [None, {"10": 1005}])
+
     # ---- ways into a map whose start lies deep inside it, and rooms that go somewhere else
     def tunnel_plan(self, tag=7):
         """from E1M1 underneath E1M2, up through its first room from wall to wall, and in by its north wall"""
@@ -451,6 +467,30 @@ class BuildTest(unittest.TestCase):
         for r, change, words in (("tunnel", {"rect": [1088, 0, 1152, 200]}, "cannot get from the exit"), ("gate-w", {"through": None}, "a gate needs `through`")):
             p = self.tunnel_plan(); room = next(q for q in p["joins"][0]["rooms"] if q["id"] == r); room.update(change)
             self.refused(p, src, words)
+
+    def shut_room(self, tag=7):
+        """E1M2's first room is a wall now: floor and ceiling meet. Its own line 10 moves it later on."""
+        maps = [("E1M1", room_map(0)), ("E1M2", [(n, struct.pack("<hh", 128, 128) + d[4:] if n == "SECTORS" else d) for n, d in room_map(0, start=False, inner_special=62, inner_tag=7, room_tag=tag and 8)])]
+        n, d = maps[1][1][7]; maps[1][1][7] = (n, d[:24] + struct.pack("<H", tag) + d[26:])
+        p = self.tunnel_plan(); j = p["joins"][0]; j["rooms"] = [r for r in j["rooms"] if not r["id"].startswith("gate")]
+        next(r for r in j["rooms"] if r["id"] == "tunnel").update(through={"map": "E1M2", "sector": 0, "shut": True}, floor=0, ceiling=72, light=120)
+        return p, wad_bytes(maps)
+
+    def test_tunnel_through_a_wall_that_moves_later_on(self):
+        p, src = self.shut_room(); _, _, l = self.run_build(p, src)
+        info = json.loads(l["OPSEAMS"])["joins"][0]; rooms = rooms_of(l); tunnel = info["rooms"]["tunnel"]; wall = 2
+        self.assertEqual((rooms[wall][:2], rooms[wall][6]), ((128, 128), 1007))      # as shut as it was, and it answers to its own number
+        self.assertEqual((rooms[tunnel][:2], rooms[tunnel][4], rooms[tunnel][6]), ((0, 72), 120, 0))
+        sides = list(struct.iter_unpack("<hh8s8s8sH", l["SIDEDEFS"]))
+        between = [li for li in lines_of(l) if li[6] != 0xFFFF and {sides[li[5]][5], sides[li[6]][5]} == {wall, tunnel}]
+        self.assertEqual(len(between), 2); self.assertFalse(any(li[2] & 0x80 for li in between))      # both its walls show on the automap
+        for li in between:
+            faces = {sides[i][5]: sides[i][2:4] for i in li[5:7]}
+            self.assertEqual((faces[tunnel][1], faces[wall][0]), (p8("TSTEP"), p8("TSTEP")))          # a picture for what stands up and for what hangs down once the wall moves
+
+    def test_bad_tunnels_through_a_moving_wall_are_refused(self):
+        self.refused(*self.shut_room(tag=0), "`shut` is for a room that is a wall now")
+        p, _ = self.shut_room(); self.refused(p, self.source((0, 0), inner_special=88, inner_tag=7, room_tag=7), "`shut` is for a room that is a wall now")
 
     def test_a_tunnel_without_gates_is_open_to_the_corridor(self):
         p = self.tunnel_plan(); p["joins"][0]["rooms"] = [r for r in p["joins"][0]["rooms"] if not r["id"].startswith("gate")]
@@ -755,10 +795,52 @@ class BuildTest(unittest.TestCase):
         p["umapinfo_keep"] = ["E1M4"]; self.refused(p, src, "UMAPINFO of the source says nothing about E1M4")
         p["umapinfo_keep"] = ["E1M3"]; self.refused(p, self.source(), "UMAPINFO of the source says nothing about E1M3")
 
+    def test_every_source_has_its_say_in_the_map_info(self):
+        """with two packs each has a UMAPINFO of its own; the later one counts for a map that both name"""
+        def with_infos(*texts):
+            d = self.source(); n, o = struct.unpack_from("<ii", d, 4); body, entries = b"", b""
+            for t in texts: entries += struct.pack("<ii8s", o + len(body), len(t), p8("UMAPINFO")); body += t.encode("latin1")
+            return d[:4] + struct.pack("<ii", n + len(texts), o + len(body)) + d[12:o] + body + d[o:] + entries
+        src = with_infos('MAP E1M3 { Next = "E1M4" }\nMAP E1M5 { Next = "E1M6" }', 'MAP E1M9 { Next = "E1M4" }\nMAP E1M5 { Next = "E1M7" }')
+        lumps, _, _, _ = bo.build(plan(umapinfo=["MAP E9M1", "{", "}"], umapinfo_keep=["E1M3", "E1M5", "E1M9"]), bo.Wad(src))
+        self.assertEqual(dict(lumps)["UMAPINFO"].decode(), 'MAP E9M1\n{\n}\nMAP E1M3 { Next = "E1M4" }\nMAP E1M5 { Next = "E1M7" }\nMAP E1M9 { Next = "E1M4" }\n')
+
     def test_a_later_texture_list_replaces_the_first(self):
         base = self.source(); more = bytearray(self.source()); more = bytes(more.replace(b"TSTEP\0\0\0", b"TOTHER\0\0"))
         self.assertIn("TSTEP", bo.Wad(base).textures())
         both = bo.Wad(base, more).textures(); self.assertIn("TOTHER", both); self.assertNotIn("TSTEP", both)
+
+    def two_looks(self):
+        """two sources: the later one has E1M2, and makes the door picture half as high again, out of another patch as well"""
+        def with_lists(maps, looks, patches):
+            entry = lambda n, h, parts: p8(n) + struct.pack("<ihhih", 0, 64, h, 0, len(parts)) + b"".join(struct.pack("<5h", 0, y, k, 1, 0) for y, k in parts)
+            rows = [entry(*q) for q in looks]; at = [4 + 4 * len(rows) + sum(map(len, rows[:i])) for i in range(len(rows))]
+            return wad_bytes(maps, [("TEXTURE1", struct.pack("<%di" % (len(at) + 1), len(at), *at) + b"".join(rows)), ("PNAMES", struct.pack("<i", len(patches)) + b"".join(map(p8, patches)))])
+        plain = [(n, 128, [(0, 0)]) for n in TEXTURES if n != "TDOOR"]
+        return (with_lists([("E1M1", room_map(0))], plain + [("TDOOR", 64, [(0, 1)])], ["WALL", "OLDDOOR"]),
+                with_lists([("E1M2", room_map(40))], plain + [("TDOOR", 96, [(0, 1), (64, 2)]), ("TNEW", 128, [(0, 0)])], ["WALL", "DOOR", "SILL"]))
+
+    def test_a_picture_that_a_later_source_changes_keeps_both_looks(self):
+        first, later = self.two_looks(); p = plan(own_pictures={"tdoor": "TDOOR2"})
+        lumps, op, _, _ = bo.build(p, bo.Wad(first, later)); self.assertEqual(op.tex["TDOOR"], (64, 96))      # the map is lined up for the look it shows
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); a, b, c = (os.path.join(d.name, n) for n in ("first.wad", "later.wad", "out.wad"))
+        for n, x in ((a, first), (b, later)):
+            with open(n, "wb") as f: f.write(x)
+        bo.write_wad(c, lumps); r = vo.check(c, [a, b], 2000); self.assertTrue(r["ok"], json.dumps(r))
+        looks = vo.pictures(a, b, c)
+        self.assertEqual(looks["TDOOR"], (64, 64, (0, 0, "OLDDOOR"))); self.assertEqual(looks["TDOOR2"], (64, 96, (0, 0, "DOOR"), (0, 64, "SILL"))); self.assertIn("TNEW", looks)
+        shown = {x for s in struct.iter_unpack("<hh8s8s8sH", dict(lumps)["SIDEDEFS"]) for x in s[2:5]}
+        self.assertIn(p8("TDOOR2"), shown); self.assertNotIn(p8("TDOOR"), shown)
+        for change, words in ((("TEXTURE1", b"TDOOR2\0\0", b"TDOOR3\0\0"), "TDOOR2 is not the later TDOOR"), (("PNAMES", p8("OLDDOOR"), p8("WALL")), "TDOOR is not what it was"),
+                              (("PNAMES", p8("SILL"), p8("WALL")), "TDOOR2 is not the later TDOOR"), (("SIDEDEFS", p8("TDOOR2"), p8("TDOOR")), "a wall of this map still shows TDOOR")):
+            bo.write_wad(c, [(n, x.replace(*change[1:]) if n == change[0] else x) for n, x in lumps]); r = vo.check(c, [a, b], 500)
+            self.assertFalse(r["ok"]); self.assertIn(words, r["own_pictures"]["faults"])
+
+    def test_bad_names_for_a_changed_picture_are_refused(self):
+        src = self.two_looks()
+        for own, words in (({"TWALL": "TWALL2"}, "no two sources differ on TWALL"), ({"TNONE": "T2"}, "no two sources differ on TNONE"), ({"TDOOR": "TSTEP"}, "TSTEP is no free name"), ({"TDOOR": "TDOORTALL"}, "TDOORTALL is no free name")):
+            with self.assertRaises(bo.PlanError) as c: bo.build(plan(own_pictures=own), bo.Wad(*src))
+            self.assertIn(words, str(c.exception))
 
     def test_a_line_that_names_the_wrong_room_leaves_its_floor_alone(self):
         """a line of the second room, on both sides, drawn in the middle of the first"""

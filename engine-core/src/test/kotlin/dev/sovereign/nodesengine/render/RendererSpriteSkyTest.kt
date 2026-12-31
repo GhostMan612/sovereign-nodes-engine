@@ -53,7 +53,7 @@ class RendererSpriteSkyTest {
 
     @Test
     fun `merged campaign lump skies mirror declared umapinfo`() {
-        // R75: plans op1-op8 cumulative skytexture per lump; the
+        // R75: plans op1-op9 cumulative skytexture per lump; the
         // no-UMAPINFO fallback must agree, or headless frames show
         // the episode-1 sky on every operation.
         assertEquals("SKY1", Renderer.skyTextureForMap("E9M1"))
@@ -66,9 +66,10 @@ class RendererSpriteSkyTest {
         assertEquals("SKY4", Renderer.skyTextureForMap("E9M8"))
         assertEquals("SKY5", Renderer.skyTextureForMap("E9M9"))
         assertEquals("SKY5", Renderer.skyTextureForMap("e8m1"))
+        assertEquals("SKY6", Renderer.skyTextureForMap("E8M2"))
         // Negative controls: neighbours outside the merged set
         // keep the first-present chain (null), never a guessed sky.
-        assertEquals(null, Renderer.skyTextureForMap("E8M2"))
+        assertEquals(null, Renderer.skyTextureForMap("E8M3"))
         assertEquals(null, Renderer.skyTextureForMap("E9M0"))
         assertEquals(null, Renderer.skyTextureForMap("E5M1"))
     }

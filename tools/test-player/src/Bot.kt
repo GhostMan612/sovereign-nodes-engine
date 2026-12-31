@@ -7,7 +7,7 @@ import kotlin.math.*
 
 /** Plays a map on its own through the real simulator: plans on an 8-unit
  *  grid with the player's own size and step rules, then drives with ticcmds. */
-class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progress: Set<Int>, val log: (String) -> Unit, val verbose: Boolean = false, val facts: Facts? = null, val realCombat: Boolean = false) {
+class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progress: Set<Int>, val log: (String) -> Unit, val verbose: Boolean = false, val facts: Facts? = null, val realCombat: Boolean = false, val wary: Boolean = false) {
     companion object { const val G = 8; const val R = 16; val DIRS = arrayOf(intArrayOf(8, 0), intArrayOf(0, 8), intArrayOf(-8, 0), intArrayOf(0, -8))
         val WAYS = DIRS + arrayOf(8 to 8, -8 to 8, 8 to -8, -8 to -8, 16 to 8, 16 to -8, -16 to 8, -16 to -8, 8 to 16, 8 to -16, -8 to 16, -8 to -16).map { intArrayOf(it.first, it.second) } }
     class Cell(val x: Int, val y: Int, val sec: Int, val lines: IntArray, val wall: Boolean)
@@ -420,11 +420,13 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
      *  places the player can stand on with the gun at a height that passes over every step and under every ceiling on the way.
      *  A shot sets off a line from either side, and some of SIGIL's eyes look away from the player: their back is tried when no
      *  place in front will do. */
-    private fun aim(i: Int, n: Int): Goal? = aim(i, n, true) ?: if (L[i].twoSided) aim(i, n, false) else null
-    private fun aim(i: Int, n: Int, ahead: Boolean): Goal? {
-        val l = L[i]; val a = V[l.v1]; val b = V[l.v2]; var best: Goal? = null
-        for (t in doubleArrayOf(.5, .25, .75)) { val x0 = a.x + (b.x - a.x) * t; val y0 = a.y + (b.y - a.y) * t
-            for (d in 0 until 96) { val ux = cos(d * PI / 48); val uy = sin(d * PI / 48)
+    private fun aim(i: Int, n: Int, fine: Boolean = false): Goal? = aim(i, n, true, fine) ?: if (L[i].twoSided) aim(i, n, false, fine) else null
+    /** Some of SIGIL II's eyes look out through a crack no wider than a hand, a long way back in the rock: [fine] looks along it in
+     *  half degrees, and makes sure of the way from the very spot the player will stand on. */
+    private fun aim(i: Int, n: Int, ahead: Boolean, fine: Boolean): Goal? {
+        val l = L[i]; val a = V[l.v1]; val b = V[l.v2]; var best: Goal? = null; val turns = if (fine) 720 else 96
+        for (t in if (fine) doubleArrayOf(.5, .3, .7, .1, .9) else doubleArrayOf(.5, .25, .75)) { val x0 = a.x + (b.x - a.x) * t; val y0 = a.y + (b.y - a.y) * t
+            for (d in 0 until turns) { val ux = cos(d * 2 * PI / turns); val uy = sin(d * 2 * PI / turns)
                 if (front(i, x0 + ux * 4, y0 + uy * 4) != ahead) continue
                 var lo = -40000; var hi = 40000; var r = 4.0; var x = x0 + ux * 4; var y = y0 + uy * 4
                 while (r < 1400) { val nx = x + ux * 12; val ny = y + uy * 12
@@ -440,10 +442,24 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                     if (z <= lo + 1 || z >= hi - 1) continue
                     // half on a lift is no place to aim from: where it is by then is anyone's guess
                     if (cc.sec !in lifts && cc.lines.any { q -> secOf[L[q].side0] in lifts || secOf[L[q].side1] in lifts }) continue
+                    if (fine && sight(i, x0, y0, cc.x.toDouble(), cc.y.toDouble()).let { it == null || z <= it.first + 1 || z >= it.second - 1 }) continue
                     val g = Goal("shoot", i, cc.x, cc.y, c + n * 3000 + (r / 8).toInt() + if (cc.sec in lifts) 2000 else 0, ax = x0, ay = y0)
                     if (best == null || g.rank < best!!.rank) best = g } } }
         return best
     }
+    /** the highest floor and the lowest ceiling on the straight way between two points, null when a wall is in it */
+    private fun sight(i: Int, x0: Double, y0: Double, x1: Double, y1: Double): Pair<Int, Int>? {
+        var lo = -40000; var hi = 40000; val len = hypot(x1 - x0, y1 - y0); val n = max(1, (len / 12).toInt()); val met = HashSet<Int>()
+        for (s in 0 until n) { val x = x0 + (x1 - x0) * s / n; val y = y0 + (y1 - y0) * s / n; val u = x0 + (x1 - x0) * (s + 1) / n; val v = y0 + (y1 - y0) * (s + 1) / n
+            for (cx in (min(x, u).toInt() shr 6)..(max(x, u).toInt() shr 6)) for (cy in (min(y, v).toInt() shr 6)..(max(y, v).toInt() shr 6)) for (q in grid[k(cx, cy)] ?: continue) if (q != i && q !in met && crosses(q, x, y, u, v)) { val m = L[q]; met.add(q)
+                if (!m.twoSided) return null
+                val p = secOf[m.side0]; val w = secOf[m.side1]; lo = max(lo, max(fl(p), fl(w))); hi = min(hi, min(cl(p), cl(w))) } }
+        return lo to hi
+    }
+    /** gun lines that no broad look found a place for */
+    private fun cracks(): List<Goal> { val lv = live
+        return L.indices.filter { i -> val d = def(lv[i]); d != null && d.trigger == SpecialTrigger.SHOOT && d.kind != SpecialKind.NONE && i !in avoid && i !in fired && (tried[i] ?: 0) < 3 && aim(i, 0) == null }
+            .mapNotNull { aim(it, tried[it] ?: 0, true) }.sortedBy { it.rank } }
     private fun crosses(q: Int, x: Double, y: Double, u: Double, v: Double): Boolean { val a = V[L[q].v1]; val b = V[L[q].v2]
         val s1 = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); val s2 = (b.x - a.x) * (v - a.y) - (b.y - a.y) * (u - a.x); if (s1 > 0 == s2 > 0) return false
         val t1 = (u - x) * (a.y - y) - (v - y) * (a.x - x); val t2 = (u - x) * (b.y - y) - (v - y) * (b.x - x); return t1 > 0 != t2 > 0 }
@@ -460,6 +476,7 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 if (hypot((x - bx).toDouble(), (y - by).toDouble()) < far) near += c to Goal("boss", t.id, x, y, c + (tried[-1 - t.id] ?: 0) * 3000) }
             near.sortBy { it.first }
             near.firstOrNull { (_, g) -> val z = eval(cell(g.x, g.y)!!, true)?.lo; z != null && Rules.sees(sim, t, g.x shl 16, g.y shl 16, z shl 16) }?.let { out.add(it.second) } }
+        val been = HashMap<Int, Int>(); for ((i, l) in L.withIndex()) if (def(lv[i])?.kind == SpecialKind.TELEPORT) been.merge(l.tag, tried[i] ?: 0, Int::plus)
         for ((i, l) in L.withIndex()) {
             val d = def(lv[i]) ?: continue; if (i in avoid) continue
             // a line that opens a door as often as you like is worth another go whenever its door has shut again
@@ -487,14 +504,16 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                     // a walk-over exit is the goal, like a use exit above (-1000000): ranked as a mere
                     // teleporter (+2000, plus fell/older penalties in the sort) it loses every cycle to
                     // nearby teleport pads, whose four lines each count as a fresh goal -- the E9M9
-                    // E5M4<->E5M5 pad-exhaustion loop (R86: pads 12544-12564 retried, exit never chosen)
+                    // E5M4<->E5M5 pad-exhaustion loop (R86: pads 12544-12564 retried, exit never chosen).
+                    // A teleporter has a line on every side: having gone through one of them counts
+                    // for all that lead to the same place (been, by tag).
                     if (isJump(i)) { val bonus = if (d.kind == SpecialKind.EXIT_NORMAL) -1000000 else 2000
-                        if (p != null) { out.add(Goal("walk", i, snap(x + nx * 12), snap(y + ny * 12), p + n * 3000 + bonus)); break }
+                        if (p != null) { out.add(Goal("walk", i, snap(x + nx * 12), snap(y + ny * 12), p + max(n, been[l.tag] ?: 0) * 3000 + bonus)); break }
                         // a teleporter works from its front only, an exit from both sides
                         if (q != null && d.kind == SpecialKind.EXIT_NORMAL) { out.add(Goal("walk", i, snap(x - nx * 12), snap(y - ny * 12), q + n * 3000 + bonus)); break }; continue }
                     // the line of an old exit can lie so close to the wall that there is nowhere to stand behind it
                     if (i in progress && p == null != (q == null)) { val s = if (p != null) 1 else -1; out.add(Goal("walk", i, snap(x + nx * 12 * s), snap(y + ny * 12 * s), (p ?: q)!! + n * 3000)); break }
-                    if (p != null && q != null) { val s = if (p <= q) 1 else -1; out.add(Goal("walk", i, snap(x + nx * 12 * s), snap(y + ny * 12 * s), min(p, q) + n * 3000 + (if (d.kind == SpecialKind.TELEPORT) 2000 else 0))); break } }
+                    if (p != null && q != null) { val s = if (p <= q) 1 else -1; out.add(Goal("walk", i, snap(x + nx * 12 * s), snap(y + ny * 12 * s), min(p, q) + n * 3000 + (if (d.kind == SpecialKind.TELEPORT) 2000 else 0) + (if (wary && abs(fl(secOf[l.side0]) - fl(secOf[l.side1])) > 24) 50000 else 0))); break } }
             }
         }
         // a lift that only a far switch brings down is down now: whatever lies beyond it comes first, before it goes up again
@@ -545,6 +564,8 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                     // (E5M5/E9M9: keys and exit are flood-unreachable until the leap chain east, and
                     // each pad cycle costs minutes of planning on a map this size)
                     else if (far && f[0].worth > 0 || n > (tried[f[0].id] ?: 0) || f[0].worth == 3 || f[0].worth > 1 && n == 0 && isJump(gs[0].id) && !steady || f[0].worth > 0 && n > 0 && isJump(gs[0].id)) f + gs else gs + f }
+            // before anything is tried a second time: an eye at the back of a crack
+            if (gs.isEmpty() || gs[0].kind == "leap" || (tried[gs[0].mark] ?: 0) > 0) gs = cracks() + gs
             // nothing new to do, but a floor somewhere is still on its way: a slow one can take half a minute to open the next room
             if ((gs.isEmpty() || gs[0].kind == "leap" && gs[0].worth == 0 || gs[0].kind != "leap" && (tried[gs[0].mark] ?: 0) > 0) && stirring()) { settle(35); continue }
             if (gs.isEmpty() && idle++ < 18) { settle(70); continue }
@@ -593,12 +614,13 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 // rollback/bound first (R86 review M-2): the far-lift return must not
                 // escape it, or a press that never landed on a lift line keeps its penalty
                 if (hit) { pressFails.remove(g.id); progress.forEach { tried.remove(it) } } /* the way on may be open now */
-                else if ((pressFails.merge(g.id, 1, Int::plus) ?: 0) < 2) { tried[g.id] = ((tried[g.id] ?: 1) - 1).coerceAtLeast(0); fired.remove(g.id) }
+                else { fired.remove(g.id); if ((pressFails.merge(g.id, 1, Int::plus) ?: 0) <= 3) tried[g.id] = ((tried[g.id] ?: 1) - 1).coerceAtLeast(0) }
                 /* R86 M3: a press that never landed is not tried, no +3000 penalty -- but only the first
-                   failed visit: a switch that can never be pressed from its goal cell (E4M3 line 1186,
-                   special 135, pressed from 343,699 forever) otherwise keeps its rank and is retried
-                   without limit, wedging E9M7 at head 139cbdf (R87 replay: STUCK x3, kills 249/569).
-                   From the second failed visit the tried penalty stands, as before M3. */
+                   three failed visits per line (Op9 test-player v2 bound): a switch that can never be
+                   pressed from its goal cell (E4M3 line 1186, special 135, pressed from 343,699 forever;
+                   E6M1 has one too) otherwise keeps its rank and is retried without limit, wedging E9M7
+                   at head 139cbdf (R87 replay: STUCK x3, kills 249/569). From the fourth failed visit
+                   the tried penalty stands, as before M3. */
                 if (far.isNotEmpty()) { for (r in far) called[r] = cmds.size; return }   // it waits three seconds: go now
                 } else {
                 // aimed for a lift that is up: from below, the shot ends at the first step
@@ -606,6 +628,9 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                 val on = sim.playerSector; var n = 0; while (on in lifts && fl(on) < map.sectors[on].floorHeight && n++ < 300) tick(TicCmd())
                 // a bullet: a rocket would only throw the player back
                 if (sim.currentWeapon != "pistol") { tick(TicCmd()); tick(TicCmd(buttons = TicCmd.weaponButton(2))); for (w in 0 until 40) tick(TicCmd()) }
+                // to the hair: a crack leaves no room for a degree
+                n = 0; while (n++ < 40 && hypot(sim.momXRaw / 65536.0, sim.momYRaw / 65536.0) > .02) drive(g.x.toDouble(), g.y.toDouble(), 2.0)
+                n = 0; while (n++ < 12) { val off = ang(Math.toDegrees(atan2(p.second - sim.yUnits, p.first - sim.xUnits)) - sim.angleDegrees); if (abs(off) < .02) break; tick(TicCmd(turn = (off * 100).roundToInt())) }
                 val hit = sim.shotStats.gActivated; tick(TicCmd()); tick(TicCmd(buttons = TicCmd.BUTTON_FIRE)); settle(20)
                 if (verbose && sim.shotStats.gActivated == hit) log("    missed from ${sim.xUnits},${sim.yUnits} z ${sim.zRaw shr 16} towards ${p.first.toInt()},${p.second.toInt()}, facing ${"%.1f".format(sim.angleDegrees)}, ${sim.shotStats}") } }
         else { val len = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()); val s = if (front(g.id, sim.xUnits, sim.yUnits)) -1 else 1

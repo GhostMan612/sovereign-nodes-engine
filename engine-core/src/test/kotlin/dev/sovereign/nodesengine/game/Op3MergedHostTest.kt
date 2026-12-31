@@ -160,6 +160,55 @@ class Op3MergedHostTest {
         assertEquals("E5M7", MergedOperationHost.op8.originForSector(538))
         assertEquals("E5M8", MergedOperationHost.op8.originForSector(1677))
         assertNull(MergedOperationHost.op8.originForSector(1678))
+        // Op9: E8M2 = E6M1+E6M2+E6M3+E6M4, secret E6M9;
+        // E8M1's exit lands on E6M1 and enters E8M2, exit
+        // on to E6M5. Return origin E6M4 is also the
+        // normal-exit origin.
+        assertEquals(
+            "E8M2",
+            MergedOperationHost.definitionForFirstOrigin("E6M1")?.mapName)
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E6M4"))
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E6M5"))
+        assertNull(MergedOperationHost.definitionForFirstOrigin("E6M9"))
+        assertEquals(
+            "E8M2",
+            MergedOperationHost.definitionForMap("E8M2")?.mapName)
+        assertNull(MergedOperationHost.definitionForMap("E6M9"))
+        assertEquals(
+            "E8M2",
+            MergedOperationHost.definitionForReturnOrigin("E6M4")?.mapName)
+        assertNull(MergedOperationHost.definitionForReturnOrigin("E6M5"))
+        assertEquals(5, MergedOperationHost.op9.entryChapterIndex)
+        assertEquals(0, MergedOperationHost.op9.entryMapIndex)
+        assertEquals("OPSEAM11", MergedOperationHost.op9.infoLump)
+        assertEquals("E6M4", MergedOperationHost.op9.normalExitOrigin)
+        assertEquals(
+            listOf(12141, 12142, 12143, 12144, 12145),
+            MergedOperationHost.op9.normalExitLines)
+        assertEquals("E6M3", MergedOperationHost.op9.secretExitOrigin)
+        assertEquals(8478, MergedOperationHost.op9.secretExitLine)
+        assertEquals(
+            listOf(8478), MergedOperationHost.op9.secretExitLines)
+        assertEquals("E6M9", MergedOperationHost.op9.secretMap)
+        assertEquals(
+            Triple(96, -216, 90), MergedOperationHost.op9.secretLanding)
+        assertEquals("E6M4", MergedOperationHost.op9.returnOrigin)
+        assertEquals(1719, MergedOperationHost.op9.returnFromLine)
+        assertEquals(
+            Triple(5208, -3168, 0),
+            MergedOperationHost.op9.returnLanding)
+        assertEquals(
+            MergedOperationHost.op9.starts[3],
+            MergedOperationHost.op9.returnLanding)
+        assertEquals(13374, MergedOperationHost.op9.totalLines)
+        assertEquals("E6M1", MergedOperationHost.op9.originForSector(401))
+        assertEquals("E6M2", MergedOperationHost.op9.originForSector(402))
+        assertEquals("E6M2", MergedOperationHost.op9.originForSector(625))
+        assertEquals("E6M3", MergedOperationHost.op9.originForSector(626))
+        assertEquals("E6M3", MergedOperationHost.op9.originForSector(845))
+        assertEquals("E6M4", MergedOperationHost.op9.originForSector(846))
+        assertEquals("E6M4", MergedOperationHost.op9.originForSector(1328))
+        assertNull(MergedOperationHost.op9.originForSector(1329))
         // Older lumps keep their single secret line by default.
         assertEquals(
             listOf(1166), MergedOperationHost.op3a.secretExitLines)
@@ -952,5 +1001,219 @@ class Op3MergedHostTest {
         assertEquals(
             MapError.MapNotFound("E5M1"),
             (loaded as MapResult.Err).error)
+    }
+
+    @Test
+    fun `op9 E8M1 exit enters E8M2, secret E6M9 return, normal E6M5`() {
+        // E8M1 exit crosses the chapter boundary to E6M1,
+        // whose first-origin reroute enters E8M2.
+        val atE5M6 = CampaignPosition(chapterIndex = 4, mapIndex = 5)
+        val exit8 = MergedOperationHost.exitAdvancePosition(
+            atE5M6, MergedOperationHost.op8.origins, secretExit = false)!!
+        assertEquals("E5M8", exit8.mapLumpName())
+        val into9 = CampaignAdvance.advance(exit8, secretExit = false)
+            as AdvanceResult.NextMap
+        assertEquals("E6M1", into9.position.mapLumpName())
+        assertTrue(into9.chapterBoundary)
+        assertEquals(
+            "E8M2",
+            MergedOperationHost.definitionForFirstOrigin(
+                into9.position.mapLumpName())?.mapName)
+        val atE6M1 = CampaignPosition(chapterIndex = 5, mapIndex = 0)
+        assertTrue(MergedOperationHost.isConsecutive(
+            MergedOperationHost.op9, atE6M1))
+        // Secret: rebase to E6M3, advance to E6M9; its return
+        // boundary lands on E6M4 and re-enters E8M2.
+        val secretPos = MergedOperationHost.exitAdvancePosition(
+            atE6M1, MergedOperationHost.op9.origins, secretExit = true)!!
+        assertEquals("E6M3", secretPos.mapLumpName())
+        val secretNext = CampaignAdvance.advance(secretPos, secretExit = true)
+            as AdvanceResult.NextMap
+        assertEquals("E6M9", secretNext.position.mapLumpName())
+        assertFalse(secretNext.chapterBoundary)
+        val back = CampaignAdvance.advance(
+            secretNext.position, secretExit = false)
+            as AdvanceResult.NextMap
+        assertEquals("E6M4", back.position.mapLumpName())
+        assertEquals(
+            "E8M2",
+            MergedOperationHost.definitionForReturnOrigin(
+                back.position.mapLumpName())?.mapName)
+        // Normal exit from entry (skip hallway walked) and
+        // from the E6M4 secret-return position both advance
+        // from E6M4 to E6M5; return origin == exit origin.
+        for (at in listOf(
+            atE6M1, CampaignPosition(chapterIndex = 5, mapIndex = 3))) {
+            val exit9 = MergedOperationHost.exitAdvancePosition(
+                at, MergedOperationHost.op9.origins, secretExit = false)!!
+            assertEquals("E6M4", exit9.mapLumpName())
+            val next = CampaignAdvance.advance(exit9, secretExit = false)
+                as AdvanceResult.NextMap
+            assertEquals("E6M5", next.position.mapLumpName())
+            assertFalse(next.chapterBoundary)
+        }
+        // Mid-lump positions are never campaign positions.
+        for (bad in listOf(
+            CampaignPosition(chapterIndex = 5, mapIndex = 1),
+            CampaignPosition(chapterIndex = 5, mapIndex = 2),
+            CampaignPosition(chapterIndex = 4, mapIndex = 0))) {
+            assertNull(MergedOperationHost.exitAdvancePosition(
+                bad, MergedOperationHost.op9.origins, secretExit = false))
+            assertNull(MergedOperationHost.exitAdvancePosition(
+                bad, MergedOperationHost.op9.origins, secretExit = true))
+        }
+        assertNull(MergedOperationHost.exitAdvancePosition(
+            atE6M1, listOf("E6M1"), secretExit = true))
+        // Binds at entry and at the E6M4 return only.
+        assertTrue(GameStateMachine(position = atE6M1).beginCluster(
+            MergedOperationHost.op9.origins, "E8M2"))
+        assertTrue(GameStateMachine(
+            position = CampaignPosition(chapterIndex = 5, mapIndex = 3))
+            .beginCluster(MergedOperationHost.op9.origins, "E8M2"))
+        assertFalse(GameStateMachine(
+            position = CampaignPosition(chapterIndex = 5, mapIndex = 1))
+            .beginCluster(MergedOperationHost.op9.origins, "E8M2"))
+        assertFalse(GameStateMachine(
+            position = CampaignPosition(chapterIndex = 5, mapIndex = 2))
+            .beginCluster(MergedOperationHost.op9.origins, "E8M2"))
+        // Return seeding: secret-first landing in E6M4 clears
+        // keys once (its key doors); walked-first re-clears
+        // nothing; no-vault seeding covers all four origins.
+        val e6m4Sector =
+            MergedOperationHost.op9.sectorRanges[3].second.first
+        val detoured = MergedOperationHost.Tracker(MergedOperationHost.op9)
+        detoured.markEntered("E6M1", "E6M2", "E6M3")
+        val event = detoured.onSector(e6m4Sector)!!
+        assertTrue(event.firstEntry)
+        assertTrue(event.keyClear)
+        assertTrue(event.checkpoint)
+        val walked = MergedOperationHost.Tracker(MergedOperationHost.op9)
+        walked.markEntered("E6M1", "E6M2", "E6M3", "E6M4")
+        assertFalse(walked.onSector(e6m4Sector)!!.keyClear)
+        val seeded = MergedOperationHost.Tracker(MergedOperationHost.op9)
+        seeded.markEntered(*MergedOperationHost.op9.origins.take(
+            MergedOperationHost.op9.origins.indexOf(
+                MergedOperationHost.op9.returnOrigin) + 1)
+            .toTypedArray())
+        assertFalse(seeded.onSector(e6m4Sector)!!.keyClear)
+        assertNull(MergedOperationHost.Tracker(MergedOperationHost.op9)
+            .onSector(MergedOperationHost.op9.firstConnectiveSector))
+    }
+
+    private fun opseam11(
+        exits: String = """[
+         {"map":"E6M3","line":1943,"merged_line":8478,
+          "kind":"secret"},
+         {"map":"E6M4","line":3320,"merged_line":12141,
+          "kind":"normal"},
+         {"map":"E6M4","line":3321,"merged_line":12142,
+          "kind":"normal"},
+         {"map":"E6M4","line":3322,"merged_line":12143,
+          "kind":"normal"},
+         {"map":"E6M4","line":3323,"merged_line":12144,
+          "kind":"normal"},
+         {"map":"E6M4","line":3324,"merged_line":12145,
+          "kind":"normal"}]""",
+        crossings: String = """[
+         {"name":"E6M3-E6M9",
+          "from":{"map":"E6M3","line":1943,"merged_line":8478},
+          "to":{"map":"E6M9","land":[96,-216,90]}},
+         {"name":"E6M9-E6M4",
+          "from":{"map":"E6M9","line":1719},
+          "to":{"map":"E6M4","land":[5208,-3168,0]}}]""",
+    ): ByteArray = """
+        {"format":2,"map":"E8M2","maps":[
+         {"map":"E6M1","lines":[0,4461],"sectors":[0,402],
+          "start":[-24,8,225],"tag_base":0},
+         {"map":"E6M2","lines":[4461,6535],"sectors":[402,626],
+          "start":[-1856,-704,270],"tag_base":1000},
+         {"map":"E6M3","lines":[6535,8821],"sectors":[626,846],
+          "start":[1776,-3016,0],"tag_base":2000},
+         {"map":"E6M4","lines":[8821,13264],"sectors":[846,1329],
+          "start":[5208,-3168,0],"tag_base":3000}],
+         "joins":[
+         {"name":"E6M1-E6M2","sectors":[1329,1334],
+          "switch_line":1994,"exit_line":2154,"entry_line":4680,
+          "also_switch_lines":[],
+          "trips":[{"line":13276},{"line":13300}],
+          "opened":[{"line":2154,"pieces":[]},
+                    {"line":4680,"pieces":[13301,13302]},
+                    {"line":2153,"pieces":[]},
+                    {"line":2155,"pieces":[]}]},
+         {"name":"E6M2-E6M3","sectors":[1334,1338],
+          "switch_line":4535,"exit_line":5255,"entry_line":6677,
+          "trips":[{"line":13304},{"line":13311}],
+          "opened":[{"line":5255,"pieces":[]},
+                    {"line":6677,"pieces":[]}]},
+         {"name":"E6M3-E6M4","sectors":[1338,1348],
+          "switch_line":8380,"exit_line":8815,"entry_line":8991,
+          "also_switch_lines":[8381,8382,8383],
+          "trips":[{"line":13325},{"line":13349}],
+          "opened":[{"line":8815,"pieces":[13372,13373]},
+                    {"line":8991,"pieces":[]}],
+          "cuts":[{"line":12161,"pieces":[]},
+                  {"line":12160,"pieces":[]},
+                  {"line":12162,"pieces":[]},
+                  {"line":12163,"pieces":[]}]}],
+         "exits":$exits,
+         "crossings":$crossings}
+        """.trimIndent().toByteArray()
+
+    @Test
+    fun `OPSEAM11 registers E8M2, opened pieces keep automap origin`() {
+        val spec = MergedOperationHost.parseFacts(
+            opseam11(), MergedOperationHost.op9)!!
+        assertEquals("E8M2", spec.mapName)
+        assertEquals(
+            listOf("E6M1-E6M2", "E6M2-E6M3", "E6M3-E6M4"),
+            spec.joins.map { it.name })
+        assertEquals(
+            listOf("E6M1", "E6M2", "E6M3", "E6M4"),
+            spec.lineRanges.map { it.first })
+        // Automap opened pieces draw with their parent origin.
+        assertEquals("E6M2", spec.pieceOrigins[13301])
+        assertEquals("E6M2", spec.pieceOrigins[13302])
+        assertEquals("E6M3", spec.pieceOrigins[13372])
+        assertEquals("E6M3", spec.pieceOrigins[13373])
+        assertEquals(4, spec.bossRegions.size)
+        // Disagreement fails closed: wrong secret line,
+        // dropped pad side, extra exit, missing crossings,
+        // another lump's definition, non-JSON.
+        assertNull(MergedOperationHost.parseFacts(
+            opseam11(exits = """[
+             {"map":"E6M3","merged_line":8479,"kind":"secret"},
+             {"map":"E6M4","merged_line":12141,"kind":"normal"},
+             {"map":"E6M4","merged_line":12142,"kind":"normal"},
+             {"map":"E6M4","merged_line":12143,"kind":"normal"},
+             {"map":"E6M4","merged_line":12144,"kind":"normal"},
+             {"map":"E6M4","merged_line":12145,"kind":"normal"}]"""),
+            MergedOperationHost.op9))
+        assertNull(MergedOperationHost.parseFacts(
+            opseam11(crossings = "[]"), MergedOperationHost.op9))
+        assertNull(MergedOperationHost.parseFacts(
+            opseam11(), MergedOperationHost.op8))
+        assertNull(MergedOperationHost.parseFacts(
+            "not json".toByteArray(), MergedOperationHost.op9))
+        assertTrue(MergedOperationHost.parseFacts(
+            opseam11(), MergedOperationHost.op9) != null)
+    }
+
+    @Test
+    fun `E8M1 exit without SIGIL II in pack fails closed, no crash`() {
+        val atE5M6 = CampaignPosition(chapterIndex = 4, mapIndex = 5)
+        val exit8 = MergedOperationHost.exitAdvancePosition(
+            atE5M6, MergedOperationHost.op8.origins, secretExit = false)!!
+        val next = CampaignAdvance.advance(exit8, secretExit = false)
+            as AdvanceResult.NextMap
+        assertEquals("E6M1", next.position.mapLumpName())
+        assertTrue(next.chapterBoundary)
+        val emptyPack = WadFile(WadKind.PWAD, emptyList())
+        for (absent in listOf("E6M1", "E8M2", "E6M9")) {
+            val loaded = MapLoader.load(emptyPack, absent)
+            assertTrue(loaded is MapResult.Err)
+            assertEquals(
+                MapError.MapNotFound(absent),
+                (loaded as MapResult.Err).error)
+        }
     }
 }

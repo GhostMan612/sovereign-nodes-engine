@@ -173,10 +173,39 @@ def rock_faults(M, m, o, opened=(), split={}):
     return out
 
 
+def pictures(*paths):
+    """what every wall picture is once these files lie over each other, the last one on top: size and patches, by name"""
+    out, patches = {}, []
+    for path in paths:
+        with open(path, "rb") as f: d = f.read()
+        n, o = struct.unpack_from("<ii", d, 4); L = {}
+        for i in range(n):
+            p, z, nm = struct.unpack_from("<ii8s", d, o + 16 * i); L.setdefault(nm.rstrip(b"\0"), d[p:p + z])
+        name = lambda b: b.split(b"\0")[0].decode("latin1").upper()
+        if L.get(b"PNAMES"): patches = [name(q[0]) for q in struct.iter_unpack("8s", L[b"PNAMES"][4:4 + 8 * struct.unpack_from("<i", L[b"PNAMES"])[0]])]
+        for t in (L.get(b"TEXTURE2"), L.get(b"TEXTURE1")):
+            for at in struct.unpack_from("<%di" % struct.unpack_from("<i", t)[0], t, 4) if t else ():
+                out[name(t[at:at + 8])] = struct.unpack_from("<hh", t, at + 12) + tuple((x, y, patches[k]) for x, y, k, _, _ in struct.iter_unpack("<5h", t[at + 22:at + 22 + 10 * struct.unpack_from("<h", t, at + 20)[0]]))
+    return out
+
+
+def picture_faults(own, path, src, m):
+    """this map shows the later look under its own names, every map before it gets the earlier look back, nothing else changes"""
+    last, now = pictures(*src), pictures(*src, path); bad = []
+    before = {n: next((q[n] for q in (pictures(*src[:k]) for k in range(len(src) - 1, 0, -1)) if n in q and q[n] != last.get(n)), None) for n in own}
+    for n, new in own.items():
+        if new in last or now.get(new) != last.get(n): bad.append("%s is not the later %s" % (new, n))
+        if before[n] is None or now.get(n) != before[n]: bad.append("%s is not what it was" % n)
+        if any(n.encode() in tx(q)[2:] for q in m["sides"]): bad.append("a wall of this map still shows %s" % n)
+    return bad + ["%s changed" % n for n in now if n not in own and n not in own.values() and now[n] != last.get(n)]
+
+
 def check(path, src, samples=60000):
     out, lumps = load(path); info = json.loads(next(d for n, d in lumps.items() if n.startswith("OPSEAM"))); m = out[info["map"]]; S = {}
     for f in [src] if isinstance(src, str) else src: S.update(load(f)[0])      # a later WAD lies over the ones before it
-    res = {}; rnd = random.Random(7); V = m["verts"]
+    res = {}; rnd = random.Random(7); V = m["verts"]; own = info.get("own_pictures", {}); res["own_pictures"] = {"names": own, "faults": picture_faults(own, path, [src] if isinstance(src, str) else src, m) if own else []}
+    if own:                                                 # from here on the walls go by the sources' names
+        named = {v.encode().ljust(8, b"\0"): k.encode().ljust(8, b"\0") for k, v in own.items()}; m["sides"] = [(*q[:2], *(named.get(t, t) for t in q[2:5]), q[5]) for q in m["sides"]]
     rows = Rows(m)
     # 1 lookups: random points, plus points hugging both sides of every line
     pts = []
@@ -302,7 +331,7 @@ def check(path, src, samples=60000):
         for i, l in enumerate(o["lines"]):
             k = m["lines"][lb + i]
             pos = [moved.get(tuple(o["verts"][v]), tuple(o["verts"][v])) for v in l[:2]]; now = [back(M, *V[v]) for v in k[:2]]
-            tag = l[4] + base if l[4] else 0
+            tag = M.get("fixed_tags", {}).get(str(i), l[4] + base if l[4] else 0)      # a line the plan gives another number, one of its own map's
             if lb + i in opened_pieces or lb + i in cuts:
                 own = [lb + i] + opened_pieces.get(lb + i, []) + cuts.get(lb + i, [])
                 if not union_covers(M, pos, own):
@@ -318,8 +347,8 @@ def check(path, src, samples=60000):
             for sd in (5, 6):
                 if (l[sd] == 0xFFFF) != (k[sd] == 0xFFFF) or (l[sd] != 0xFFFF and (m["sides"][k[sd]][5] - sb != o["sides"][l[sd]][5] or tx(m["sides"][k[sd]])[i in ran:] != tx(o["sides"][l[sd]])[i in ran:])):
                     diff.append((M["map"], i, "side"))
-            if l[3] and l[4]:
-                was = sorted(q for q, s in enumerate(o["sectors"]) if s[6] == l[4]); is_ = sorted(q - sb for q, s in enumerate(m["sectors"]) if s[6] == k[4] and q not in gates)
+            if l[3] and l[4] or str(i) in M.get("fixed_tags", {}):
+                was = sorted(q for q, s in enumerate(o["sectors"]) if s[6] == tag - base); is_ = sorted(q - sb for q, s in enumerate(m["sectors"]) if s[6] == k[4] and q not in gates)
                 if was == is_ and was: spec_ok += 1
                 elif was == is_: nowhere.append((M["map"], i, l[3], l[4]))      # it had no target in its own map either
                 else: spec_bad.append((M["map"], i, l[3], l[4], was, is_))
@@ -405,7 +434,7 @@ def check(path, src, samples=60000):
     wrong = [i for i, g in gates.items() if m["sectors"][i][6] != g["tag"] or not any(m["sectors"][q][6] == g["tag"] for M in info["maps"] if M["map"] == g["map"] for q in range(*M["sectors"])) or m["sectors"][i][0] != m["sectors"][i][1]]
     res["tunnels"] = {"walls_cut": len(cuts), "gates": len(gates), "gates_wrong": wrong}
     res["zero_length_lines"] = zero_lines
-    res["ok"] = not zero_lines and not wrong and not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
+    res["ok"] = not zero_lines and not res["own_pictures"]["faults"] and not wrong and not shared and not outside and not stray and not aim and not res["numbers"]["boss_number_666"] and res["lookup"]["wrong_more_than_2_from_a_wall"] == 0 and not gaps and not odd and not spec_bad and miss == 0 and leak == 0 and not cutmaps and res["starts"]["all_in_first_map"] and res["starts"]["count_by_type"][1] == 1
     return res
 
 

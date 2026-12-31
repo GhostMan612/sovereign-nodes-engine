@@ -21,7 +21,10 @@ How the pieces fit:
     and every other edge is a wall.
   * a map whose start lies deep inside it is reached by a tunnel: a join room
     with `through` takes a stretch of one of the map's own corridors, and a
-    `gate` room beside it is a wall until the map's own switch opens it.
+    `gate` room beside it is a wall until the map's own switch opens it. With
+    `shut` it runs right through a wall that sinks or rises later on (a room
+    whose floor and ceiling meet): what is left of the wall stands on both
+    sides of the tunnel until the map's own switch moves it.
   * a part of a map that is only reached by teleporter (`islands`) can be moved
     on its own, things and all.
   * open ground that stretches far beyond a map, like a sea of lava, can be cut
@@ -36,9 +39,14 @@ How the pieces fit:
     its picture) for a player who stands on the map's side of it: a drawbridge
     over a chasm that the player has to pass along the bottom of later on.
   * a wall is named by its number, or, when a rock put it up, by where it is
-    (`at`).
-  * `umapinfo_keep` carries over what the source's UMAPINFO says about maps that
-    stay single, because only the last UMAPINFO in a pack counts.
+    (`at`, for the wall an exit opens too).
+  * `umapinfo_keep` carries over what the UMAPINFO of each source says about maps
+    that stay single, because only the last UMAPINFO in a pack counts.
+  * a later source can change a wall picture that maps of an earlier one use
+    too: SIGIL II makes three of Doom's pictures taller, and the doors of all
+    earlier maps then show them too high. `own_pictures` gives this map the
+    later look under a name of its own ({"BIGDOOR6": "S2DOOR6"}) and the old
+    name its earlier look back, in a texture list of the map's own WAD.
   * wall pictures run on from wall to wall and round corners. A `base` in a
     style or room is the height they all stand on; `faces` set one wall. With
     `line_up` in a join they also run on over doorways and steps, and start
@@ -495,9 +503,14 @@ class Room:
         if self.through:                                    # a stretch of the map's own corridor, or a wall across it
             k = op.index(self.through["map"]); own = op.sectors[op.sector_base[k] + self.through["sector"]]
             self.within = MapRoom(op, op.sector_base[k] + self.through["sector"])
-            if own[6] or own[5]:
+            if self.through.get("shut"):                    # the wall keeps its number, and moves with it on both sides of the tunnel
+                if own[0] != own[1] or not own[6] or self.gate:
+                    raise PlanError("%s: `shut` is for a room that is a wall now and that the map moves later on" % spec["id"])
+                self.within.riser = self.within.wall = g("riser"); self.within.moves = True
+            elif own[6] or own[5]:
                 raise PlanError("%s: the corridor it goes through moves or does something, so it can't be cut" % spec["id"])
-            spec = dict(spec, floor=own[0], ceiling=own[1], floor_flat=own[2], ceiling_flat=own[3], light=own[4])
+            else:
+                spec = dict(spec, floor=own[0], ceiling=own[1], floor_flat=own[2], ceiling_flat=own[3], light=own[4])
         elif self.gate:
             raise PlanError("%s: a gate needs `through`" % spec["id"])
         if "rect" in spec:
@@ -539,7 +552,7 @@ class Room:
 class MapRoom:
     """a room of a map, as the rooms of a join see it"""
     door = gate = through = head = riser = None
-    shuts = False
+    shuts = moves = False
 
     def __init__(self, op, sector):
         s = op.sectors[sector]
@@ -610,6 +623,8 @@ class Join:
         for o in [sp["to"]] + sp.get("opens", []):           # a wall that a rock put up has no number to write down beforehand: `at` says where it is
             if "at" in o:
                 o["line"] = self.wall_at(op.index(o["map"]), *map(tuple, o["at"]))
+        if "at" in sp["from"]:                               # an exit out in the open: the wall it opens stands somewhere else
+            sp["from"]["door"] = self.wall_at(self.ka, *map(tuple, sp["from"]["at"]))
         # the switch, the walls that open, and what each becomes
         sw = op.line_base[self.ka] + sp["from"]["line"]
         door = op.line_base[self.ka] + sp["from"].get("door", sp["from"]["line"])
@@ -736,7 +751,7 @@ class Join:
                 p, q, r, o, fr, fo = q, p, o, r, fo, fr     # the front of a door or a call line faces the room that uses it
             sp_, tag = (t["special"], self.trip_tag(t)) if t else ((f or {}).get("special", 0), self.tag(f["tag"]) if f and "tag" in f else 0)
             fl = TWOSIDED | (SOUNDBLOCK | NOMON if r.door or o.door else 0) | (IMPASS if (f or {}).get("rail") else 0)
-            fl |= HIDDEN if r.through and o.through or isinstance(o, MapRoom) else 0    # the automap shows the corridor as it was
+            fl |= HIDDEN if r.through and o.through or isinstance(o, MapRoom) and not o.moves else 0    # the automap shows the corridor as it was
             fl |= (UPPER_UNPEG if (f or {}).get("upper_from_ceiling") else 0) | (LOWER_UNPEG if (f or {}).get("lower_from_ceiling") else 0)
             a = op.side(r.sector, x=self.offset(p, q, r, o) + (fr or {}).get("x", 0), y=(fr or {}).get("y", 0), **self.steps(r, o, fr))
             b = op.side(o.sector, x=self.offset(q, p, o, r) + (fo or {}).get("x", 0), y=(fo or {}).get("y", 0), **self.steps(o, r, fo))
@@ -1065,7 +1080,8 @@ def check_apart(op, joins, margin=4.0):
     rows, n = {}, op.sector_base[-1] + len(op.maps[-1].sectors)
     hit = lambda r, x, y: (r.sector(x, y) if r.sector(x, y) is not None else n) < n
     for k, m in enumerate(op.maps):
-        rows[m.name] = Rows(op, [li for li, w in owner.items() if w == m.name])
+        dug = {j.name for j in joins if any(r.through and r.through["map"].upper() == m.name for r in j.rooms)}    # where a tunnel runs through its walls, the walls of the tunnel close it
+        rows[m.name] = Rows(op, [li for li, w in owner.items() if w == m.name or w in dug])
     for name, r in rows.items():
         for j in joins:
             for q in j.rooms:
@@ -1305,15 +1321,17 @@ def build(plan, wad):
     op.log["tree"] = {"walls_cut": t.cuts, "leaves_with_two_rooms": t.mixed}
     xs, ys = [v[0] for v in op.verts], [v[1] for v in op.verts]
     op.log["extent"] = [min(xs), min(ys), max(xs), max(ys)]
-    pk = lambda f, rows: b"".join(struct.pack(f, *r) for r in rows)
+    pk = lambda f, rows: b"".join(struct.pack(f, *r) for r in rows); own = {k.upper(): v.upper() for k, v in plan.get("own_pictures", {}).items()}; pic = lambda t: pad8(own.get(t, t))
     L = [("THINGS", pk("<hhHHH", op.things)), ("LINEDEFS", pk("<HHHHHHH", op.lines)),
-         ("SIDEDEFS", b"".join(struct.pack("<hh8s8s8sH", s[0], s[1], pad8(s[2]), pad8(s[3]), pad8(s[4]), s[5]) for s in op.sides)),
+         ("SIDEDEFS", b"".join(struct.pack("<hh8s8s8sH", s[0], s[1], pic(s[2]), pic(s[3]), pic(s[4]), s[5]) for s in op.sides)),
          ("VERTEXES", pk("<hh", op.verts)), ("SEGS", pk("<HHHHHH", t.segs)), ("SSECTORS", pk("<HH", t.ss)),
          ("NODES", pk("<hhhhhhhhhhhhHH", t.nodes)),
          ("SECTORS", b"".join(struct.pack("<hh8s8shHH", s[0], s[1], pad8(s[2]), pad8(s[3]), s[4], s[5], s[6]) for s in op.sectors)),
          ("REJECT", reject(op, joins)), ("BLOCKMAP", blockmap(op))]
     info = describe(op, joins, exits)
     lumps = [(plan["output_map"], b"")] + L
+    if own:
+        lumps += own_pictures(wad, own); info["own_pictures"] = own
     if plan.get("umapinfo"):                                # only the last UMAPINFO in a pack counts: carry on what the source says about maps that stay single
         lumps.append(("UMAPINFO", "\n".join(plan["umapinfo"] + map_info(wad, plan.get("umapinfo_keep", []))).encode("latin1") + b"\n"))
     lumps.append((plan.get("info_lump", "OPSEAMS"), json.dumps(info, indent=1).encode("ascii")))
@@ -1321,9 +1339,57 @@ def build(plan, wad):
     return lumps, op, joins, t
 
 
+def texture_lists(wad):
+    """what each source file says a wall picture is: size and patches by name; and its TEXTURE1 and PNAMES as they are"""
+    out = []
+    for i, (name, _, size) in enumerate(wad.dir):
+        if name not in ("TEXTURE1", "TEXTURE2", "PNAMES") or not size: continue
+        if not out or out[-1]["file"] is not wad.of[i]: out.append({"file": wad.of[i]})
+        out[-1][name] = wad.raw(i)
+    patches = []
+    for f in out:                                           # a file without PNAMES means the ones before it
+        if "PNAMES" in f: patches = [nm(f["PNAMES"][4 + 8 * k:12 + 8 * k]) for k in range(struct.unpack_from("<i", f["PNAMES"])[0])]
+        f["patches"], f["is"] = patches, {}
+        for d in (f[t] for t in ("TEXTURE1", "TEXTURE2") if t in f):
+            for k in range(struct.unpack_from("<i", d)[0]):
+                q, = struct.unpack_from("<i", d, 4 + 4 * k); n, = struct.unpack_from("<h", d, q + 20)
+                f["is"].setdefault(nm(d[q:q + 8]), (*struct.unpack_from("<hh", d, q + 12), tuple((x, y, patches[z]) for x, y, z in (struct.unpack_from("<hhh", d, q + 22 + 10 * j) for j in range(n)))))
+    return out
+
+
+def own_pictures(wad, own):
+    """TEXTURE1 and PNAMES of the map's own WAD: the last source's, with the later look of these pictures under a new
+    name and their earlier look back under the old one"""
+    lists = [f for f in texture_lists(wad) if f["is"]]; last = next((f for f in reversed(lists) if "TEXTURE1" in f), None); looks = {}
+    for old, new in own.items():
+        now = last and last["is"].get(old); was = next((f["is"][old] for f in reversed(lists) if now and f["is"].get(old, now) != now), None)
+        if not was: raise PlanError("own_pictures: no two sources differ on %s" % old)
+        if any(new in f["is"] for f in lists) or len(new) > 8 or new in looks: raise PlanError("own_pictures: %s is no free name for a picture" % new)
+        looks[old], looks[new] = was, now
+    patches = list(last["patches"]); entries = []
+    for name, (w, h, parts) in {**{n: v for n, v in last["is"].items()}, **looks}.items():
+        for _, _, z in parts:
+            if z not in patches: patches.append(z)
+        entries.append(pad8(name) + struct.pack("<ihhih", 0, w, h, 0, len(parts)) + b"".join(struct.pack("<hhhhh", x, y, patches.index(z), 1, 0) for x, y, z in parts))
+    at = 4 + 4 * len(entries); where = []
+    for e in entries: where.append(at); at += len(e)
+    return [("PNAMES", struct.pack("<i", len(patches)) + b"".join(map(pad8, patches))), ("TEXTURE1", struct.pack("<%di" % (len(where) + 1), len(where), *where) + b"".join(entries))]
+
+
 def map_info(wad, names):
-    """the blocks of the source's own UMAPINFO that describe these maps, word for word"""
-    text = next((wad.raw(i).decode("latin1") for i in range(len(wad.dir) - 1, -1, -1) if wad.dir[i][0] == "UMAPINFO"), ""); found = {}
+    """the blocks of the sources' own UMAPINFO that describe these maps, word for word; the last source that names a map counts"""
+    found = {}
+    for i, (name, _, _) in enumerate(wad.dir):
+        if name == "UMAPINFO": found.update(info_blocks(wad.raw(i).decode("latin1")))
+    for n in names:
+        if n.upper() not in found:
+            raise PlanError("the UMAPINFO of the source says nothing about %s" % n)
+    return [found[n.upper()] for n in names]
+
+
+def info_blocks(text):
+    """the `map` blocks of one UMAPINFO by name"""
+    found = {}
     token = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|[{}]|[^\s{}"/]+|/', re.S); start = name = None; depth = 0
     for t in token.finditer(text):
         w = t.group()
@@ -1334,10 +1400,7 @@ def map_info(wad, names):
         elif w == "}":
             depth -= 1
             if depth == 0 and name: found[name] = text[start:t.end()].replace("\r", ""); start = name = None
-    for n in names:
-        if n.upper() not in found:
-            raise PlanError("the UMAPINFO of the source says nothing about %s" % n)
-    return [found[n.upper()] for n in names]
+    return found
 
 
 def list_exits(op):
@@ -1362,6 +1425,9 @@ def describe(op, joins, exits):
         maps.append({"map": m.name, "turn": 90 * op.turn[k], "raise": op.plan["maps"][k].get("raise", 0), "offset": list(op.off[k]), "box": list(op.box[k]), "tag_base": op.plan["maps"][k]["tag_base"], **({"tag_width": op.plan["maps"][k]["tag_width"]} if "tag_width" in op.plan["maps"][k] else {}),
                      "lines": [op.line_base[k], op.line_base[k] + len(m.lines)], "sectors": [op.sector_base[k], op.sector_base[k] + len(m.sectors)], "start": m.start,
                      "fixed_lines": [f["line"] for f in op.plan["maps"][k].get("fixes", [])], "moved_corners": (op.plan["maps"][k].get("scenery") or {}).get("move", [])})
+        given = {str(f["line"]): f["tag"] + op.plan["maps"][k]["tag_base"] for f in op.plan["maps"][k].get("fixes", []) if "tag" in f}
+        if given:                                           # lines the plan gives another number of their own map
+            maps[-1]["fixed_tags"] = given
         if getattr(m, "unplaced", None):
             maps[-1]["unplaced_things"] = m.unplaced
         if m.islands:                                       # rooms that went somewhere else than their map

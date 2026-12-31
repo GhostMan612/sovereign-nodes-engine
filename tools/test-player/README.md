@@ -141,6 +141,10 @@ The player also runs off ledges when nothing else is left to try (`leap` in `wal
 
 When it is out of ideas it says `starts afresh`: it forgets what did not work, swaps the order of teleporters and jumps, and tries everything again, three times at most.
 
+If that doesn't help either, `walk` plays the map a second time from the start (`once more from the start` in `walk.txt`) and leaves every line that lies on the edge of a drop for last. E6M9 needs that: its pit can only be left once a switch above it has been pressed.
+
+An eye at the back of a crack can be hit from a few spots only. Before anything is tried a second time, the player looks for those with 720 directions from every place it can reach. E6M3 and E6M4 need that.
+
 Known ones in DOOM.WAD: E1M9, where it doesn't find the last switch, and E1M8, which has no exit line because it ends when its bosses die and the player gets hurt in the room behind them. It finishes E4M8 once the stairs there are measured from the step before them.
 
 ## Do not

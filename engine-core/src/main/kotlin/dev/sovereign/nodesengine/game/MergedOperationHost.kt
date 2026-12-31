@@ -11,13 +11,14 @@ import dev.sovereign.nodesengine.wad.MapData
  * E1M6+E1M7, E9M3 = E2M1..E2M4, E9M4 = E2M5+E2M6+E2M7, E9M5 =
  * E3M1+E3M2, E9M6 = E3M3..E3M7, E9M7 = E4M1..E4M6,
  * E9M8 = E4M7+E4M8, E9M9 = E5M1..E5M5,
- * E8M1 = E5M6+E5M7+E5M8; E1M8/E2M8/E3M8 boss and
- * E2M9/E3M9/E4M9/E5M9 secret stay singletons. E4M8 is the one
+ * E8M1 = E5M6+E5M7+E5M8, E8M2 = E6M1+E6M2+E6M3+E6M4;
+ * E1M8/E2M8/E3M8 boss and E2M9/E3M9/E4M9/E5M9/E6M9
+ * secret stay singletons. E4M8 is the one
  * boss finale co-resident in a merged lump).
  * Placements/sector ranges are the handoff coordinates for
  * those lumps; no map payload here.
  *
- * Each lump carries its own facts lump (OPSEAM2..OPSEAM10, same
+ * Each lump carries its own facts lump (OPSEAM2..OPSEAM11, same
  * format 2 as OPSEAMS) because a pack keeps only the last lump
  * of a name. The host activates merged routing only for a lump
  * whose facts parse and agree with the definition below -- a
@@ -31,18 +32,23 @@ import dev.sovereign.nodesengine.wad.MapData
  * via E2M5, E2M7 -> E2M8, E3M2 -> E9M6 via E3M3,
  * E3M7 -> E3M8, E4M6 -> E9M8 via E4M7, E4M8 -> E9M9
  * via E5M1 across the chapter boundary, E5M5 -> E8M1
- * via E5M6, E5M8 -> E6M1 across the chapter boundary), or an internal secret exit
+ * via E5M6, E5M8 -> E8M2 via E6M1 across the chapter
+ * boundary, E6M4 -> E6M5), or an internal secret exit
  * (E9M4: E2M5 ->
  * E2M9, return landing at E2M6's start inside the lump with
  * the snapshot restored, Op1 pattern; E9M6: E3M6 -> E3M9,
  * return landing at E3M7's start likewise; E9M7: E4M2 ->
  * E4M9, return landing at E4M3's start likewise;
- * E8M1: E5M6 -> E5M9, return landing at E5M7's start).
+ * E8M1: E5M6 -> E5M9, return landing at E5M7's start;
+ * E8M2: E6M3 -> E6M9, return landing at E6M4's start --
+ * the return origin is also the normal-exit origin).
  * E9M5's live exit is the four sides of one walk-over pad;
  * E9M8's is all eight sides of E4M8's exit pad;
  * E9M9's is all six sides of E5M5's exit pad;
  * E8M1's is all 27 sides of E5M8's exit pad, and its
  * secret exit all 12 sides of E5M6's secret pad.
+ * E8M2's live exit is all five sides of E6M4's exit pad;
+ * its secret exit is E6M3's single secret line.
  *
  * Boss-death advance (Op15 host prep, generic): a lump whose
  * final origin has no exit line at all (MAP30) declares
@@ -395,8 +401,40 @@ object MergedOperationHost {
         totalLines = 12768,
     )
 
+    val op9 = Definition(
+        mapName = "E8M2",
+        infoLump = "OPSEAM11",
+        origins = listOf("E6M1", "E6M2", "E6M3", "E6M4"),
+        sectorRanges = listOf(
+            "E6M1" to 0..401,
+            "E6M2" to 402..625,
+            "E6M3" to 626..845,
+            "E6M4" to 846..1328,
+        ),
+        starts = listOf(
+            Triple(-24, 8, 225), // E6M1
+            Triple(-1856, -704, 270), // E6M2
+            Triple(1776, -3016, 0), // E6M3
+            Triple(5208, -3168, 0), // E6M4
+        ),
+        entryChapterIndex = 5,
+        entryMapIndex = 0,
+        normalExitOrigin = "E6M4",
+        // All five sides of E6M4's walk-over exit pad.
+        normalExitLines = listOf(12141, 12142, 12143, 12144, 12145),
+        secretExitOrigin = "E6M3",
+        secretExitLine = 8478,
+        secretExitLines = listOf(8478),
+        secretMap = "E6M9",
+        secretLanding = Triple(96, -216, 90),
+        returnOrigin = "E6M4",
+        returnFromLine = 1719,
+        returnLanding = Triple(5208, -3168, 0),
+        totalLines = 13374,
+    )
+
     val definitions: List<Definition> =
-        listOf(op2a, op2b, op3a, op3b, op4, op5, op6, op7, op8)
+        listOf(op2a, op2b, op3a, op3b, op4, op5, op6, op7, op8, op9)
 
     fun definitionForMap(mapName: String): Definition? =
         definitions.firstOrNull {

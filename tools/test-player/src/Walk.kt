@@ -4,22 +4,27 @@ import dev.sovereign.nodesengine.sim.Simulator
 import java.io.File
 import kotlin.math.hypot
 
-/** Plays the map from its start to its exit. True when the exit was reached, through every map of a joined map. */
-fun walk(ask: Ask): Boolean {
+/** Plays the map from its start to its exit. True when the exit was reached, through every map of a joined map.
+ *  Some places can't be left again, and a player who drops into one too early is stuck there for good: after such an
+ *  end it plays the map once more from the start and leaves every drop for last. */
+fun walk(ask: Ask): Boolean = walk(ask, false) || walk(ask, true)
+
+private fun walk(ask: Ask, wary: Boolean): Boolean {
     val w = Common.wad(ask.wads); val raw = Common.map(w, ask.map); val facts = Facts.of(w, ask.map)
     val monsters = ask.has("monsters"); val classic = ask.has("classic"); val keepKeys = ask.has("keepkeys")
     val map = if (monsters) raw else Common.noMonsters(raw, facts)
     val sim = Common.sim(map, classic, facts = facts)
     val kind = listOfNotNull("walk", "monsters".takeIf { monsters }, "classic".takeIf { classic }, "keepkeys".takeIf { keepKeys }).joinToString("-")
     val logFile = File(ask.out, "$kind.txt")
-    val ok = logFile.printWriter().use { log ->
+    val ok = java.io.FileWriter(logFile, wary).let { java.io.PrintWriter(it) }.use { log ->
         fun both(s: String) { log.println(s); println(s) }
+        if (wary) both("once more from the start, with drops that can't be climbed back left for last")
         // the lines that open the way into the next map come first; secret exits are left alone
         val onward = facts?.joins.orEmpty().flatMap { it.exitLines }.toSet()
         val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }.toSet()
         // the line on the far side of a join only holds the door open for the way back; it is not a way forward
         val wayBack = facts?.joins.orEmpty().map { it.entryLine }.toSet()
-        val bot = Bot(sim, map, secretExits + wayBack, onward, log::println, ask.has("verbose"), facts)
+        val bot = Bot(sim, map, secretExits + wayBack, onward, log::println, ask.has("verbose"), facts, wary = wary)
 
         var current = ""; val entered = LinkedHashMap<String, Int>(); val early = ArrayList<String>(); var event = 0; var cleared = 0
         fun mapAt(x: Int, y: Int) = facts?.mapOf(sim.sectorIndexAt(x, y))?.name
