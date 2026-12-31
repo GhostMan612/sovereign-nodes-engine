@@ -211,3 +211,7 @@ No GPL Doom/Boom/MBF source was consulted for Operation 7.
 | Operation 8: a line across which floor and ceiling go on level does not stop a shot that leans up or down | Doom Wiki "Linedef" for what two-sided lines are; the rest is an own rule from map data: the gun lines of SIGIL's eyes have the same room on both sides, so there is no edge to hit, and in E5M9 a leaning shot shut the eye without opening the way. No code listings used |
 
 Apart from the extract named above, which was not used, no GPL Doom/Boom/MBF source was consulted for Operation 8.
+
+| Operation 9: scenery (torches, lamps, pillars, hanging bodies, evil eyes) neither draws a player's shot up or down nor stops it. Of what is not a monster only the barrel, Commander Keen and the last boss's head do | Doom Wiki "Thing types", the tables for the first two games: the class `*` "Shootable. Player can attack and destroy monster or object" stands with 2035, 72 and 88, and only `O` "Obstacle. Players and monsters must walk around" with the rest. Black-box: in E6M1 a torch behind a rock drew every shot at the last eye up into the rock, and the level could not be finished. The page shows tables only, no code |
+
+No GPL Doom/Boom/MBF source was consulted for Operation 9.

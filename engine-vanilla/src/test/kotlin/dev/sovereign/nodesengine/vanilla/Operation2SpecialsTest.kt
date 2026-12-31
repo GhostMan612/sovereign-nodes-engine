@@ -488,4 +488,27 @@ class Operation2SpecialsTest {
         assertEquals(40, s.floor(8), "the first line raises its floor")
         assertEquals(124, s.ceil(6), "the second line opens its door")
     }
+
+    @Test
+    fun `scenery neither draws a shot nor stops it, a barrel does both`() {
+        // E6M1: a torch behind the rock pulled every shot at the last eye up into the rock, and the level could not be finished.
+        for ((type, name) in listOf(46 to "torch", 41 to "evil eye", 48 to "tall pillar")) {
+            val s = sim(row(listOf(Room(), Room(ceil = 44), Room(line = 46, lineTag = 6), Room(floor = 40, ceil = 200), Room(), Room(),
+                Room(tag = 6, ceil = 0), Room()), listOf(Thing(448, 0, 180, type, 7))))
+            s.shoot(); s.wait(120)
+            assertEquals(124, s.ceil(6), "$name behind the eye: the shot stays level and opens the door")
+        }
+        for ((type, name) in listOf(46 to "torch", 48 to "tall pillar", 2012 to "medikit")) {
+            val s = sim(row(listOf(Room(), Room(), Room(), Room()), listOf(Thing(192, 0, 180, type, 7), Thing(448, 0, 180, 3004, 7))))
+            val lamp = s.things.first { it.type == type }; val target = s.things.first { it.type == 3004 }
+            repeat(12) { if (target.alive) s.shoot() }
+            assertTrue(!target.alive, "the shot goes past the $name")
+            assertTrue(lamp.alive, "the $name is still there")
+        }
+        val s = sim(row(listOf(Room(), Room(), Room(), Room()), listOf(Thing(192, 0, 180, 2035, 7), Thing(448, 0, 180, 3004, 7))))
+        val barrel = s.things.first { it.type == 2035 }; val target = s.things.first { it.type == 3004 }; val full = target.health; val whole = barrel.health
+        s.shoot()
+        assertTrue(barrel.health < whole, "a barrel takes the shot")
+        assertEquals(full, target.health)
+    }
 }

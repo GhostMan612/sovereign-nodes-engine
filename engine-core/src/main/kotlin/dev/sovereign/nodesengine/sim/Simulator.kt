@@ -5898,6 +5898,14 @@ class Simulator(
         }
     }
 
+    /** What a shot is drawn to and stops at: monsters and all else that can
+     *  be killed, and barrels. Torches, lamps, pillars, hanging bodies and
+     *  evil eyes are not "shootable" (documented thing flag): shots go by. */
+    private fun takesShots(thing: ThingState): Boolean {
+        val def = thing.definition ?: return thing.type in Markers.SHOOTABLE_SCENERY
+        return def.killable && def.pickupKind == PickupKind.NONE
+    }
+
     /** Documented vertical autoaim slope (16.16 raw, clamped to
      *  +-100/160): nearest shootable thing within 1024 units along
      *  facing whose height span intersects the slope band; slope
@@ -5916,8 +5924,7 @@ class Simulator(
         var bestSlope = 0
         for (thing in things) {
             if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
-            if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
-            if (thing.definition?.killable == false) continue
+            if (!takesShots(thing)) continue
             val relX = (thing.xRaw - xRaw).toLong()
             val relY = (thing.yRaw - yRaw).toLong()
             val along = (relX * cos + relY * sin) shr 16
@@ -5950,8 +5957,7 @@ class Simulator(
             var bestAlong = Long.MAX_VALUE
             for (thing in things) {
                 if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
-                if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
-                if (thing.definition?.killable == false) continue
+                if (!takesShots(thing)) continue
                 val relX = (thing.xRaw - xRaw).toLong()
                 val relY = (thing.yRaw - yRaw).toLong()
                 val along = (relX * cos + relY * sin) shr 16
@@ -6013,7 +6019,7 @@ class Simulator(
         var diagLatExcess = Long.MAX_VALUE
         for (thing in things.toList()) {
             if (!thing.alive || thing.phase == ThingPhase.PROJECTILE) continue
-            if (thing.definition?.pickupKind?.let { it != PickupKind.NONE } == true) continue
+            if (!takesShots(thing) && thing.definition?.pickupKind != PickupKind.NONE) continue
             val relX = (thing.xRaw - xRaw).toLong(); val relY = (thing.yRaw - yRaw).toLong()
             val along = (relX * cos + relY * sin) shr 16 // raw distance along ray
             if (along <= 0) continue
@@ -7696,6 +7702,10 @@ class Simulator(
             seq("BLODGR1", "BLODGR2", "BLODGR3", "BLODGR4")
             seq("BLODRIP1", "BLODRIP2", "BLODRIP3", "BLODRIP4")
         }
+
+        /** Scenery that shots do hit: the barrel, and the two figures of the
+         *  second game that a level can wait for. */
+        val SHOOTABLE_SCENERY = setOf(2035, 72, 88)
 
         /** Documented radii for solid decorations (subset). */
         val DECORATION_RADII = mapOf(
