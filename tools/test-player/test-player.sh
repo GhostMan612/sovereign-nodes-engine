@@ -136,7 +136,9 @@ check() {     # walk, back, switches, saves and shots: MAP, then WADs and option
     *.wad|*.WAD) [ -f "$a" ] || stop "no such WAD: $a"; args+=(--wad "$a");;
     *) args+=("$a");;
   esac; done
+  map=$(printf %s "$map" | tr '[:lower:]' '[:upper:]')  # Main.kt uppercases; guard the path Java will write
   build; guard_child "$OUT/$map"; guard_child "$OUT/$map/shots"; guard_child "$OUT/$map/frames"; guard_child "$OUT/$map/play.txt"
+  for a in "$OUT/$map"/* "$OUT/$map"/frames/* "$OUT/$map"/shots/*; do guard_child "$a"; done  # planted child symlinks (start.png etc.)
   "$JAVA" -Xmx3g -cp "$CLASSES:$STDLIB" testplayer.MainKt "$command" "$map" --out "$OUT" "${args[@]}" 2> >(grep -v '^Picked up ' >&2)
 }
 

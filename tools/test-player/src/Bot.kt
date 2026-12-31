@@ -579,7 +579,8 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
                     if (!hit) log("    press line ${g.id} special ${live[g.id]} did not activate (attempt $attempt) at ${sim.xUnits.toInt()},${sim.yUnits.toInt()}") }
                 val far = if (def(live[g.id])?.kind == SpecialKind.LIFT && l.tag != 0) noLift.filter { map.sectors[it].tag == l.tag } else emptyList()
                 if (far.isNotEmpty()) { for (r in far) called[r] = cmds.size; return }   // it waits three seconds: go now
-                progress.forEach { tried.remove(it) } /* the way on may be open now */ } else {
+                if (hit) progress.forEach { tried.remove(it) } /* the way on may be open now */
+                else { tried[g.id] = ((tried[g.id] ?: 1) - 1).coerceAtLeast(0); fired.remove(g.id) } /* R86 M3: a press that never landed is not tried, no +3000 penalty */ } else {
                 // aimed for a lift that is up: from below, the shot ends at the first step
                 if (verbose) log("    aims from ${sim.xUnits},${sim.yUnits}, meant ${g.x},${g.y}")
                 val on = sim.playerSector; var n = 0; while (on in lifts && fl(on) < map.sectors[on].floorHeight && n++ < 300) tick(TicCmd())

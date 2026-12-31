@@ -169,7 +169,7 @@ fun play(ask: Ask): Boolean {
             val target = sim.things.filter {
                 it.isMonster && it.alive && dist(it) < 800 && kotlin.math.abs(dz(it)) <= 56 && los(it) &&
                     originOf(it.xRaw, it.yRaw).let { o -> o == null || o == current || current.isEmpty() }
-            }.minByOrNull { dist(it) } ?: break
+            }.minByOrNull { if (it.id in Rules.bosses(sim, facts).map { b -> b.id }.toSet()) dist(it) - 10000 else dist(it) } ?: break  // boss outranks adds inside engage too (R86 M2)
             if (target.id != guardId || target.health < guardHp) {
                 if (target.id == guardId && target.health < guardHp) damaged = true
                 guardId = target.id; guardHp = target.health; guardSince = cap
@@ -232,7 +232,8 @@ fun play(ask: Ask): Boolean {
         }
         val bossIds = Rules.bosses(sim, facts).map { it.id }.toSet()
         if (!sim.levelComplete && (playTics >= engageCooldownUntil ||
-            sim.things.any { it.id in bossIds && dist(it) < 900 && kotlin.math.abs(dz(it)) <= 56 && los(it) } ||
+             (playTics >= noDamageBypassBlockUntil && sim.things.any { it.id in bossIds && it.alive && dist(it) < 800 && kotlin.math.abs(dz(it)) <= 56 && los(it) &&
+                originOf(it.xRaw, it.yRaw).let { o -> o == null || o == current || current.isEmpty() } }) ||
             (playTics >= noDamageBypassBlockUntil && sim.things.any { it.isMonster && it.alive && dist(it) < 320 && kotlin.math.abs(dz(it)) <= 56 && los(it) }))) {
             val threat = sim.things.filter {
                 it.isMonster && it.alive && kotlin.math.abs(dz(it)) <= 56 &&
