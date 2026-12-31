@@ -53,6 +53,7 @@ fun play(ask: Ask): Boolean {
     fun dist(t: Simulator.ThingState) =
         hypot((t.xRaw - sim.xRaw) / 65536.0, (t.yRaw - sim.yRaw) / 65536.0)
     fun originOf(xRaw: Int, yRaw: Int) = facts?.mapOf(sim.sectorIndexAt(xRaw, yRaw))?.name
+    fun dz(t: Simulator.ThingState) = (t.zRaw - sim.zRaw) shr 16
     fun los(t: Simulator.ThingState) = sim.lineOfSight(
         sim.xRaw, sim.yRaw, sim.zRaw + (41 shl 16),
         t.xRaw, t.yRaw, t.zRaw + (32 shl 16))
@@ -162,12 +163,13 @@ fun play(ask: Ask): Boolean {
         var cacoCorpse: Simulator.ThingState? = null
         var guardId = -1; var guardHp = Int.MAX_VALUE; var guardSince = 0
         while (cap++ < 2000 && !sim.levelComplete) {
+            // |dz|>56 targets are not engageable with horizontal fire: skip them
+            // when choosing, so a ledge monster neither monopolises the engage
+            // nor blocks a reachable one behind it (R84 dz-break pairs).
             val target = sim.things.filter {
-                it.isMonster && it.alive && dist(it) < 800 && los(it) &&
+                it.isMonster && it.alive && dist(it) < 800 && kotlin.math.abs(dz(it)) <= 56 && los(it) &&
                     originOf(it.xRaw, it.yRaw).let { o -> o == null || o == current || current.isEmpty() }
             }.minByOrNull { dist(it) } ?: break
-            val dz = (target.zRaw - sim.zRaw) shr 16
-            if (kotlin.math.abs(dz) > 56) { say("ENGAGE-BREAK dz=$dz target id=${target.id} dist=${dist(target).toInt()} playTic=$playTics"); break }
             if (target.id != guardId || target.health < guardHp) {
                 if (target.id == guardId && target.health < guardHp) damaged = true
                 guardId = target.id; guardHp = target.health; guardSince = cap
@@ -194,7 +196,7 @@ fun play(ask: Ask): Boolean {
     val onward = facts?.joins.orEmpty().flatMap { it.exitLines }.toSet()
     val secretExits = map.linedefs.indices.filter { map.linedefs[it].special in setOf(51, 124) }.toSet()
     val wayBack = facts?.joins.orEmpty().map { it.entryLine }.toSet()
-    val bot = Bot(sim, map, secretExits + wayBack, onward, { s -> log.write(s + "\n") }, false, facts)
+    val bot = Bot(sim, map, secretExits + wayBack, onward, { s -> log.write(s + "\n") }, false, facts, realCombat = true)
     say("START map=$mapName umapSky=${umap?.skyTexture} totalMonsters=${sim.totalMonsters} " +
         "cacos=${sim.things.count { it.type == 3005 }} pos=${sim.xUnits.toInt()},${sim.yUnits.toInt()}")
     capture("start", "spawn")
@@ -228,14 +230,16 @@ fun play(ask: Ask): Boolean {
             lastSkyTic = playTics; skyShots++
             capture("sky-$skyShots-${current.lowercase()}", "sky candidate")
         }
+        val bossIds = Rules.bosses(sim, facts).map { it.id }.toSet()
         if (!sim.levelComplete && (playTics >= engageCooldownUntil ||
-            (playTics >= noDamageBypassBlockUntil && sim.things.any { it.isMonster && it.alive && dist(it) < 320 && los(it) }))) {
+            sim.things.any { it.id in bossIds && dist(it) < 900 && kotlin.math.abs(dz(it)) <= 56 && los(it) } ||
+            (playTics >= noDamageBypassBlockUntil && sim.things.any { it.isMonster && it.alive && dist(it) < 320 && kotlin.math.abs(dz(it)) <= 56 && los(it) }))) {
             val threat = sim.things.filter {
-                it.isMonster && it.alive &&
+                it.isMonster && it.alive && kotlin.math.abs(dz(it)) <= 56 &&
                     (dist(it) < 900 && los(it) &&
-                        (it.phase == Simulator.ThingPhase.CHASE || it.phase == Simulator.ThingPhase.PAIN || dist(it) < 384 || it.type == 16)) &&
+                        (it.phase == Simulator.ThingPhase.CHASE || it.phase == Simulator.ThingPhase.PAIN || dist(it) < 384 || it.id in bossIds)) &&
                     originOf(it.xRaw, it.yRaw).let { o -> o == null || o == current || current.isEmpty() }
-            }.minByOrNull { dist(it) }
+            }.minByOrNull { if (it.id in bossIds) dist(it) - 10000 else dist(it) }
             if (threat != null) {
                 val damaged = engage(threat); engageCooldownUntil = playTics + 700
                 // a no-damage engage must not be immediately re-entered via the <320 clause

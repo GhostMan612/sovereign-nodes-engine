@@ -63,7 +63,8 @@ guard_child() {  # $1 = path under OUT that is about to be written through
   [ -e "$1" ] || [ -L "$1" ] || return 0
   local real; real=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || stop "$1 can't be resolved"
   case "$real/" in "$OUT/"*) ;; *) stop "$1 points outside TEST_PLAYER_OUT; refusing to write through it";; esac
-  if [ -d "$1" ]; then real=$(cd "$1" && pwd -P); case "$real/" in "$OUT/"*) ;; *) stop "$1 points outside TEST_PLAYER_OUT; refusing";; esac; fi
+  if [ -d "$1" ]; then real=$(cd "$1" && pwd -P); case "$real/" in "$OUT/"*) ;; *) stop "$1 points outside TEST_PLAYER_OUT; refusing";; esac
+  elif [ -L "$1" ]; then real=$(readlink -f "$1") || stop "$1 can't be resolved"; case "$real" in "$OUT/"*) ;; *) stop "$1 points outside TEST_PLAYER_OUT; refusing";; esac; fi
 }
 need_java() {
   JAVA=${SNE_JAVA:-}
@@ -135,7 +136,7 @@ check() {     # walk, back, switches, saves and shots: MAP, then WADs and option
     *.wad|*.WAD) [ -f "$a" ] || stop "no such WAD: $a"; args+=(--wad "$a");;
     *) args+=("$a");;
   esac; done
-  build; guard_child "$OUT/$map"; guard_child "$OUT/$map/shots"
+  build; guard_child "$OUT/$map"; guard_child "$OUT/$map/shots"; guard_child "$OUT/$map/frames"; guard_child "$OUT/$map/play.txt"
   "$JAVA" -Xmx3g -cp "$CLASSES:$STDLIB" testplayer.MainKt "$command" "$map" --out "$OUT" "${args[@]}" 2> >(grep -v '^Picked up ' >&2)
 }
 

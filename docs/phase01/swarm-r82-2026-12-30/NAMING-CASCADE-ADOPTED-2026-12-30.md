@@ -34,6 +34,9 @@ run, sequentially, OPSEAM unchanged:
 | Op19 | **E7M8** | OPSEAM26 | PL14,PL15 (+PL31/PL32 nested singletons) |
 | Op20a | **E7M9** | OPSEAM27 | PL16..PL20 |
 | Op20b | **MAP33** | OPSEAM28 | PL21,PL22 |
+| Op21 | **MAP34** | OPSEAM29 | PL23..PL28 (+PL29/PL30 singletons) |
+| Op22a | **MAP35** | OPSEAM30 | TN01..TN03 (TN04 Wormhole singleton) |
+| Op22b | **MAP36** | OPSEAM31 | TN05,TN06 |
 
 Superseded assumed names, never to use: E8M10 (=E7M1),
 E8M11 (=E7M2), E8M12 (=E7M3), E8M13 (=E7M4), E8M14
@@ -49,7 +52,9 @@ the Op12 split is missed).
 E7M9 (Op20a, OPSEAM27) is the last E7 name. **Every merged
 lump after it is MAP33, MAP34, MAP35, … sequentially in
 bake order, OPSEAM continuing decoupled** (MAP33=OPSEAM28,
-MAP34=OPSEAM29, … nominally Op21 MAP34/MAP35, then TNT,
+MAP34=OPSEAM29, … Op21 measured R85 as MAP34 +
+PL29/PL30 singletons, Op22 as MAP35 + TN04 singleton +
+MAP36, then TNT,
 Legacy, Master Trials ending ~MAP53–MAP63). Splits consume
 one extra MAPnn+OPSEAM pair; secret/branch singletons keep
 origin spelling (PL31, TN31, LR15, …) and consume neither.

@@ -7,7 +7,7 @@ import kotlin.math.*
 
 /** Plays a map on its own through the real simulator: plans on an 8-unit
  *  grid with the player's own size and step rules, then drives with ticcmds. */
-class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progress: Set<Int>, val log: (String) -> Unit, val verbose: Boolean = false, val facts: Facts? = null) {
+class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progress: Set<Int>, val log: (String) -> Unit, val verbose: Boolean = false, val facts: Facts? = null, val realCombat: Boolean = false) {
     companion object { const val G = 8; const val R = 16; val DIRS = arrayOf(intArrayOf(8, 0), intArrayOf(0, 8), intArrayOf(-8, 0), intArrayOf(0, -8))
         val WAYS = DIRS + arrayOf(8 to 8, -8 to 8, 8 to -8, -8 to -8, 16 to 8, 16 to -8, -16 to 8, -16 to -8, 8 to 16, 8 to -16, -8 to 16, -8 to -16).map { intArrayOf(it.first, it.second) } }
     class Cell(val x: Int, val y: Int, val sec: Int, val lines: IntArray, val wall: Boolean)
@@ -189,7 +189,7 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     /** Joined maps: the furthest map entered so far. What is left to do there goes before anything in an older one. */
     private var furthest = -1
     private fun older(x: Int, y: Int): Boolean { val c = cell(x, y) ?: return false; val m = facts?.mapOf(c.sec) ?: return false; return facts.maps.indexOf(m) < furthest }
-    fun tick(c: TicCmd) { cmds.add(c.clamped()); sim.powerupTics["invulnerability"] = 99999; sim.powerupTics["radsuit"] = 99999; sim.ammo[AmmoType.BULLETS] = 200; sim.tick(c); Rules.fight(sim, facts)
+    fun tick(c: TicCmd) { cmds.add(c.clamped()); sim.powerupTics["invulnerability"] = 99999; sim.powerupTics["radsuit"] = 99999; sim.ammo[AmmoType.BULLETS] = 200; sim.tick(c); if (!realCombat) Rules.fight(sim, facts)   // play: bosses fall to real FIRE only, no damageThing
         facts?.let { f -> furthest = max(furthest, f.maps.indexOf(f.mapOf(sim.playerSector))) }
         for (s in crushers) { val z = sim.sectors[s].ceilRaw; if (crusherAt.put(s, z).let { it != null && it != z }) crusherRan[s] = cmds.size }
         onTic() }
@@ -555,14 +555,28 @@ class Bot(val sim: Simulator, val map: MapData, val avoid: Set<Int>, val progres
     private val sidetracked = HashMap<Int, Int>()
     fun doGoal(g: Goal) {
         if (g.kind == "leap") { leap(g); return }
-        if (g.kind == "boss") { tried[g.mark] = (tried[g.mark] ?: 0) + 1; settle(70); return }     // Rules.fight does the rest
+        if (g.kind == "boss") { tried[g.mark] = (tried[g.mark] ?: 0) + 1; settle(70); return }     // walk: Rules.fight does the rest; play: onTic engage fires for real
         if (g.kind == "key") { tried[-1 - g.id] = (tried[-1 - g.id] ?: 0) + 1; val t = sim.things.firstOrNull { it.id == g.id }; if (t != null && t.alive) { var n = 0; while (n++ < 14 && t.alive) drive(t.xRaw / 65536.0, t.yRaw / 65536.0); if (t.alive) log("    key at arm's length from ${sim.xUnits},${sim.yUnits}"); n = 0; while (n++ < 30 && t.alive) drive(t.xRaw / 65536.0, t.yRaw / 65536.0, 1.5) ; drive(g.x.toDouble(), g.y.toDouble()) }; settle(6); return }
         val l = L[g.id]; val a = V[l.v1]; val b = V[l.v2]; val n0 = cmds.size
         if (g.id in progress) fired.add(g.id)
         tried[g.id] = (tried[g.id] ?: 0) + 1
         val p = if (g.kind == "shoot") g.ax to g.ay else near(g.id)
         if (g.kind == "use" || g.kind == "shoot") { faceTo(Math.toDegrees(atan2(p.second - sim.yUnits, p.first - sim.xUnits)), g.x.toDouble(), g.y.toDouble())
-            if (g.kind == "use") { press()
+            if (g.kind == "use") {
+                // A press that never reaches the line (out of use range after a shove, facing turned by a
+                // fight, another special absorbing the ray) must not count as the switch tried: with
+                // monsters in, E4M2's floor switch was pressed from 75 units, silently did nothing, and
+                // the +3000 tried penalty then ranked a teleporter above it for the rest of the run --
+                // the E4M1<->E4M2 loop. Verify the activation event; if it is missing, close in and
+                // press again before giving the goal up.
+                var attempt = 0; var hit = false
+                while (!hit && attempt++ < 4) {
+                    if (attempt > 1) { stepPast(g.id, p)
+                        var n = 0; while (n++ < 60 && hypot(g.x - sim.xUnits, g.y - sim.yUnits) > 6) drive(g.x.toDouble(), g.y.toDouble(), 6.0)
+                        faceTo(Math.toDegrees(atan2(p.second - sim.yUnits, p.first - sim.xUnits)), g.x.toDouble(), g.y.toDouble()) }
+                    val ev0 = sim.events.size; press()
+                    hit = sim.events.drop(ev0).any { it is Simulator.Event.SpecialActivated && it.line == g.id }
+                    if (!hit) log("    press line ${g.id} special ${live[g.id]} did not activate (attempt $attempt) at ${sim.xUnits.toInt()},${sim.yUnits.toInt()}") }
                 val far = if (def(live[g.id])?.kind == SpecialKind.LIFT && l.tag != 0) noLift.filter { map.sectors[it].tag == l.tag } else emptyList()
                 if (far.isNotEmpty()) { for (r in far) called[r] = cmds.size; return }   // it waits three seconds: go now
                 progress.forEach { tried.remove(it) } /* the way on may be open now */ } else {
